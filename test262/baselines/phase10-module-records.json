@@ -1,12 +1,12 @@
 {
   "baseline": true,
   "engine": {
-    "revision": "0f8a5526062cb72f7a4d723ffa4bb6694b8969b5",
+    "revision": "309f436764cd67c452820a82d9968863563b454f",
     "workingTreeDirty": false
   },
   "host": {
-    "bytes": 2349440,
-    "sha256": "ffa61503b079fb58b67af361f1578359ca3b5b04914cc50359b385ef53d3efc2"
+    "bytes": 2383312,
+    "sha256": "07f9752e2f98faa6362b250fa97ed6fbebcef832ba275d98379732a6bf89e31e"
   },
   "kind": "floriajs-test262-report",
   "options": {
@@ -3105,11 +3105,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 16, Col 4] Error: Expected expression",
+          "message": "[Line 16, Col 11] Error: 'new.target' expression is only allowed within functions or class bodies",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 16, Col 4] Error: Expected expression",
+          "errorMessage": "[Line 16, Col 11] Error: 'new.target' expression is only allowed within functions or class bodies",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -14347,11 +14347,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 40, Col 14] Error: Unexpected character: '#'",
+          "message": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 40, Col 14] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -14433,11 +14433,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 40, Col 16] Error: Unexpected character: '#'",
+          "message": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 40, Col 16] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -14519,11 +14519,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 40, Col 11] Error: Unexpected character: '#'",
+          "message": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 40, Col 11] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -14605,11 +14605,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 40, Col 6] Error: Unexpected character: '#'",
+          "message": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 40, Col 6] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 41, Col 1] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -17557,11 +17557,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 18] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 30] Error: 'export' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 18] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 30] Error: 'export' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -17642,11 +17642,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 11] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 23] Error: 'export' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 11] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 23] Error: 'export' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -17727,11 +17727,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 17] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 29] Error: 'export' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 17] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 29] Error: 'export' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -17812,11 +17812,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 10] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 22] Error: 'export' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 10] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 22] Error: 'export' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -21138,11 +21138,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 18] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 30] Error: 'import' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 18] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 30] Error: 'import' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -21223,11 +21223,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 11] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 23] Error: 'import' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 11] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 23] Error: 'import' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -21308,11 +21308,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 17] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 29] Error: 'import' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 17] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 29] Error: 'import' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -21393,11 +21393,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 15, Col 10] Error: Expected a method name in class body",
+          "message": "[Line 15, Col 22] Error: 'import' declarations are only allowed at the top level of a module",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 15, Col 10] Error: Expected a method name in class body",
+          "errorMessage": "[Line 15, Col 22] Error: 'import' declarations are only allowed at the top level of a module",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -25803,11 +25803,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 18, Col 3] Error: Unexpected character: '#'",
+          "message": "[Line 18, Col 6] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 18, Col 3] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 18, Col 6] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -25888,11 +25888,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 21, Col 10] Error: Unexpected character: '#'",
+          "message": "[Line 24, Col 1] Error: Private field '#x' must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 21, Col 10] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 24, Col 1] Error: Private field '#x' must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -25974,11 +25974,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 21, Col 10] Error: Unexpected character: '#'",
+          "message": "[Line 24, Col 1] Error: Private field '#x' must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 21, Col 10] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 24, Col 1] Error: Private field '#x' must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -26060,11 +26060,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 22, Col 10] Error: Unexpected character: '#'",
+          "message": "[Line 28, Col 1] Error: Private field '#x' must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 22, Col 10] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 28, Col 1] Error: Private field '#x' must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -26146,11 +26146,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 20, Col 3] Error: Unexpected character: '#'",
+          "message": "[Line 23, Col 11] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 20, Col 3] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 23, Col 11] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -26232,11 +26232,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 21, Col 9] Error: Unexpected character: '#'",
+          "message": "[Line 21, Col 11] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 21, Col 9] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 21, Col 11] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -26318,11 +26318,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 21, Col 5] Error: Unexpected character: '#'",
+          "message": "[Line 21, Col 7] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 21, Col 5] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 21, Col 7] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
@@ -26403,11 +26403,11 @@
           "column": 0,
           "hostExceptionClass": "",
           "line": 0,
-          "message": "[Line 20, Col 8] Error: Unexpected character: '#'",
+          "message": "[Line 20, Col 10] Error: Private field must be declared in an enclosing class",
           "name": "SyntaxError"
         },
         "legacyResult": {
-          "errorMessage": "[Line 20, Col 8] Error: Unexpected character: '#'",
+          "errorMessage": "[Line 20, Col 10] Error: Private field must be declared in an enclosing class",
           "resultType": "error",
           "stringValue": "",
           "success": false
