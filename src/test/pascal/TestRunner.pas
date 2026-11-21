@@ -10795,6 +10795,60 @@ begin
     res := engine.Execute('class C { \u0061sync* m() {} }');
     AssertFalse('escaped async is not the async modifier', res.Success);
 
+    // Item 4: a method may be named by a reserved word.
+    res := engine.Execute('class C { static(){ return 7; } } new C().static();');
+    AssertTrue('a method named static', res.Success);
+    AssertEquals('it is callable', '7', res.StringValue);
+    res := engine.Execute('class C { get(){ return 8; } } new C().get();');
+    AssertEquals('a method named get', '8', res.StringValue);
+
+    // Item 3: super.prop in a field initializer uses the base prototype.
+    res := engine.Execute(
+      'class A { m(){ return 2; } } class B extends A { f = super.m(); } new B().f;');
+    AssertTrue('super.m() in a field initializer', res.Success);
+    AssertEquals('it reads the base prototype', '2', res.StringValue);
+
+    // An implicit derived constructor forwards its arguments to the base.
+    res := engine.Execute(
+      'class A { constructor(x){ this.x = x; } } class B extends A {} new B(4).x;');
+    AssertTrue('implicit derived constructor', res.Success);
+    AssertEquals('it forwards its arguments', '4', res.StringValue);
+
+    // Item 2: direct eval inside a class body reaches its private members, and
+    // an undeclared private name there is still an error.
+    res := engine.Execute(
+      'class C { #m(){ return 3; } v = eval("this.#m()"); } new C().v;');
+    AssertTrue('eval reaches a class private name', res.Success);
+    AssertEquals('the private member is read', '3', res.StringValue);
+    res := engine.Execute('class C { v = eval("this.#nope"); } new C();');
+    AssertFalse('eval rejects an undeclared private name', res.Success);
+
+    // Item 1: `accessor x` is a getter/setter pair over a hidden slot.
+    res := engine.Execute(
+      'class C { accessor x = 1; } var c = new C(); c.x = 5; c.x;');
+    AssertTrue('an accessor field', res.Success);
+    AssertEquals('it stores through the setter', '5', res.StringValue);
+    res := engine.Execute(
+      'class C { accessor x = 1; } typeof Object.getOwnPropertyDescriptor(C.prototype, "x").get;');
+    AssertEquals('the getter is on the prototype', 'function', res.StringValue);
+    res := engine.Execute('class C { accessor x = 1; } Object.keys(new C()).length;');
+    AssertEquals('the backing slot is hidden', '0', res.StringValue);
+    res := engine.Execute(
+      'class C { accessor x = 1; } class D extends C {} new D().x;');
+    AssertEquals('an inherited accessor initialises', '1', res.StringValue);
+    res := engine.Execute(
+      'class C { accessor ["x"] = 1; } typeof Object.getOwnPropertyDescriptor(C.prototype, "x").get;');
+    AssertEquals('a computed accessor installs its pair', 'function', res.StringValue);
+    res := engine.Execute(
+      'class C { accessor #x = 1; get(){ return this.#x; } } new C().get();');
+    AssertEquals('a private accessor initialises', '1', res.StringValue);
+    res := engine.Execute(
+      'class C { accessor #x = 1; } Object.getOwnPropertyDescriptor(C.prototype, "#x") === undefined;');
+    AssertEquals('a private accessor is not a prototype property', 'true', res.StringValue);
+    res := engine.Execute(
+      'class C { accessor ["a"] = 1; accessor ["b"] = 2; } var c = new C(); c.a + c.b;');
+    AssertEquals('computed accessors keep separate slots', '3', res.StringValue);
+
     // A rest element may not have an initializer or appear before the end.
     res := engine.Execute('class C { m([...[x] = []]) {} }');
     AssertFalse('a rest element may not have an initializer', res.Success);
@@ -10902,7 +10956,8 @@ begin
       'new B(3).x;'
     );
     AssertTrue('implicit derived constructor', res.Success);
-    AssertEquals('an implicit constructor leaves the base to initialise', 'undefined', res.StringValue);
+    { An implicit derived constructor forwards its arguments to the base. }
+    AssertEquals('an implicit constructor forwards its arguments', '3', res.StringValue);
 
     // super resolves to undefined in a base class rather than throwing.
     res := engine.Execute('class A { m() { return typeof super; } } new A().m();');

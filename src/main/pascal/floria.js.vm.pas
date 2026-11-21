@@ -234,11 +234,18 @@ var
   code: TFloriaJSBytecode;
   compiler: TFloriaJSCompiler;
   evalEnv: TFloriaJSEnvironment;
+  callerBrand: string;
 begin
   if Length(Trim(ASource)) = 0 then
     Exit(JSMakeUndefined());
   if AEnv = nil then
     AEnv := FGlobalEnv;
+
+  { The class brand of the code that called eval, so a private access inside the
+    eval'd text resolves to the same class. }
+  callerBrand := '';
+  if ADirectEval and (FFP >= 0) and (FFrames[FFP].Bytecode <> nil) then
+    callerBrand := FFrames[FFP].Bytecode.ClassBrand;
 
   parser := TFloriaJSParser.Create(ASource);
   try
@@ -247,6 +254,10 @@ begin
       the caller's class. }
     parser.IsEvalCode := True;
     parser.AllowEvalMeta := ADirectEval;
+    { A direct eval inside a class body may name that body's private members. }
+    parser.AllowPrivateNames := callerBrand <> '';
+    if callerBrand <> '' then
+      parser.EvalPrivateNames := FFrames[FFP].Bytecode.ClassPrivateNames;
     prog := parser.ParseProgram();
     try
       if parser.HasErrors() then
@@ -255,6 +266,7 @@ begin
 
       compiler := TFloriaJSCompiler.Create();
       try
+        compiler.ClassBrand := callerBrand;
         try
           code := compiler.CompileProgram(prog);
         except

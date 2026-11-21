@@ -30,7 +30,7 @@ them.
 | Empty statement (`;`) | Yes | Treated as an empty block. |
 | `with` | Yes (sloppy) | Supported in sloppy mode, including boxed primitives. Strict mode rejects it as a `SyntaxError`. |
 | `debugger` | Yes | A no-op statement, recognised as a keyword. It is reserved, so it cannot be used as an identifier. |
-| `class` | Yes | Declarations and expressions, `constructor`, methods, `get`/`set`, generator and async methods, `static`, `extends`, `super`, and `new.target`. Public and private fields with initializers, private methods and accessors, `#x in obj` brand checks, computed member names, and static blocks. Methods are non-enumerable. |
+| `class` | Yes | Declarations and expressions, `constructor`, methods, `get`/`set`, generator and async methods, `static`, `extends`, `super`, and `new.target`. Public and private fields with initializers, `accessor` fields, private methods and accessors, `#x in obj` brand checks, computed member names, and static blocks. Methods are non-enumerable. |
 | Generators (`function*`, `yield`) | Yes | `function*` bodies run lazily and suspend at `yield`; `yield*` delegates. Generator objects implement `next()`, `return()`, and `Symbol.iterator`, and may be resumed by a later script. |
 | `for await` | Yes | Async iteration over async iterators and sync iterables; each step awaits the iterator result. `async function*` is supported, including `yield`, `await`, and `yield*`. |
 
@@ -488,13 +488,15 @@ assignment operator, including plain `=`.
 
 - `class A { ... }` declarations and `var B = class { ... }` expressions.
 - `constructor(...)`; methods; `get`/`set` accessors; `static` methods.
+  A method name is a property key rather than a binding, so a reserved word
+  such as `static() {}` or `get() {}` is a legal method name.
 - `extends Base` sets `B.prototype`'s prototype to `Base.prototype` and the
   class function's own prototype to `Base`, so instances inherit methods and
   statics are inherited too. `instanceof` works for both the class and the base.
 - `super(...)` runs the base constructor with the current receiver;
   `super.method()` calls the base implementation. A derived class without a
-  constructor gets an implicit one, which does **not** forward arguments — write
-  an explicit constructor when the base needs them.
+  constructor gets an implicit `constructor(...args) { super(...args) }`, which
+  forwards its arguments to the base.
 - Methods and accessors are installed as **non-enumerable** properties, so
   `Object.keys`, `for…in`, and `JSON.stringify` see only the instance's own
   fields.
@@ -502,6 +504,13 @@ assignment operator, including plain `=`.
   when the base constructor has finished, which is what the specification's
   `InitializeInstanceElements` does. A derived class runs them after its
   `super(...)` call. A field with no initializer is defined as `undefined`.
+- `accessor x = value` declares an auto-accessor: a hidden backing slot plus a
+  non-enumerable getter and setter on the prototype (on the class itself for a
+  `static accessor`). Reads and writes go through the pair, the slot is
+  invisible to string keys and enumeration, and the initializer runs per
+  instance in the same order as a plain field. A computed key
+  (`accessor [expr] = value`) installs the pair under that key, and a private
+  name (`accessor #x = value`) keeps the value in the private slot itself.
 - Private names (`#x`) live in a per-object side table keyed by the declaring
   class's brand, so `this.#x` reads them and two classes may each declare `#x`
   without colliding. A private member is invisible to string and symbol keys,
@@ -523,12 +532,15 @@ assignment operator, including plain `=`.
   early `SyntaxError`.
 - A field initializer may not reference `arguments` or call `super()`; both
   are early errors, including when they appear inside an arrow function in the
-  initializer.
+  initializer. A `super.property` read or `super.method()` call is allowed
+  there and resolves against the base prototype (or the base constructor in a
+  static member).
 - A private name declared by an enclosing class is visible to a class nested
   inside it, but not to a class that *contains* the declaration.
-- Direct `eval` inside a class body cannot reach that class's private names,
-  because the parser cannot see the caller's class; `eval("this.#x")` is a
-  `SyntaxError`. That is the one remaining private-name gap.
+- A direct `eval` inside a class body inherits that class's brand, so
+  `eval("this.#x")` reaches the same private members as the surrounding code.
+  An undeclared private name is still an early `SyntaxError`. An indirect eval
+  does not inherit the brand.
 - `new.target` is the constructor under `new` and `undefined` in a plain call.
   It is inherited lexically by arrow functions (including async and generator
   arrows), and is `undefined` in a class field initializer and static block. It

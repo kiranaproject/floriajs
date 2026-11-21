@@ -75,6 +75,12 @@ type
     { How many class bodies enclose the current position. A private name is only
       meaningful inside one. }
     FClassDepth: Integer;
+    { Set when parsing direct eval source that inherits a class brand: a private
+      name is then accepted, because the enclosing class declares it. }
+    FAllowPrivateNames: Boolean;
+    { Space-separated private names the enclosing class declares, for validating
+      a private reference inside eval. }
+    FEvalPrivateNames: string;
     { Set when parsing any `eval` source. In eval, `new.target` is illegal
       everywhere unless the eval is direct; private names are always rejected,
       because the parser cannot tell a declared one from an undeclared one. }
@@ -147,6 +153,9 @@ type
     { Drops a class node from the private-name bookkeeping before it is freed on
       an error path. }
     procedure ForgetClass(ACls: TFloriaJSClassNode);
+    { True when eval code may name this private name: the enclosing class
+      declares it. }
+    function EvalPrivateNameAllowed(const AName: string): Boolean;
     function  ParseClassDeclaration(): TFloriaJSStmtNode;
     function  ParseTaggedTemplate(ATag: TFloriaJSExprNode): TFloriaJSExprNode;
     function  ParseFunctionExpr(AIsAsync: Boolean = False; AStartPos: Integer = -1): TFloriaJSExprNode;
@@ -221,6 +230,8 @@ type
     property IsModule: Boolean read FIsModule;
     { Marks the source as eval code, optionally a direct eval. }
     property IsEvalCode: Boolean read FIsEvalCode write FIsEvalCode;
+    property AllowPrivateNames: Boolean read FAllowPrivateNames write FAllowPrivateNames;
+    property EvalPrivateNames: string read FEvalPrivateNames write FEvalPrivateNames;
     property AllowEvalMeta: Boolean read FAllowEvalMeta write FAllowEvalMeta;
 
     property Errors: TStringList read FErrors;
@@ -245,6 +256,8 @@ begin
   FInStaticBlock := False;
   FClassDepth := 0;
   FIsEvalCode := False;
+  FAllowPrivateNames := False;
+  FEvalPrivateNames := '';
   FAllowEvalMeta := False;
   FGeneratorDepth := 0;
   FInGeneratorParams := False;
@@ -273,6 +286,8 @@ begin
   FInStaticBlock := False;
   FClassDepth := 0;
   FIsEvalCode := False;
+  FAllowPrivateNames := False;
+  FEvalPrivateNames := '';
   FAllowEvalMeta := False;
   FGeneratorDepth := 0;
   FInGeneratorParams := False;
@@ -621,6 +636,10 @@ begin
   { `#x in obj` — a private-name brand check. }
   if Match(tkPrivateName) then
   begin
+    if (FClassDepth = 0) and
+       ((not FAllowPrivateNames) or
+        (not EvalPrivateNameAllowed(FPrevious.Text))) then
+      ErrorAtCurrent('Private field must be declared in an enclosing class');
     brandExpr := TFloriaJSIdentifierExpr.Create(FPrevious.Text, tok.Line, tok.Column);
     Exit(brandExpr);
   end;
@@ -925,8 +944,12 @@ begin
       if Match(tkPrivateName) then
       begin
         memberPropName := FPrevious.Text;
-        if FClassDepth = 0 then
-          ErrorAtCurrent('Private field must be declared in an enclosing class');
+        if (FClassDepth = 0) then
+        begin
+          if (not FAllowPrivateNames) or
+             (not EvalPrivateNameAllowed(memberPropName)) then
+            ErrorAtCurrent('Private field must be declared in an enclosing class');
+        end;
       end
       else if Match(tkIdentifier) then
         memberPropName := FPrevious.Text
@@ -1043,10 +1066,8 @@ end;
 
 { `class [Name] [extends Base] { members }`
 
-  Members are methods, `get`/`set` accessors, fields, private names, and static
-  blocks. The decorator-era `accessor x = ...` field form is not implemented and
-  is rejected with a message the diagnostic adapter reports as a parser
-  limitation rather than as a specification early error. }
+  Members are methods, `get`/`set` accessors, fields, private names, static
+  blocks, and `accessor x = ...` auto-accessor fields. }
 
 { `class Name ... { }` as a statement.
 
@@ -1450,6 +1471,27 @@ begin
   end;
 end;
 
+function TFloriaJSParser.EvalPrivateNameAllowed(const AName: string): Boolean;
+var
+  names: TStringList;
+  i: Integer;
+begin
+  Result := False;
+  if (FEvalPrivateNames = '') or (AName = '') then Exit;
+  names := TStringList.Create();
+  try
+    names.CaseSensitive := True;
+    names.Delimiter := ' ';
+    names.StrictDelimiter := False;
+    names.DelimitedText := Trim(FEvalPrivateNames);
+    for i := 0 to names.Count - 1 do
+      if names[i] = AName then
+        Exit(True);
+  finally
+    names.Free();
+  end;
+end;
+
 procedure TFloriaJSParser.ForgetClass(ACls: TFloriaJSClassNode);
 var
   idx, i: Integer;
@@ -1581,7 +1623,7 @@ var
   fnExpr: TFloriaJSFunctionExpr;
   member: TFloriaJSClassMember;
   fieldInit: TFloriaJSExprNode;
-  memberIsPrivate, memberIsAsync, memberIsGenerator: Boolean;
+  memberIsPrivate, memberIsAsync, memberIsGenerator, memberIsAccessor: Boolean;
   computedNameExpr: TFloriaJSExprNode;
   wasSuperAllowed, wasInStaticBlock: Boolean;
   savedStaticDepth: Integer;
@@ -1664,6 +1706,7 @@ begin
     memberStartPos := FCurrent.StartPos;
     memberIsAsync := False;
     memberIsGenerator := False;
+    memberIsAccessor := False;
 
     { get/set accessors, when a property name follows. }
     if (FCurrent.Kind = tkIdentifier) and
@@ -1680,10 +1723,9 @@ begin
             (FLexer.PeekToken().Kind <> tkMultiply) and
             (FLexer.PeekToken().Line = FCurrent.Line) then
     begin
-      { `accessor x` declares a getter/setter pair with a backing field. The
-        syntax is accepted and the member is treated as a plain field; the
-        accessor semantics themselves are not implemented. }
+      { `accessor x` declares a getter/setter pair over a hidden backing slot. }
       Advance();
+      memberIsAccessor := True;
     end
     else if (FCurrent.Kind = tkAsync) and
             StartsPropertyName(FLexer.PeekToken().Kind) and
@@ -1776,6 +1818,7 @@ begin
       member.NameExpr := computedNameExpr;
     end;
     member.Initializer := fieldInit;
+    member.IsAccessor := memberIsAccessor;
     ValidateClassMember(member);
     cls.AddMember(member);
     { A field declaration ends at a semicolon, the class body's close, or a line
@@ -2483,8 +2526,12 @@ begin
           begin
             memberPropName := FPrevious.Text;
             memberIsPrivate := True;
-            if FClassDepth = 0 then
-              ErrorAtCurrent('Private field must be declared in an enclosing class');
+            if (FClassDepth = 0) then
+            begin
+              if (not FAllowPrivateNames) or
+                 (not EvalPrivateNameAllowed(memberPropName)) then
+                ErrorAtCurrent('Private field must be declared in an enclosing class');
+            end;
           end
           else if Match(tkIdentifier) then
             memberPropName := FPrevious.Text

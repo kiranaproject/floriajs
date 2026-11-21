@@ -42,10 +42,15 @@ type
     FIsTopLevel: Boolean;
     { Module code is always strict, regardless of a "use strict" prologue. }
     FIsModuleProgram: Boolean;
+    { True while compiling a method body whose name is a property key rather
+      than a binding, so a name like `static` or `get` is allowed. }
+    FIsMethodCompile: Boolean;
     { The brand of the class body currently being compiled. Two classes may
       each declare `#x` without colliding because the stored key includes the
       brand. }
     FClassBrand: string;
+    { Space-separated private names of the class body being compiled. }
+    FClassPrivateNames: string;
     FNextClassId: Integer;
     { Strictness inherited from the enclosing program/function/class body. }
     FIsStrictMode: Boolean;
@@ -124,6 +129,9 @@ type
     function CompileProgram(AProgram: TFloriaJSProgram): TFloriaJSBytecode;
     { Compiles a module body, which is strict code by definition. }
     property IsModuleProgram: Boolean read FIsModuleProgram write FIsModuleProgram;
+    { The class brand a compilation is part of, so eval code can resolve the
+      caller's private names. }
+    property ClassBrand: string read FClassBrand write FClassBrand;
     function CompileExpression(AExpr: TFloriaJSExprNode): TFloriaJSBytecode;
     function CompileFunctionBody(const AName: string; AParams: TStringList; ABody: TFloriaJSStmtNode; AIsAsync: Boolean = False; AIsArrow: Boolean = False; AInheritedStrict: Boolean = False; AIsAsyncGenerator: Boolean = False): TFloriaJSBytecode;
   end;
@@ -139,6 +147,26 @@ implementation
 function ComputedKeyName(const ABrand: string; AIndex: Integer): string;
 begin
   Result := '$ck' + ABrand + '_' + IntToStr(AIndex);
+end;
+
+{ The hidden slot an `accessor x` field stores its value in. }
+function AccessorSlot(const AName: string): string;
+begin
+  { A private-style name, so the backing slot lives in the private table: it is
+    invisible to string keys and to enumeration. }
+  Result := '#$acc$' + AName;
+end;
+
+{ The stable base name of an accessor's backing slot. A computed accessor has
+  no source name, so its slot is named after the class member index, which is
+  unique within the class body. }
+function AccessorSlotBase(AMember: TFloriaJSClassMember; AIndex: Integer;
+  const ABrand: string): string;
+begin
+  if AMember.Computed then
+    Result := ComputedKeyName(ABrand, AIndex)
+  else
+    Result := AMember.Name;
 end;
 
 function PrivateKey(const ABrand, AName: string): string;
@@ -191,7 +219,9 @@ begin
   inherited Create();
   FBytecode := nil;
   FIsModuleProgram := False;
+  FIsMethodCompile := False;
   FClassBrand := '';
+  FClassPrivateNames := '';
   FNextClassId := 0;
   FLoopDepth := 0;
   FLoopCapacity := 16;
@@ -1258,6 +1288,8 @@ begin
     { A method body belongs to the class being compiled, so a private access
       inside it uses the same brand. }
     compiler.FClassBrand := FClassBrand;
+    subCode.ClassBrand := FClassBrand;
+    subCode.ClassPrivateNames := FClassPrivateNames;
     compiler.FParamNames := AParams;
     compiler.CompileParametersPrologue(AParams);
 
@@ -2157,8 +2189,17 @@ begin
 end;
 
 procedure TFloriaJSCompiler.CompileMemberExpr(AMember: TFloriaJSMemberExpr);
+var
+  target: TFloriaJSExprNode;
 begin
-  CompileExpr(AMember.Target);
+  { `super.prop` reads the base prototype in an instance member and the base
+    constructor in a static one; `$superProto` holds the right object. }
+  target := AMember.Target;
+  if (target is TFloriaJSIdentifierExpr) and
+     (TFloriaJSIdentifierExpr(target).Name = 'super') then
+    FBytecode.Emit(opLoadEnv, FBytecode.AddStringConstant('$superProto'))
+  else
+    CompileExpr(target);
 
   if AMember.IsOptional then
   begin
@@ -2267,7 +2308,13 @@ begin
   if not ACall.IsNew and (ACall.Callee is TFloriaJSMemberExpr) then
   begin
     member := TFloriaJSMemberExpr(ACall.Callee);
-    CompileExpr(member.Target); // Stack: [Target]
+    { `super.m()` resolves `m` on the base prototype (or the base constructor
+      for a static member), which is what `$superProto` holds. }
+    if (member.Target is TFloriaJSIdentifierExpr) and
+       (TFloriaJSIdentifierExpr(member.Target).Name = 'super') then
+      FBytecode.Emit(opLoadEnv, FBytecode.AddStringConstant('$superProto'))
+    else
+      CompileExpr(member.Target); // Stack: [Target]
     FBytecode.Emit(opDup);      // Stack: [Target, Target]
 
     if member.Computed then
@@ -2836,6 +2883,33 @@ begin
     member := ACls.GetMember(i);
     if member.Kind <> fjcmField then Continue;
     if member.IsStatic <> AIncludeStatic then Continue;
+    { An accessor's initializer stores into its backing slot. A private
+      accessor's private name is itself that slot, so it is written directly. }
+    if member.IsAccessor then
+    begin
+      if member.IsPrivate then
+        target := TFloriaJSMemberExpr.CreateNamed(
+          TFloriaJSIdentifierExpr.Create('this', member.Line, member.Column),
+          member.Name, member.Line, member.Column)
+      else
+        target := TFloriaJSMemberExpr.CreateNamed(
+          TFloriaJSIdentifierExpr.Create('this', member.Line, member.Column),
+          AccessorSlot(AccessorSlotBase(member, i, ABrand)),
+          member.Line, member.Column);
+      TFloriaJSMemberExpr(target).IsPrivate := True;
+      if member.Initializer <> nil then
+      begin
+        member.Initializer.Retain();
+        init := member.Initializer;
+      end
+      else
+        init := TFloriaJSLiteralExpr.CreateUndefined(member.Line, member.Column);
+      stmt := TFloriaJSExprStmt.Create(
+        TFloriaJSAssignExpr.Create(target, tkAssign, init, member.Line,
+          member.Column), member.Line, member.Column);
+      AInto.AddStatement(stmt);
+      Continue;
+    end;
     if member.Computed then
     begin
       { A computed field key is evaluated once per instance, in source order.
@@ -2929,6 +3003,27 @@ var
   init: TFloriaJSExprNode;
   keyIdx: Integer;
 begin
+  { An accessor's initializer stores into the hidden slot on the class. A
+    private accessor's private name is itself that slot. }
+  if AMember.IsAccessor then
+  begin
+    FBytecode.Emit(opLoadLoc, AClsLoc);
+    if AMember.Initializer <> nil then
+      CompileExpr(AMember.Initializer)
+    else
+      FBytecode.Emit(opUndefined);
+    if AMember.IsPrivate then
+      FBytecode.Emit(opDefinePrivate,
+        FBytecode.AddStringConstant(PrivateKey(FClassBrand, AMember.Name)),
+        AMember.Line)
+    else
+      FBytecode.Emit(opDefinePrivate,
+        FBytecode.AddStringConstant(PrivateKey(FClassBrand,
+          AccessorSlot(AccessorSlotBase(AMember, AMemberIndex, FClassBrand)))),
+        AMember.Line);
+    Exit;
+  end;
+
   { A computed static key was evaluated up front with the others. }
   if AMember.Computed then
   begin
@@ -3014,6 +3109,40 @@ begin
   AFields.Statements.Capacity := 0;
 end;
 
+{ Builds the getter or setter an `accessor x` field installs. The body reads or
+  writes the hidden slot on `this`, which is what the proposal's backing field
+  does. }
+function BuildAccessorFunction(const AName: string; AIsSetter: Boolean;
+  ALine, ACol: Integer): TFloriaJSFunctionExpr;
+var
+  body: TFloriaJSBlockStmt;
+  target: TFloriaJSExprNode;
+begin
+  Result := TFloriaJSFunctionExpr.Create('', False, ALine, ACol);
+  body := TFloriaJSBlockStmt.Create(ALine, ACol);
+  if AIsSetter then
+  begin
+    Result.AddParameter('v');
+    target := TFloriaJSMemberExpr.CreateNamed(
+      TFloriaJSIdentifierExpr.Create('this', ALine, ACol),
+      AccessorSlot(AName), ALine, ACol);
+    TFloriaJSMemberExpr(target).IsPrivate := True;
+    body.AddStatement(TFloriaJSExprStmt.Create(
+      TFloriaJSAssignExpr.Create(target, tkAssign,
+        TFloriaJSIdentifierExpr.Create('v', ALine, ACol), ALine, ACol),
+      ALine, ACol));
+  end
+  else
+  begin
+    target := TFloriaJSMemberExpr.CreateNamed(
+      TFloriaJSIdentifierExpr.Create('this', ALine, ACol),
+      AccessorSlot(AName), ALine, ACol);
+    TFloriaJSMemberExpr(target).IsPrivate := True;
+    body.AddStatement(TFloriaJSReturnStmt.Create(target, ALine, ACol));
+  end;
+  Result.SetBody(body);
+end;
+
 procedure TFloriaJSCompiler.CompileClassExpr(ACls: TFloriaJSClassNode);
 var
   i, clsLoc, protoLoc, superLoc, nameIdx, memberCount: Integer;
@@ -3022,9 +3151,13 @@ var
   fieldBlock: TFloriaJSBlockStmt;
   isDerived: Boolean;
   savedStrict: Boolean;
-  savedBrand: string;
+  savedBrand, savedPrivateNames: string;
   hasStaticWork: Boolean;
   syntheticBody: TFloriaJSBlockStmt;
+  savedMethod: Boolean;
+  accessorFn: TFloriaJSFunctionExpr;
+  superCall: TFloriaJSCallExpr;
+  slotName: string;
 begin
   memberCount := ACls.GetMemberCount();
   isDerived := ACls.SuperClass <> nil;
@@ -3086,7 +3219,12 @@ begin
     member invisible to other classes. }
   Inc(FNextClassId);
   savedBrand := FClassBrand;
+  savedPrivateNames := FClassPrivateNames;
   FClassBrand := '$cls' + IntToStr(FNextClassId);
+  FClassPrivateNames := '';
+  for i := 0 to memberCount - 1 do
+    if ACls.GetMember(i).IsPrivate then
+      FClassPrivateNames := FClassPrivateNames + ' ' + ACls.GetMember(i).Name;
 
   { Compile the constructor inside a scope binding `super` to the base
     constructor, or to undefined for a base class. }
@@ -3096,6 +3234,16 @@ begin
   else
     FBytecode.Emit(opUndefined);
   FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('super'), ACls.Line);
+  { `super.prop` reads the base prototype even inside a field initializer, where
+    `super` itself is the base constructor (for `super()`). }
+  if isDerived then
+  begin
+    FBytecode.Emit(opLoadLoc, superLoc);
+    FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant('prototype'));
+  end
+  else
+    FBytecode.Emit(opUndefined);
+  FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('$superProto'), ACls.Line);
 
   { Every computed member key is evaluated once here, in source order, before
     any member is installed. The constructor closure captures this environment,
@@ -3129,6 +3277,20 @@ begin
       ctorFn := TFloriaJSFunctionExpr.Create(ACls.Name, False, ACls.Line, ACls.Column);
       syntheticBody := TFloriaJSBlockStmt.Create(ACls.Line, ACls.Column);
       try
+        { An implicit derived constructor forwards its arguments to the base,
+          which is `constructor(...args) { super(...args) }`. Without it the
+          base constructor never ran and no base field was initialised. }
+        if isDerived then
+        begin
+          superCall := TFloriaJSCallExpr.Create(
+            TFloriaJSIdentifierExpr.Create('super', ACls.Line, ACls.Column),
+            ACls.Line, ACls.Column);
+          superCall.AddArgument(TFloriaJSSpreadExpr.Create(
+            TFloriaJSIdentifierExpr.Create('arguments', ACls.Line, ACls.Column),
+            ACls.Line, ACls.Column));
+          syntheticBody.AddStatement(TFloriaJSExprStmt.Create(superCall,
+            ACls.Line, ACls.Column));
+        end;
         ctorFn.SetBody(syntheticBody);
         ctorFn.SourceText := ACls.SourceText;
         SpliceFieldInitializers(ctorFn, fieldBlock, isDerived);
@@ -3190,6 +3352,90 @@ begin
     { A static block is not a property; it runs at class definition time. }
     if member.Kind = fjcmStaticBlock then
       Continue;
+    { An accessor field publishes a getter and a setter over its hidden slot.
+      A private accessor is not a property at all: its private name is the
+      backing slot, which the field initializer writes directly. }
+    if member.IsAccessor then
+    begin
+      if member.IsPrivate then
+        Continue;
+      slotName := AccessorSlotBase(member, i, FClassBrand);
+      FBytecode.Emit(opPushEnv);
+      if isDerived then
+      begin
+        if member.IsStatic then
+          FBytecode.Emit(opLoadLoc, superLoc)
+        else
+        begin
+          FBytecode.Emit(opLoadLoc, superLoc);
+          FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant('prototype'));
+        end;
+      end
+      else
+        FBytecode.Emit(opUndefined);
+      FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('super'), member.Line);
+      if isDerived then
+        FBytecode.Emit(opLoadLoc, superLoc)
+      else
+        FBytecode.Emit(opUndefined);
+      FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('$superProto'), member.Line);
+
+      if member.IsStatic then
+        FBytecode.Emit(opLoadLoc, clsLoc)
+      else
+        FBytecode.Emit(opLoadLoc, protoLoc);
+      accessorFn := BuildAccessorFunction(slotName, False, member.Line, member.Column);
+      try
+        savedMethod := FIsMethodCompile;
+        FIsMethodCompile := True;
+        try
+          CompileFunctionExpr(accessorFn);
+        finally
+          FIsMethodCompile := savedMethod;
+        end;
+      finally
+        accessorFn.Free();
+      end;
+      if member.Computed then
+      begin
+        FBytecode.Emit(opLoadEnv,
+          FBytecode.AddStringConstant(ComputedKeyName(FClassBrand, i)));
+        FBytecode.Emit(opSwap);
+        FBytecode.Emit(opDefineGetterKey, 0, member.Line);
+      end
+      else
+        FBytecode.Emit(opDefineGetterHidden,
+          FBytecode.AddStringConstant(member.Name), member.Line);
+
+      if member.IsStatic then
+        FBytecode.Emit(opLoadLoc, clsLoc)
+      else
+        FBytecode.Emit(opLoadLoc, protoLoc);
+      accessorFn := BuildAccessorFunction(slotName, True, member.Line, member.Column);
+      try
+        savedMethod := FIsMethodCompile;
+        FIsMethodCompile := True;
+        try
+          CompileFunctionExpr(accessorFn);
+        finally
+          FIsMethodCompile := savedMethod;
+        end;
+      finally
+        accessorFn.Free();
+      end;
+      if member.Computed then
+      begin
+        FBytecode.Emit(opLoadEnv,
+          FBytecode.AddStringConstant(ComputedKeyName(FClassBrand, i)));
+        FBytecode.Emit(opSwap);
+        FBytecode.Emit(opDefineSetterKey, 0, member.Line);
+      end
+      else
+        FBytecode.Emit(opDefineSetterHidden,
+          FBytecode.AddStringConstant(member.Name), member.Line);
+      FBytecode.Emit(opPopEnv);
+      Continue;
+    end;
     if member.Kind = fjcmField then
       Continue;
 
@@ -3208,12 +3454,33 @@ begin
     else
       FBytecode.Emit(opUndefined);
     FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('super'), member.Line);
+    { The same binding `super.prop` uses: the base prototype for an instance
+      member, the base constructor for a static one. }
+    if isDerived then
+    begin
+      if member.IsStatic then
+        FBytecode.Emit(opLoadLoc, superLoc)
+      else
+      begin
+        FBytecode.Emit(opLoadLoc, superLoc);
+        FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant('prototype'));
+      end;
+    end
+    else
+      FBytecode.Emit(opUndefined);
+    FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('$superProto'), member.Line);
 
     if member.IsStatic then
       FBytecode.Emit(opLoadLoc, clsLoc)
     else
       FBytecode.Emit(opLoadLoc, protoLoc);
-    CompileFunctionExpr(member.Function_);
+    savedMethod := FIsMethodCompile;
+    FIsMethodCompile := True;
+    try
+      CompileFunctionExpr(member.Function_);
+    finally
+      FIsMethodCompile := savedMethod;
+    end;
     if member.Computed then
     begin
       { The key was evaluated up front; load it and install the member under
@@ -3293,6 +3560,11 @@ begin
     else
       FBytecode.Emit(opUndefined);
     FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('super'), ACls.Line);
+    if isDerived then
+      FBytecode.Emit(opLoadLoc, superLoc)
+    else
+      FBytecode.Emit(opUndefined);
+    FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('$superProto'), ACls.Line);
 
     for i := 0 to memberCount - 1 do
     begin
@@ -3313,6 +3585,7 @@ begin
 
   FIsStrictMode := savedStrict;
   FClassBrand := savedBrand;
+  FClassPrivateNames := savedPrivateNames;
   FBytecode.Emit(opLoadLoc, clsLoc);
 end;
 
@@ -3321,7 +3594,10 @@ var
   subCode: TFloriaJSBytecode;
   fnIdx: Integer;
 begin
-  CheckStrictRestrictedName(AFunc.Name, FIsStrictMode);
+  { A method's name is a property key, not a binding, so `static` and `get` are
+    legal method names even in strict code. }
+  if not FIsMethodCompile then
+    CheckStrictRestrictedName(AFunc.Name, FIsStrictMode);
   subCode := CompileFunctionBody(AFunc.Name, AFunc.Parameters, AFunc.Body, AFunc.IsAsync, AFunc.IsArrow, FIsStrictMode, AFunc.IsAsync and AFunc.IsGenerator);
   subCode.SourceText := AFunc.SourceText;
   subCode.IsNamedExpression := (AFunc.Name <> '') and (not AFunc.IsArrow);

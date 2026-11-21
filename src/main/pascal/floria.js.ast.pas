@@ -614,6 +614,9 @@ type
     FIsStatic: Boolean;
     FComputed: Boolean;
     FIsPrivate: Boolean;
+    { True for the `accessor x = ...` field form: a getter/setter pair over a
+      hidden backing slot. }
+    FIsAccessor: Boolean;
     FNameExpr: TFloriaJSExprNode;
     FFunction: TFloriaJSFunctionExpr;
     FInitializer: TFloriaJSExprNode;
@@ -630,6 +633,7 @@ type
     property Computed: Boolean read FComputed write FComputed;
     { True for a `#name` member. The Name keeps the `#`. }
     property IsPrivate: Boolean read FIsPrivate write FIsPrivate;
+    property IsAccessor: Boolean read FIsAccessor write FIsAccessor;
     property NameExpr: TFloriaJSExprNode read FNameExpr write FNameExpr;
     property Function_: TFloriaJSFunctionExpr read FFunction;
     property Initializer: TFloriaJSExprNode read FInitializer write FInitializer;
@@ -2086,6 +2090,7 @@ begin
   FFunction := AFunc;
   FComputed := False;
   FIsPrivate := False;
+  FIsAccessor := False;
   FNameExpr := nil;
   FInitializer := nil;
   FLine := ALine;

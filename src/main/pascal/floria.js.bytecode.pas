@@ -199,6 +199,12 @@ type
     FIsAsyncGenerator: Boolean;
     FIsNamedExpression: Boolean;
     FSourceText: string;
+    { The class brand whose body this code belongs to, so `eval` inside a method
+      can resolve that class's private names. Empty outside a class body. }
+    FClassBrand: string;
+    { Space-separated private names declared by the class body this code belongs
+      to, so eval inside a method can validate a private reference. }
+    FClassPrivateNames: string;
     { False when the compiler resolved parameters and var declarations to
       frame slots, so the VM does not need to mirror them into the environment. }
     FLocalsInEnv: Boolean;
@@ -266,6 +272,8 @@ type
     property IsAsyncGenerator: Boolean read FIsAsyncGenerator write FIsAsyncGenerator;
     property IsNamedExpression: Boolean read FIsNamedExpression write FIsNamedExpression;
     property SourceText: string read FSourceText write FSourceText;
+    property ClassBrand: string read FClassBrand write FClassBrand;
+    property ClassPrivateNames: string read FClassPrivateNames write FClassPrivateNames;
     property LocalsInEnv: Boolean read FLocalsInEnv write FLocalsInEnv;
     property NeedsArguments: Boolean read FNeedsArguments write FNeedsArguments;
     { A generator body runs on demand and suspends at `yield`. }
