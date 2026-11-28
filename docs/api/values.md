@@ -610,6 +610,13 @@ function JSTryStrToNumber(const S: string; out V: Double): Boolean;
 function JSNumberToRadixStr(const V: Double; ARadix: Integer): string;
 ```
 
+The same unit provides arbitrary-precision signed-decimal BigInt arithmetic.
+`BigIntBitAnd`, `BigIntBitOr`, and `BigIntBitXor` implement two's-complement
+bitwise operations without truncating to a machine integer;
+`BigIntShiftLeft`/`BigIntShiftRight` provide exact shifts, and
+`BigIntFromRadix` converts validated binary, octal, and hexadecimal digits to
+canonical decimal form.
+
 JavaScript numbers are doubles, and both directions of conversion are visible
 from a script, so both must match ECMAScript. The host formatter and parser are
 not correctly rounded for every value (`FloatToStr` truncates, and

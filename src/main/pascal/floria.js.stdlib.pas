@@ -136,11 +136,18 @@ begin
 end;
 
 function JSNumberConst(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+var
+  d: Double;
 begin
   if Length(AArgs) = 0 then
-    Result := JSMakeNumber(0)
-  else
-    Result := JSMakeNumber(AArgs[0].ToNumber());
+    Exit(JSMakeNumber(0));
+  if AArgs[0].IsBigInt() then
+  begin
+    if JSTryStrToNumber(AArgs[0].StrVal, d) then
+      Exit(JSMakeNumber(d));
+    Exit(JSMakeNumber(NaN));
+  end;
+  Result := JSMakeNumber(AArgs[0].ToNumber());
 end;
 
 function JSStringConst(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -543,6 +550,17 @@ end;
 { Global Helper Functions }
 
 
+function BigIntConversionError(const AName, AMessage: string): TFloriaJSError;
+var
+  heap: TFloriaJSHeap;
+begin
+  heap := JSActiveRealmHeap();
+  if heap <> nil then
+    Result := heap.NewError(AName, AMessage)
+  else
+    Result := TFloriaJSError.Create(AName, AMessage);
+end;
+
 { `BigInt(value)` — converts a number, string, or boolean to a BigInt.
 
   A Number must be integral: converting 1.5 throws a RangeError, as ECMAScript
@@ -552,10 +570,10 @@ var
   v, fn, converted: TFloriaJSValue;
   text: string;
   d: Double;
-  i, start: Integer;
+  i, start, radix: Integer;
 begin
   if Length(AArgs) = 0 then
-    raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('TypeError',
+    raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('TypeError',
       'Cannot convert undefined to a BigInt')));
   v := AArgs[0];
 
@@ -571,10 +589,10 @@ begin
   begin
     d := v.NumVal;
     if IsNaN(d) or IsInfinite(d) then
-      raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('RangeError',
+      raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('RangeError',
         'The number ' + JSNumberToStr(d) + ' cannot be converted to a BigInt because it is not an integer')));
     if Frac(d) <> 0.0 then
-      raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('RangeError',
+      raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('RangeError',
         'The number ' + JSNumberToStr(d) + ' cannot be converted to a BigInt because it is not an integer')));
     Exit(JSMakeBigInt(BigIntNormalize(FloatToStrF(d, ffFixed, 0, 0))));
   end;
@@ -599,24 +617,55 @@ begin
 
   if v.IsString() then
   begin
-    { Accept an optional sign followed by decimal digits; anything else is a
-      SyntaxError, as ECMAScript specifies. }
-    text := Trim(v.StrVal);
+    { Decimal strings may have a sign. Non-decimal integer literals use a
+      0x, 0o, or 0b prefix and are accepted only when every character is a
+      valid digit for that radix. }
+    text := JSTrimWhitespace(v.StrVal);
     if text = '' then
       Exit(JSMakeBigInt('0'));
     i := 1;
     if text[1] in ['+', '-'] then
       Inc(i);
     start := i;
-    while (i <= Length(text)) and (text[i] in ['0'..'9']) do
+    radix := 10;
+    if (i = 1) and (Length(text) >= 2) and (text[1] = '0') then
+      case text[2] of
+        'x', 'X':
+          begin
+            radix := 16;
+            Inc(i, 2);
+          end;
+        'o', 'O':
+          begin
+            radix := 8;
+            Inc(i, 2);
+          end;
+        'b', 'B':
+          begin
+            radix := 2;
+            Inc(i, 2);
+          end;
+      end;
+    start := i;
+    while (i <= Length(text)) and
+      (((radix = 10) and (text[i] in ['0'..'9'])) or
+       ((radix = 16) and (text[i] in ['0'..'9', 'a'..'f', 'A'..'F'])) or
+       ((radix = 8) and (text[i] in ['0'..'7'])) or
+       ((radix = 2) and (text[i] in ['0', '1']))) do
       Inc(i);
-    if i = start then
-      raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('SyntaxError',
+    if (i = start) or (i <= Length(text)) then
+      raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('SyntaxError',
         'Cannot convert ' + text + ' to a BigInt')));
-    Exit(JSMakeBigInt(BigIntNormalize(Copy(text, 1, i - 1))));
+    if radix = 10 then
+    begin
+      if text[1] = '+' then
+        Exit(JSMakeBigInt(BigIntNormalize(Copy(text, 2, Length(text) - 1))));
+      Exit(JSMakeBigInt(BigIntNormalize(text)));
+    end;
+    Exit(JSMakeBigInt(BigIntFromRadix(Copy(text, start, i - start), radix)));
   end;
 
-  raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('TypeError',
+  raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('TypeError',
     'Cannot convert ' + v.ToString() + ' to a BigInt')));
 end;
 
@@ -670,7 +719,7 @@ begin
     prog := parser.ParseProgram();
     try
       if parser.HasErrors() then
-        raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('SyntaxError',
+        raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('SyntaxError',
           parser.GetError(0))));
 
       comp := TFloriaJSCompiler.Create();

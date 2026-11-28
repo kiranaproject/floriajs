@@ -50,6 +50,11 @@ function BigIntIsNegative(const A: string): Boolean;
 function BigIntCompare(const A, B: string): Integer;
 function BigIntNegate(const A: string): string;
 function BigIntToString(const A: string): string;
+function BigIntBitAnd(const A, B: string): string;
+function BigIntBitOr(const A, B: string): string;
+function BigIntBitXor(const A, B: string): string;
+function BigIntShiftLeft(const A: string; AShift: Integer): string;
+function BigIntShiftRight(const A: string; AShift: Integer): string;
 
 { Number.prototype.toFixed: fixed-point notation with ADigits decimals. }
 function JSNumberToFixed(const V: Double; ADigits: Integer): string;
@@ -870,6 +875,172 @@ end;
 function BigIntToString(const A: string): string;
 begin
   Result := BigIntNormalize(A);
+end;
+
+{ Returns the magnitude as bits, least significant bit first. }
+function BigIntAbsToBits(const A: string): string;
+var
+  decimal, quotient: string;
+  i, current, carry, digit: Integer;
+begin
+  decimal := BigIntAbs(A);
+  Result := '';
+  while decimal <> '0' do
+  begin
+    quotient := '';
+    carry := 0;
+    for i := 1 to Length(decimal) do
+    begin
+      current := carry * 10 + Ord(decimal[i]) - Ord('0');
+      digit := current div 2;
+      carry := current mod 2;
+      if (quotient <> '') or (digit <> 0) then
+        quotient := quotient + Chr(Ord('0') + digit);
+    end;
+    Result := Result + Chr(Ord('0') + carry);
+    if quotient = '' then
+      decimal := '0'
+    else
+      decimal := quotient;
+  end;
+  if Result = '' then
+    Result := '0';
+end;
+
+function BigIntBitsToDecimal(const ABits: string; ANegative: Boolean): string;
+var
+  i: Integer;
+begin
+  Result := '0';
+  for i := Length(ABits) downto 1 do
+    Result := BigIntAdd(BigIntMul(Result, '2'), ABits[i]);
+  if ANegative and (Result <> '0') then
+    Result := '-' + Result;
+end;
+
+{ Converts a positive magnitude to a fixed-width two's-complement value. }
+function BigIntTwosComplement(const ABits: string; AWidth: Integer): string;
+var
+  i, bit, carry: Integer;
+begin
+  Result := ABits + StringOfChar('0', AWidth - Length(ABits));
+  for i := 1 to AWidth do
+    if Result[i] = '0' then
+      Result[i] := '1'
+    else
+      Result[i] := '0';
+  carry := 1;
+  for i := 1 to AWidth do
+  begin
+    bit := Ord(Result[i]) - Ord('0') + carry;
+    if bit = 2 then
+    begin
+      Result[i] := '0';
+      carry := 1;
+    end
+    else
+    begin
+      Result[i] := Chr(Ord('0') + bit);
+      carry := 0;
+    end;
+  end;
+end;
+
+{ AOperation is 0 for and, 1 for or, and 2 for xor. }
+function BigIntBitwise(const A, B: string; AOperation: Integer): string;
+var
+  bitsA, bitsB, bitsResult: string;
+  i, width: Integer;
+  negative: Boolean;
+begin
+  bitsA := BigIntAbsToBits(A);
+  bitsB := BigIntAbsToBits(B);
+  width := Max(Length(bitsA), Length(bitsB)) + 1;
+  if BigIntIsNegative(A) then
+    bitsA := BigIntTwosComplement(bitsA, width)
+  else
+    bitsA := bitsA + StringOfChar('0', width - Length(bitsA));
+  if BigIntIsNegative(B) then
+    bitsB := BigIntTwosComplement(bitsB, width)
+  else
+    bitsB := bitsB + StringOfChar('0', width - Length(bitsB));
+
+  SetLength(bitsResult, width);
+  for i := 1 to width do
+    case AOperation of
+      0:
+        if (bitsA[i] = '1') and (bitsB[i] = '1') then
+          bitsResult[i] := '1'
+        else
+          bitsResult[i] := '0';
+      1:
+        if (bitsA[i] = '1') or (bitsB[i] = '1') then
+          bitsResult[i] := '1'
+        else
+          bitsResult[i] := '0';
+      2:
+        if bitsA[i] <> bitsB[i] then
+          bitsResult[i] := '1'
+        else
+          bitsResult[i] := '0';
+    end;
+
+  negative := bitsResult[width] = '1';
+  if negative then
+    bitsResult := BigIntTwosComplement(bitsResult, width);
+  Result := BigIntBitsToDecimal(bitsResult, negative);
+end;
+
+function BigIntBitAnd(const A, B: string): string;
+begin
+  Result := BigIntBitwise(A, B, 0);
+end;
+
+function BigIntBitOr(const A, B: string): string;
+begin
+  Result := BigIntBitwise(A, B, 1);
+end;
+
+function BigIntBitXor(const A, B: string): string;
+begin
+  Result := BigIntBitwise(A, B, 2);
+end;
+
+function BigIntShiftLeft(const A: string; AShift: Integer): string;
+var
+  bits: string;
+begin
+  if A = '0' then
+    Exit('0');
+  bits := StringOfChar('0', AShift) + BigIntAbsToBits(A);
+  Result := BigIntBitsToDecimal(bits, BigIntIsNegative(A));
+end;
+
+function BigIntShiftRight(const A: string; AShift: Integer): string;
+var
+  bits: string;
+  i: Integer;
+  discardedOne: Boolean;
+begin
+  if A = '0' then
+    Exit('0');
+  bits := BigIntAbsToBits(A);
+  if AShift >= Length(bits) then
+  begin
+    if BigIntIsNegative(A) then
+      Exit('-1')
+    else
+      Exit('0');
+  end;
+
+  discardedOne := False;
+  for i := 1 to AShift do
+    if bits[i] = '1' then
+      discardedOne := True;
+  bits := Copy(bits, AShift + 1, Length(bits) - AShift);
+  Result := BigIntBitsToDecimal(bits, BigIntIsNegative(A));
+  if BigIntIsNegative(A) and discardedOne then
+    Result := BigIntSub(Result, '1');
 end;
 
 { Appends the UTF-8 encoding of ACode to AResult. Assigning a WideChar above

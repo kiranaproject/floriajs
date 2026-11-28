@@ -73,6 +73,10 @@ Current suites cover:
   conflicts, optional-chaining boundaries, array holes and `length` mutation,
   bound-function construction, number formatting/parsing parity, and
   `delete`/`debugger` semantics.
+- Silent-result regressions (`TFloriaJSSilentResultRegressionTest`): arbitrary
+  precision BigInt bitwise operations and conversion, Date parsing and
+  formatting, RegExp flags, Unicode code-point escapes, iterable collection
+  constructors, reflective accessor reads, and function `length` metadata.
 
 When adding a test:
 

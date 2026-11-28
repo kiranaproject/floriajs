@@ -593,6 +593,27 @@ begin
   Result := True;
 end;
 
+function FunctionParameterLength(AParams: TStringList): Integer;
+var
+  i: Integer;
+  paramName: string;
+  paramObj: TFloriaJSExprNode;
+begin
+  Result := 0;
+  if AParams = nil then
+    Exit;
+  for i := 0 to AParams.Count - 1 do
+  begin
+    paramName := AParams[i];
+    paramObj := TFloriaJSExprNode(AParams.Objects[i]);
+    if ((Length(paramName) >= 3) and (Copy(paramName, 1, 3) = '...')) or
+       ((paramName <> '') and (paramObj <> nil)) or
+       (paramObj is TFloriaJSAssignExpr) then
+      Exit;
+    Inc(Result);
+  end;
+end;
+
 function ParamsAreSimple(AParams: TStringList): Boolean;
 var
   i: Integer;
@@ -1280,6 +1301,7 @@ begin
           pName := '$param' + IntToStr(i);
         subCode.AddArgument(pName);
       end;
+    subCode.FunctionLength := FunctionParameterLength(AParams);
 
     compiler.FBytecode := subCode;
     compiler.FIsTopLevel := False;

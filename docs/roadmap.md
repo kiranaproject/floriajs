@@ -10,11 +10,11 @@ then performance.
 
 ## Current snapshot
 
-Last refreshed 2026-11-17:
+Last refreshed 2026-11-27:
 
 - Runtime: bytecode VM only. The AST tree-walker is removed.
 - Pipeline: lexer → parser → AST → compiler → `TFloriaJSBytecode` → `TFloriaJSVM`.
-- Test suite: **288 tests pass** with `pasbuild test`.
+- Test suite: **295 tests pass** with `pasbuild test`.
 - Benchmark suite: **16 workloads** with a checked-in baseline; `--check` guards a 20% regression.
 - Node comparison: **13 file-based workloads**, geometric mean **5.9x** Node; `--check` guards a 25% ratio regression.
 - Gap scan: **188 probes OK / 6 ERR** with `bash scratch/run_gapscan.sh`; every remaining ERR is an expected rejection.
@@ -22,7 +22,7 @@ Last refreshed 2026-11-17:
   `alert`, calling a non-function, and an invalid assignment target); the probe
   harness is not an ECMAScript conformance suite.
 - Unit count: 28 units.
-- Documentation claims: **150 checked, 0 failing** with
+- Documentation claims: **164 checked, 0 failing** with
   `bash scratch/run_docclaims.sh`.
 
 Do not treat “tests pass” as “ECMAScript-compliant”. Several defects below are
@@ -57,6 +57,10 @@ currently untested because the existing tests assert only the happy path.
   iteration over generator objects.
 - BigInt: literals, arbitrary-precision arithmetic, comparison, and
   `BigInt()` conversion.
+- Silent-result correctness: arbitrary-precision BigInt bitwise operations and
+  strict string conversion, Date invalid-input/normalization/JSON handling,
+  RegExp `d`/`s`/`y` flags, string code-point escapes, iterable Map/Set
+  constructors, getter-aware Object reflection, and function `length` metadata.
 - Function metadata: `fn.length`, `fn.name` with anonymous inference, and the
   `Function(...)` constructor.
 - Library coverage: modern `Object`, `Array`, and `String` statics, Date

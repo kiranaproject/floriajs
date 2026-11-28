@@ -89,6 +89,10 @@ begin
 
   for i := 0 to AObj.GetEnumerablePropertyCount() - 1 do
   begin
+    { Object.keys returns only string keys. Symbol keys are handled by
+      Object.getOwnPropertySymbols and Object.assign instead. }
+    if IsSymbolKey(AObj.GetEnumerablePropertyKey(i)) then
+      Continue;
     { EnumerableOwnProperties reads [[Get]], because a getter or an exotic
       [[GetOwnProperty]] may throw while the key is being examined. }
     AObj.GetOwnProperty(AObj.GetEnumerablePropertyKey(i));
@@ -98,25 +102,121 @@ begin
   Result := arr;
 end;
 
+function ResolveProxyKey(AProxy: TFloriaJSProxy; const AKey: string): string;
+var
+  i: Integer;
+  candidate: string;
+begin
+  Result := AKey;
+  if (not AProxy.Target.IsObject()) or IsSymbolKey(AKey) then
+    Exit;
+
+  { Proxy.GetKeys exposes symbols through their display string. Recover the
+    canonical key when it belongs to the target so symbol properties are not
+    mistaken for string properties. }
+  for i := 0 to AProxy.Target.AsObject().GetPropertyCount() - 1 do
+  begin
+    candidate := AProxy.Target.AsObject().GetPropertyKey(i);
+    if IsSymbolKey(candidate) and
+       (SymbolFromKey(candidate).ToString() = AKey) then
+      Exit(candidate);
+  end;
+end;
+
+function ProxyKeyIsEnumerable(AProxy: TFloriaJSProxy;
+  const AKey: string): Boolean;
+var
+  trap, desc: TFloriaJSValue;
+  target: TFloriaJSObject;
+  index: Int64;
+begin
+  trap := JSMakeUndefined();
+  if AProxy.Handler.IsObject() then
+    trap := AProxy.Handler.AsObject().GetProperty('getOwnPropertyDescriptor');
+  if (not trap.IsUndefined()) and (not trap.IsNull()) then
+  begin
+    desc := AProxy.GetOwnProperty(AKey);
+    Exit(desc.IsObject() and
+      desc.AsObject().GetProperty('enumerable').ToBoolean());
+  end;
+
+  if not AProxy.Target.IsObject() then
+    Exit(False);
+  target := AProxy.Target.AsObject();
+  if not target.HasOwnProperty(AKey) then
+    Exit(False);
+  if (target is TFloriaJSArray) and TryStrToInt64(AKey, index) and
+     (index >= 0) and (IntToStr(index) = AKey) then
+    Exit(True);
+  Result := target.PropertyIsEnumerable(AKey);
+end;
+
+procedure AddOwnKeyOnce(AKeys: TStringList; const AKey: string);
+begin
+  if AKeys.IndexOf(AKey) < 0 then
+    AKeys.Add(AKey);
+end;
+
+procedure GetEnumerableOwnKeys(AObj: TFloriaJSObject; AIncludeSymbols: Boolean;
+  AKeys: TStringList);
+var
+  i: Integer;
+  key: string;
+  proxyKeys: TStringList;
+begin
+  if (AObj = nil) or (AKeys = nil) then
+    Exit;
+
+  if AObj is TFloriaJSProxy then
+  begin
+    proxyKeys := TStringList.Create();
+    try
+      AObj.GetKeys(proxyKeys);
+      for i := 0 to proxyKeys.Count - 1 do
+      begin
+        key := ResolveProxyKey(TFloriaJSProxy(AObj), proxyKeys[i]);
+        if (not AIncludeSymbols) and IsSymbolKey(key) then
+          Continue;
+        if ProxyKeyIsEnumerable(TFloriaJSProxy(AObj), key) then
+          AddOwnKeyOnce(AKeys, key);
+      end;
+    finally
+      proxyKeys.Free();
+    end;
+    Exit;
+  end;
+
+  if AObj is TFloriaJSArray then
+    for i := 0 to TFloriaJSArray(AObj).Length() - 1 do
+      if TFloriaJSArray(AObj).HasElement(i) then
+        AddOwnKeyOnce(AKeys, IntToStr(i));
+
+  for i := 0 to AObj.GetEnumerablePropertyCount() - 1 do
+  begin
+    key := AObj.GetEnumerablePropertyKey(i);
+    if AIncludeSymbols or (not IsSymbolKey(key)) then
+      AddOwnKeyOnce(AKeys, key);
+  end;
+end;
+
 function GetValuesArray(AHeap: TFloriaJSHeap; AObj: TFloriaJSObject): TFloriaJSArray;
 var
   arr: TFloriaJSArray;
   i: Integer;
+  keys: TStringList;
 begin
   arr := AHeap.NewArray();
   if AObj = nil then
     Exit(arr);
 
-  if AObj is TFloriaJSArray then
-  begin
-    for i := 0 to TFloriaJSArray(AObj).Length() - 1 do
-      if TFloriaJSArray(AObj).HasElement(i) then
-        arr.Push(TFloriaJSArray(AObj).GetElement(i));
+  keys := TStringList.Create();
+  try
+    GetEnumerableOwnKeys(AObj, False, keys);
+    for i := 0 to keys.Count - 1 do
+      arr.Push(AObj.GetProperty(keys[i]));
+  finally
+    keys.Free();
   end;
-
-  for i := 0 to AObj.GetPropertyCount() - 1 do
-    if not IsSymbolKey(AObj.GetPropertyKey(i)) then
-      arr.Push(AObj.GetPropertyValue(i));
 
   Result := arr;
 end;
@@ -125,33 +225,24 @@ function GetEntriesArray(AHeap: TFloriaJSHeap; AObj: TFloriaJSObject): TFloriaJS
 var
   arr, pair: TFloriaJSArray;
   i: Integer;
+  keys: TStringList;
 begin
   arr := AHeap.NewArray();
   if AObj = nil then
     Exit(arr);
 
-  if AObj is TFloriaJSArray then
-  begin
-    for i := 0 to TFloriaJSArray(AObj).Length() - 1 do
+  keys := TStringList.Create();
+  try
+    GetEnumerableOwnKeys(AObj, False, keys);
+    for i := 0 to keys.Count - 1 do
     begin
-      if TFloriaJSArray(AObj).HasElement(i) then
-      begin
-        pair := AHeap.NewArray();
-        pair.Push(JSMakeString(IntToStr(i)));
-        pair.Push(TFloriaJSArray(AObj).GetElement(i));
-        arr.Push(JSMakeArray(pair));
-      end;
+      pair := AHeap.NewArray();
+      pair.Push(JSMakeString(keys[i]));
+      pair.Push(AObj.GetProperty(keys[i]));
+      arr.Push(JSMakeArray(pair));
     end;
-  end;
-
-  for i := 0 to AObj.GetPropertyCount() - 1 do
-  begin
-    if IsSymbolKey(AObj.GetPropertyKey(i)) then
-      Continue;
-    pair := AHeap.NewArray();
-    pair.Push(JSMakeString(AObj.GetPropertyKey(i)));
-    pair.Push(AObj.GetPropertyValue(i));
-    arr.Push(JSMakeArray(pair));
+  finally
+    keys.Free();
   end;
 
   Result := arr;
@@ -574,24 +665,26 @@ function JSObjectAssign(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSVa
 var
   target, src: TFloriaJSObject;
   i, j: Integer;
+  keys: TStringList;
 begin
   if (Length(AArgs) = 0) or not AArgs[0].IsObject() then
     Exit(JSMakeUndefined());
 
   target := AArgs[0].AsObject();
-  for i := 1 to High(AArgs) do
-  begin
-    if not AArgs[i].IsObject() then
-      Continue;
-    src := AArgs[i].AsObject();
-    { Array elements are own properties too, even though they are stored in the
-      dense element array rather than the property table. }
-    if src is TFloriaJSArray then
-      for j := 0 to TFloriaJSArray(src).Length() - 1 do
-        if TFloriaJSArray(src).HasElement(j) then
-          target.SetProperty(IntToStr(j), TFloriaJSArray(src).GetElement(j));
-    for j := 0 to src.GetPropertyCount() - 1 do
-      target.SetProperty(src.GetPropertyKey(j), src.GetPropertyValue(j));
+  keys := TStringList.Create();
+  try
+    for i := 1 to High(AArgs) do
+    begin
+      if not AArgs[i].IsObject() then
+        Continue;
+      src := AArgs[i].AsObject();
+      keys.Clear();
+      GetEnumerableOwnKeys(src, True, keys);
+      for j := 0 to keys.Count - 1 do
+        target.SetProperty(keys[j], src.GetProperty(keys[j]));
+    end;
+  finally
+    keys.Free();
   end;
 
   Result := AArgs[0];

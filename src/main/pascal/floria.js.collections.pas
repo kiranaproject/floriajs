@@ -494,28 +494,32 @@ end;
 function JSMapCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   map: TFloriaJSMap;
-  iterArr: TFloriaJSArray;
+  heap: TFloriaJSHeap;
+  iter: TFloriaJSIterator;
   entryVal, k, v: TFloriaJSValue;
-  i: Integer;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSMap) then
     Exit(JSMakeUndefined());
 
   map := TFloriaJSMap(AThis.ObjVal);
 
-  // If iterable passed to constructor: new Map([[k1, v1], [k2, v2]])
-  if (Length(AArgs) > 0) and AArgs[0].IsArray() then
+  if (Length(AArgs) > 0) and (not AArgs[0].IsUndefined()) and
+     (not AArgs[0].IsNull()) then
   begin
-    iterArr := AArgs[0].AsArray();
-    for i := 0 to iterArr.Length() - 1 do
+    heap := map.Heap;
+    if heap = nil then
+      Exit(JSMakeUndefined());
+    if not JSGetIterator(heap, AArgs[0], iter) then
+      raise EFloriaJSThrow.Create(JSMakeObject(heap.NewError('TypeError',
+        'Map iterable is not iterable')));
+    while JSIteratorNext(iter, entryVal) do
     begin
-      entryVal := iterArr.GetElement(i);
-      if entryVal.IsArray() and (entryVal.AsArray().Length() >= 2) then
-      begin
-        k := entryVal.AsArray().GetElement(0);
-        v := entryVal.AsArray().GetElement(1);
-        map.SetItem(k, v);
-      end;
+      if not entryVal.IsObject() then
+        raise EFloriaJSThrow.Create(JSMakeObject(heap.NewError('TypeError',
+          'Iterator value is not an entry object')));
+      k := entryVal.AsObject().GetProperty('0');
+      v := entryVal.AsObject().GetProperty('1');
+      map.SetItem(k, v);
     end;
   end;
 
@@ -909,6 +913,7 @@ var
   items, callback, item, keyVal, group: TFloriaJSValue;
   map: TFloriaJSMap;
   arr: TFloriaJSArray;
+  iter: TFloriaJSIterator;
   i, len: Integer;
   cbArgs: array[0..1] of TFloriaJSValue;
 begin
@@ -940,7 +945,28 @@ begin
       end;
       group.AsArray().Push(item);
     end;
-  end;
+  end
+  else if JSGetIterator(heap, items, iter) then
+  begin
+    i := 0;
+    while JSIteratorNext(iter, item) do
+    begin
+      cbArgs[0] := item;
+      cbArgs[1] := JSMakeNumber(i);
+      keyVal := heap.InvokeFunction(callback, cbArgs, JSMakeUndefined());
+      group := map.GetItem(keyVal);
+      if not group.IsArray() then
+      begin
+        group := JSMakeArray(heap.NewArray());
+        map.SetItem(keyVal, group);
+      end;
+      group.AsArray().Push(item);
+      Inc(i);
+    end;
+  end
+  else
+    raise EFloriaJSThrow.Create(JSMakeObject(heap.NewError('TypeError',
+      'Map.groupBy requires an iterable')));
   Result := JSMakeObject(map);
 end;
 
@@ -1023,19 +1049,26 @@ end;
 function JSSetCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: TFloriaJSSet;
-  iterArr: TFloriaJSArray;
-  i: Integer;
+  heap: TFloriaJSHeap;
+  iter: TFloriaJSIterator;
+  item: TFloriaJSValue;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSSet) then
     Exit(JSMakeUndefined());
 
   s := TFloriaJSSet(AThis.ObjVal);
 
-  if (Length(AArgs) > 0) and AArgs[0].IsArray() then
+  if (Length(AArgs) > 0) and (not AArgs[0].IsUndefined()) and
+     (not AArgs[0].IsNull()) then
   begin
-    iterArr := AArgs[0].AsArray();
-    for i := 0 to iterArr.Length() - 1 do
-      s.AddItem(iterArr.GetElement(i));
+    heap := s.Heap;
+    if heap = nil then
+      Exit(JSMakeUndefined());
+    if not JSGetIterator(heap, AArgs[0], iter) then
+      raise EFloriaJSThrow.Create(JSMakeObject(heap.NewError('TypeError',
+        'Set iterable is not iterable')));
+    while JSIteratorNext(iter, item) do
+      s.AddItem(item);
   end;
 
   Result := AThis;

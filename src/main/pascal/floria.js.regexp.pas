@@ -17,7 +17,7 @@ unit floria.js.regexp;
 interface
 
 uses
-  Classes, SysUtils, RegExpr, floria.js.types, floria.js.value, floria.js.env;
+  Classes, SysUtils, Math, RegExpr, floria.js.types, floria.js.value, floria.js.env;
 
 type
   { RegExp Object }
@@ -29,12 +29,23 @@ type
     FGlobal: Boolean;
     FIgnoreCase: Boolean;
     FMultiline: Boolean;
+    FDotAll: Boolean;
+    FSticky: Boolean;
+    FHasIndices: Boolean;
+    FUnicode: Boolean;
+    FUnicodeSets: Boolean;
     FLastIndex: Integer;
 
     procedure CompilePattern();
   public
     constructor Create(const APattern: string = ''; const AFlags: string = ''; AProto: TFloriaJSObject = nil);
     destructor Destroy(); override;
+
+    function GetPropertyWithReceiver(const AName: string;
+      AReceiver: TFloriaJSObject): TFloriaJSValue; override;
+    procedure SetProperty(const AName: string; const AValue: TFloriaJSValue); override;
+    function HasProperty(const AName: string): Boolean; override;
+    function HasOwnProperty(const AName: string): Boolean; override;
 
     function Test(const AStr: string): Boolean;
     function Exec(const AStr: string; AHeap: TFloriaJSHeap): TFloriaJSValue;
@@ -45,6 +56,11 @@ type
     property Global: Boolean read FGlobal;
     property IgnoreCase: Boolean read FIgnoreCase;
     property Multiline: Boolean read FMultiline;
+    property DotAll: Boolean read FDotAll;
+    property Sticky: Boolean read FSticky;
+    property HasIndices: Boolean read FHasIndices;
+    property Unicode: Boolean read FUnicode;
+    property UnicodeSets: Boolean read FUnicodeSets;
     property LastIndex: Integer read FLastIndex write FLastIndex;
     property RegEngine: TRegExpr read FRegExpr;
   end;
@@ -60,11 +76,23 @@ var
   GSharedRegExpProto: TFloriaJSObject = nil;
   GSharedRegExpHeap: TFloriaJSHeap = nil;
 
+procedure RaiseRegExpSyntaxError(const AMessage: string);
+var
+  err: TFloriaJSError;
+begin
+  if GSharedRegExpHeap <> nil then
+    err := GSharedRegExpHeap.NewError('SyntaxError', AMessage)
+  else
+    err := TFloriaJSError.Create('SyntaxError', AMessage);
+  raise EFloriaJSThrow.Create(JSMakeObject(err));
+end;
+
 { TFloriaJSRegExp }
 
 constructor TFloriaJSRegExp.Create(const APattern: string; const AFlags: string; AProto: TFloriaJSObject);
 var
   i: Integer;
+  seenFlags: string;
 begin
   inherited Create(AProto);
   FPattern := APattern;
@@ -72,15 +100,33 @@ begin
   FGlobal := False;
   FIgnoreCase := False;
   FMultiline := False;
+  FDotAll := False;
+  FSticky := False;
+  FHasIndices := False;
+  FUnicode := False;
+  FUnicodeSets := False;
   FLastIndex := 0;
+  seenFlags := '';
 
   for i := 1 to Length(AFlags) do
   begin
+    if Pos(AFlags[i], seenFlags) > 0 then
+      RaiseRegExpSyntaxError(
+        'Invalid regular expression flags: duplicate flag "' + AFlags[i] + '"');
     case AFlags[i] of
+      'd': FHasIndices := True;
       'g': FGlobal := True;
       'i': FIgnoreCase := True;
       'm': FMultiline := True;
+      's': FDotAll := True;
+      'u': FUnicode := True;
+      'v': FUnicodeSets := True;
+      'y': FSticky := True;
+    else
+      RaiseRegExpSyntaxError(
+        'Invalid regular expression flags: unsupported flag "' + AFlags[i] + '"');
     end;
+    seenFlags := seenFlags + AFlags[i];
   end;
 
   FRegExpr := TRegExpr.Create();
@@ -91,6 +137,45 @@ destructor TFloriaJSRegExp.Destroy();
 begin
   FreeAndNil(FRegExpr);
   inherited Destroy();
+end;
+
+function TFloriaJSRegExp.GetPropertyWithReceiver(const AName: string;
+  AReceiver: TFloriaJSObject): TFloriaJSValue;
+begin
+  if AName = 'lastIndex' then
+    Exit(JSMakeNumber(FLastIndex));
+  Result := inherited GetPropertyWithReceiver(AName, AReceiver);
+end;
+
+procedure TFloriaJSRegExp.SetProperty(const AName: string;
+  const AValue: TFloriaJSValue);
+var
+  indexValue: Double;
+begin
+  if AName = 'lastIndex' then
+  begin
+    indexValue := AValue.ToNumber();
+    if IsNaN(indexValue) or (indexValue <= 0.0) then
+      FLastIndex := 0
+    else if indexValue >= High(Integer) then
+      FLastIndex := High(Integer)
+    else
+      FLastIndex := Trunc(indexValue);
+    Exit;
+  end;
+  inherited SetProperty(AName, AValue);
+end;
+
+function TFloriaJSRegExp.HasProperty(const AName: string): Boolean;
+begin
+  if AName = 'lastIndex' then Exit(True);
+  Result := inherited HasProperty(AName);
+end;
+
+function TFloriaJSRegExp.HasOwnProperty(const AName: string): Boolean;
+begin
+  if AName = 'lastIndex' then Exit(True);
+  Result := inherited HasOwnProperty(AName);
 end;
 
 { TRegExpr spells a Unicode code point `\x{...}` while ECMAScript spells it
@@ -156,10 +241,11 @@ begin
       FRegExpr.Expression := TranslateUnicodeEscapes(FPattern);
     FRegExpr.ModifierI := FIgnoreCase;
     FRegExpr.ModifierM := FMultiline;
+    FRegExpr.ModifierS := FDotAll;
     FRegExpr.Compile();
   except
     on E: Exception do
-      raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('SyntaxError', 'Invalid regular expression: /' + FPattern + '/: ' + E.Message)));
+      RaiseRegExpSyntaxError('Invalid regular expression: /' + FPattern + '/: ' + E.Message);
   end;
 end;
 
@@ -167,7 +253,7 @@ function TFloriaJSRegExp.Test(const AStr: string): Boolean;
 var
   res: TFloriaJSValue;
 begin
-  if FGlobal then
+  if FGlobal or FSticky then
   begin
     res := Exec(AStr, nil);
     Result := not res.IsNull();
@@ -186,13 +272,13 @@ end;
 function TFloriaJSRegExp.Exec(const AStr: string; AHeap: TFloriaJSHeap): TFloriaJSValue;
 var
   matched: Boolean;
-  arr: TFloriaJSArray;
+  arr, indices, pair: TFloriaJSArray;
   i, count, matchStart, matchLen: Integer;
 begin
   if FRegExpr = nil then Exit(JSMakeNull());
 
   try
-    if FGlobal then
+    if FGlobal or FSticky then
     begin
       if (FLastIndex < 0) or (FLastIndex > Length(AStr)) then
       begin
@@ -201,6 +287,9 @@ begin
       end;
       FRegExpr.InputString := AStr;
       matched := FRegExpr.ExecPos(FLastIndex + 1);
+      if FSticky and matched and
+         (FRegExpr.MatchPos[0] <> FLastIndex + 1) then
+        matched := False;
     end
     else
       matched := FRegExpr.Exec(AStr);
@@ -210,7 +299,7 @@ begin
 
   if not matched then
   begin
-    if FGlobal then FLastIndex := 0;
+    if FGlobal or FSticky then FLastIndex := 0;
     Exit(JSMakeNull());
   end;
 
@@ -226,12 +315,39 @@ begin
 
   count := FRegExpr.SubExprMatchCount;
   for i := 1 to count do
-    arr.Push(JSMakeString(FRegExpr.Match[i]));
+    if FRegExpr.MatchPos[i] > 0 then
+      arr.Push(JSMakeString(FRegExpr.Match[i]))
+    else
+      arr.Push(JSMakeUndefined());
 
   arr.SetProperty('index', JSMakeNumber(matchStart));
   arr.SetProperty('input', JSMakeString(AStr));
 
-  if FGlobal then
+  if FHasIndices then
+  begin
+    if AHeap <> nil then
+      indices := AHeap.NewArray()
+    else
+      indices := TFloriaJSArray.Create();
+    for i := 0 to count do
+    begin
+      if FRegExpr.MatchPos[i] > 0 then
+      begin
+        if AHeap <> nil then
+          pair := AHeap.NewArray()
+        else
+          pair := TFloriaJSArray.Create();
+        pair.Push(JSMakeNumber(FRegExpr.MatchPos[i] - 1));
+        pair.Push(JSMakeNumber(FRegExpr.MatchPos[i] - 1 + FRegExpr.MatchLen[i]));
+        indices.Push(JSMakeArray(pair));
+      end
+      else
+        indices.Push(JSMakeUndefined());
+    end;
+    arr.SetProperty('indices', JSMakeArray(indices));
+  end;
+
+  if FGlobal or FSticky then
   begin
     if matchLen = 0 then
       FLastIndex := matchStart + 1
@@ -358,6 +474,41 @@ begin
   Result := JSMakeBoolean(TFloriaJSRegExp(AThis.ObjVal).Multiline);
 end;
 
+function JSRegExpGetDotAll(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSRegExp) then
+    Exit(JSMakeBoolean(False));
+  Result := JSMakeBoolean(TFloriaJSRegExp(AThis.ObjVal).DotAll);
+end;
+
+function JSRegExpGetSticky(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSRegExp) then
+    Exit(JSMakeBoolean(False));
+  Result := JSMakeBoolean(TFloriaJSRegExp(AThis.ObjVal).Sticky);
+end;
+
+function JSRegExpGetHasIndices(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSRegExp) then
+    Exit(JSMakeBoolean(False));
+  Result := JSMakeBoolean(TFloriaJSRegExp(AThis.ObjVal).HasIndices);
+end;
+
+function JSRegExpGetUnicode(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSRegExp) then
+    Exit(JSMakeBoolean(False));
+  Result := JSMakeBoolean(TFloriaJSRegExp(AThis.ObjVal).Unicode);
+end;
+
+function JSRegExpGetUnicodeSets(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSRegExp) then
+    Exit(JSMakeBoolean(False));
+  Result := JSMakeBoolean(TFloriaJSRegExp(AThis.ObjVal).UnicodeSets);
+end;
+
 function FloriaJSNewRegExp(const APattern, AFlags: string; AHeap: TFloriaJSHeap): TFloriaJSRegExp;
 begin
   Result := TFloriaJSRegExp.Create(APattern, AFlags, GSharedRegExpProto);
@@ -397,6 +548,21 @@ begin
 
   getter := AHeap.NewNativeFunction('get multiline', @JSRegExpGetMultiline);
   GSharedRegExpProto.DefineGetter('multiline', JSMakeFunction(getter));
+
+  getter := AHeap.NewNativeFunction('get dotAll', @JSRegExpGetDotAll);
+  GSharedRegExpProto.DefineGetter('dotAll', JSMakeFunction(getter));
+
+  getter := AHeap.NewNativeFunction('get sticky', @JSRegExpGetSticky);
+  GSharedRegExpProto.DefineGetter('sticky', JSMakeFunction(getter));
+
+  getter := AHeap.NewNativeFunction('get hasIndices', @JSRegExpGetHasIndices);
+  GSharedRegExpProto.DefineGetter('hasIndices', JSMakeFunction(getter));
+
+  getter := AHeap.NewNativeFunction('get unicode', @JSRegExpGetUnicode);
+  GSharedRegExpProto.DefineGetter('unicode', JSMakeFunction(getter));
+
+  getter := AHeap.NewNativeFunction('get unicodeSets', @JSRegExpGetUnicodeSets);
+  GSharedRegExpProto.DefineGetter('unicodeSets', JSMakeFunction(getter));
 
   reCtor := AHeap.NewNativeFunction('RegExp', @JSRegExpCtor);
   reCtor.SetProperty('prototype', JSMakeObject(GSharedRegExpProto));

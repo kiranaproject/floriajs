@@ -71,6 +71,8 @@ A chunk contains:
 - **Local names**: named local slots (used by compiler temporaries and
   function locals).
 - **Argument names**: the function signature.
+- **Function length**: the observable `fn.length`, counted before the first
+  default-valued or rest parameter.
 - **Sub-functions**: nested function chunks created by `opClosure`.
 - **Flags**: `IsArrow`, `IsAsync`.
 - **Reference count**: `Retain`/`Release`, so closures can outlive the script

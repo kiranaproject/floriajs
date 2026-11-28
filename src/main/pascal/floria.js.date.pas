@@ -26,6 +26,11 @@ implementation
 const
   UNIX_EPOCH_DATETIME = 25569.0; { TDateTime value for 1970-01-01 00:00:00 UTC }
   MS_PER_DAY = 86400000.0;
+  UTC_DAY_NAMES: array[1..7] of string =
+    ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
+  UTC_MONTH_NAMES: array[1..12] of string =
+    ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
 
 function CurrentEpochMS(): Double;
 var
@@ -38,6 +43,16 @@ end;
 function EpochMSToUTCDateTime(AMS: Double): TDateTime;
 begin
   Result := (AMS / MS_PER_DAY) + UNIX_EPOCH_DATETIME;
+end;
+
+function EpochMSMillisecond(AMS: Double): Integer;
+var
+  wholeMS: Int64;
+begin
+  wholeMS := Round(AMS);
+  Result := wholeMS mod 1000;
+  if Result < 0 then
+    Inc(Result, 1000);
 end;
 
 function EpochMSToLocalDateTime(AMS: Double): TDateTime;
@@ -96,7 +111,7 @@ begin
     end;
   end;
 
-  Result := CurrentEpochMS();
+  Result := NaN;
 end;
 
 function GetDateMS(AObj: TFloriaJSValue): Double;
@@ -113,11 +128,15 @@ begin
     AObj.ObjVal.SetProperty('__date_ms__', JSMakeNumber(AMS));
 end;
 
+function MakeLocalDateMS(AYear, AMonth, ADay, AHour, AMin, ASec,
+  AMSec: Integer): Double; forward;
+function MakeUTCDateMS(AYear, AMonth, ADay, AHour, AMin, ASec,
+  AMSec: Integer): Double; forward;
+
 { Date Constructor }
 function JSDateCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   ms: Double;
-  dt: TDateTime;
   y, m, d, hh, mm, ss, msec: Integer;
 begin
   // When called as a function (not constructor), return string of current time
@@ -138,17 +157,14 @@ begin
       end;
   else
     y := Round(AArgs[0].ToNumber());
-    m := Round(AArgs[1].ToNumber()) + 1; // JS months are 0..11
+    m := Round(AArgs[1].ToNumber());
     if Length(AArgs) > 2 then d := Round(AArgs[2].ToNumber()) else d := 1;
     if Length(AArgs) > 3 then hh := Round(AArgs[3].ToNumber()) else hh := 0;
     if Length(AArgs) > 4 then mm := Round(AArgs[4].ToNumber()) else mm := 0;
     if Length(AArgs) > 5 then ss := Round(AArgs[5].ToNumber()) else ss := 0;
     if Length(AArgs) > 6 then msec := Round(AArgs[6].ToNumber()) else msec := 0;
 
-    if TryEncodeDateTime(y, m, d, hh, mm, ss, msec, dt) then
-      ms := LocalDateTimeToEpochMS(dt)
-    else
-      ms := NaN;
+    ms := MakeLocalDateMS(y, m, d, hh, mm, ss, msec);
   end;
 
   SetDateMS(AThis, ms);
@@ -173,23 +189,19 @@ end;
 function JSDateUTC(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   y, m, d, hh, mm, ss, msec: Integer;
-  dt: TDateTime;
 begin
   if Length(AArgs) < 2 then
     Exit(JSMakeNumber(NaN));
 
   y := Round(AArgs[0].ToNumber());
-  m := Round(AArgs[1].ToNumber()) + 1;
+  m := Round(AArgs[1].ToNumber());
   if Length(AArgs) > 2 then d := Round(AArgs[2].ToNumber()) else d := 1;
   if Length(AArgs) > 3 then hh := Round(AArgs[3].ToNumber()) else hh := 0;
   if Length(AArgs) > 4 then mm := Round(AArgs[4].ToNumber()) else mm := 0;
   if Length(AArgs) > 5 then ss := Round(AArgs[5].ToNumber()) else ss := 0;
   if Length(AArgs) > 6 then msec := Round(AArgs[6].ToNumber()) else msec := 0;
 
-  if TryEncodeDateTime(y, m, d, hh, mm, ss, msec, dt) then
-    Result := JSMakeNumber((dt - UNIX_EPOCH_DATETIME) * MS_PER_DAY)
-  else
-    Result := JSMakeNumber(NaN);
+  Result := JSMakeNumber(MakeUTCDateMS(y, m, d, hh, mm, ss, msec));
 end;
 
 { Prototype Methods }
@@ -212,15 +224,12 @@ begin
 end;
 
 
-{ Rebuilds a date from its local components, clamping an overflowing day the
-  way ECMAScript does (e.g. Jan 32 becomes Feb 1). }
-function MakeLocalDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Integer): Double;
+{ Normalise month and day overflow, carrying both into the surrounding years and
+  months the way ECMAScript does (e.g. month 12 becomes January of the next year). }
+function MakeNormalizedDateTime(AYear, AMonth, ADay: Integer): TDateTime;
 var
-  dt: TDateTime;
   normYear, normMonth: Integer;
 begin
-  { Normalise an out-of-range month, carrying into the year, so callers can
-    pass a zero-based month or an overflowing one. }
   normYear := AYear + (AMonth div 12);
   normMonth := AMonth mod 12;
   if normMonth < 0 then
@@ -228,14 +237,29 @@ begin
     Dec(normYear);
     Inc(normMonth, 12);
   end;
-  { Start at the first of the month and add whole days, so an overflowing day
-    carries into the next month instead of being clamped. }
-  dt := EncodeDate(normYear, normMonth + 1, 1);
-  dt := dt + (ADay - 1);
-  { The time of day is added as an exact number of milliseconds rather than as a
-    fraction of a day: a day fraction cannot represent every millisecond, and
-    10:00 would land at 09:59:59.999 and decode back as hour 9. }
+  Result := EncodeDate(normYear, normMonth + 1, 1);
+  Result := Result + (ADay - 1);
+end;
+
+{ Rebuilds a date from its local components, preserving overflowing time fields
+  as exact milliseconds rather than as an imprecise fraction of a day. }
+function MakeLocalDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Integer): Double;
+var
+  dt: TDateTime;
+begin
+  dt := MakeNormalizedDateTime(AYear, AMonth, ADay);
   Result := LocalDateTimeToEpochMS(dt) +
+    (Int64(AHour) * 3600000 + Int64(AMin) * 60000 +
+     Int64(ASec) * 1000 + AMSec);
+  Result := Round(Result);
+end;
+
+function MakeUTCDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Integer): Double;
+var
+  dt: TDateTime;
+begin
+  dt := MakeNormalizedDateTime(AYear, AMonth, ADay);
+  Result := (dt - UNIX_EPOCH_DATETIME) * MS_PER_DAY +
     (AHour * 3600000.0 + AMin * 60000.0 + ASec * 1000.0 + AMSec);
   Result := Round(Result);
 end;
@@ -253,12 +277,28 @@ begin
   dt := EpochMSToLocalDateTime(ms);
   DecodeDate(dt, y, mo, d);
   DecodeTime(dt, h, mi, se, msec);
+  msec := EpochMSMillisecond(ms);
 
   case AWhich of
-    0: y := Trunc(AArgs[0].ToNumber());                                  { year }
-    1: mo := Trunc(AArgs[0].ToNumber()) + 1;                             { month }
+    0:
+    begin
+      y := Trunc(AArgs[0].ToNumber());                                    { year }
+      if Length(AArgs) > 1 then mo := Trunc(AArgs[1].ToNumber()) + 1;
+      if Length(AArgs) > 2 then d := Trunc(AArgs[2].ToNumber());
+    end;
+    1:
+    begin
+      mo := Trunc(AArgs[0].ToNumber()) + 1;                               { month }
+      if Length(AArgs) > 1 then d := Trunc(AArgs[1].ToNumber());
+    end;
     2: d := Trunc(AArgs[0].ToNumber());                                  { date }
-    3: h := Trunc(AArgs[0].ToNumber());                                  { hours }
+    3:
+    begin
+      h := Trunc(AArgs[0].ToNumber());                                    { hours }
+      if Length(AArgs) > 1 then mi := Trunc(AArgs[1].ToNumber());
+      if Length(AArgs) > 2 then se := Trunc(AArgs[2].ToNumber());
+      if Length(AArgs) > 3 then msec := Trunc(AArgs[3].ToNumber());
+    end;
     4: mi := Trunc(AArgs[0].ToNumber());                                 { minutes }
     5: se := Trunc(AArgs[0].ToNumber());                                 { seconds }
     6: msec := Trunc(AArgs[0].ToNumber());                               { milliseconds }
@@ -443,7 +483,7 @@ var
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(MilliSecondOf(EpochMSToLocalDateTime(ms)));
+  Result := JSMakeNumber(EpochMSMillisecond(ms));
 end;
 
 function JSDateGetUTCMilliseconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -452,7 +492,7 @@ var
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(MilliSecondOf(EpochMSToUTCDateTime(ms)));
+  Result := JSMakeNumber(EpochMSMillisecond(ms));
 end;
 
 function JSDateGetTimezoneOffset(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -474,8 +514,33 @@ begin
   dt := EpochMSToUTCDateTime(ms);
   DecodeDate(dt, y, m, d);
   DecodeTime(dt, hh, mm, ss, msec);
+  msec := EpochMSMillisecond(ms);
 
   Result := JSMakeString(Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d.%.3dZ', [y, m, d, hh, mm, ss, msec]));
+end;
+
+function JSDateToJSON(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if IsNaN(GetDateMS(AThis)) then
+    Exit(JSMakeNull());
+  Result := JSDateToISOString(AArgs, AThis);
+end;
+
+function JSDateToUTCString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+var
+  ms: Double;
+  dt: TDateTime;
+  y, m, d, hh, mm, ss, msec: Word;
+begin
+  ms := GetDateMS(AThis);
+  if IsNaN(ms) then Exit(JSMakeString('Invalid Date'));
+
+  dt := EpochMSToUTCDateTime(ms);
+  DecodeDate(dt, y, m, d);
+  DecodeTime(dt, hh, mm, ss, msec);
+
+  Result := JSMakeString(Format('%s, %.2d %s %.4d %.2d:%.2d:%.2d GMT',
+    [UTC_DAY_NAMES[DayOfWeek(dt)], d, UTC_MONTH_NAMES[m], y, hh, mm, ss]));
 end;
 
 function JSDateToString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -553,7 +618,8 @@ begin
   dateProto.SetProperty('setMilliseconds', JSMakeFunction(AHeap.NewNativeFunction('setMilliseconds', @JSDateSetMilliseconds)));
 
   dateProto.SetProperty('toISOString', JSMakeFunction(AHeap.NewNativeFunction('toISOString', @JSDateToISOString)));
-  dateProto.SetProperty('toUTCString', JSMakeFunction(AHeap.NewNativeFunction('toUTCString', @JSDateToISOString)));
+  dateProto.SetProperty('toJSON', JSMakeFunction(AHeap.NewNativeFunction('toJSON', @JSDateToJSON)));
+  dateProto.SetProperty('toUTCString', JSMakeFunction(AHeap.NewNativeFunction('toUTCString', @JSDateToUTCString)));
   dateProto.SetProperty('toString', JSMakeFunction(AHeap.NewNativeFunction('toString', @JSDateToString)));
   dateProto.SetProperty('toDateString', JSMakeFunction(AHeap.NewNativeFunction('toDateString', @JSDateToDateString)));
   dateProto.SetProperty('toTimeString', JSMakeFunction(AHeap.NewNativeFunction('toTimeString', @JSDateToTimeString)));

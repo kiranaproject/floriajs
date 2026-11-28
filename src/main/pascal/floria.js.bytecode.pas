@@ -211,6 +211,7 @@ type
     { False when no code in this function can observe the arguments object. }
     FNeedsArguments: Boolean;
     FIsStrict: Boolean;
+    FFunctionLength: Integer;
     FRefCount: Integer;
 
     procedure EnsureCodeCapacity();
@@ -279,6 +280,8 @@ type
     { A generator body runs on demand and suspends at `yield`. }
     property IsGenerator: Boolean read FIsGenerator write FIsGenerator;
     property IsStrict: Boolean read FIsStrict write FIsStrict;
+    { Number of formal parameters before the first default or rest parameter. }
+    property FunctionLength: Integer read FFunctionLength write FFunctionLength;
   end;
 
 function FloriaJSOpcodeToString(AOp: TFloriaJSOpcode): string;
@@ -436,6 +439,7 @@ begin
   FLocalsInEnv := True;
   FNeedsArguments := True;
   FIsStrict := False;
+  FFunctionLength := 0;
 end;
 
 destructor TFloriaJSBytecode.Destroy();
@@ -585,6 +589,7 @@ end;
 function TFloriaJSBytecode.AddArgument(const AName: string): Integer;
 begin
   Result := FArgNames.Add(AName);
+  Inc(FFunctionLength);
   AddLocal(AName);
 end;
 

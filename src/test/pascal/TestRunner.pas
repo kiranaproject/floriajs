@@ -457,6 +457,19 @@ type
     procedure TestExecuteFile();
   end;
 
+  { Regressions for supported-looking behavior that returned plausible but
+    incorrect values instead of reporting an error. }
+  TFloriaJSSilentResultRegressionTest = class(TTestCase)
+  published
+    procedure TestBigIntBitwiseAndConversion();
+    procedure TestDateParsingNormalizationAndFormatting();
+    procedure TestRegExpFlagSemantics();
+    procedure TestUnicodeCodePointEscapes();
+    procedure TestIterableCollectionConstructors();
+    procedure TestObjectReflectionAccessors();
+    procedure TestFunctionLengthDefaultsAndRest();
+  end;
+
 { TFloriaJSTypesTest }
 
 destructor TCountedASTNode.Destroy();
@@ -11272,7 +11285,7 @@ var
 begin
   engine := TFloriaJSEngine.Create();
   try
-    // `length` is the declared parameter count.
+    // `length` counts parameters before the first default or rest parameter.
     res := engine.Execute('function f(a, b) {} f.length;');
     AssertTrue('declared length', res.Success);
     AssertEquals('two parameters', '2', res.StringValue);
@@ -12105,6 +12118,227 @@ begin
   end;
 end;
 
+{ TFloriaJSSilentResultRegressionTest }
+
+procedure TFloriaJSSilentResultRegressionTest.TestBigIntBitwiseAndConversion();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute(
+      '[typeof (1n & 3n), String(1n & 3n), String(1n | 2n),' +
+      ' String(1n ^ 3n), String(1n << 2n), String(8n >> 2n),' +
+      ' String(~1n), String((-5n) & 3n), String((-5n) >> 1n),' +
+      ' String((1n << 80n) & ((1n << 80n) + 1n))].join("|");');
+    AssertTrue('BigInt bitwise script succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('BigInt bitwise results preserve type and arbitrary precision',
+      'bigint|1|3|2|4|2|-2|3|-3|1208925819614629174706176', res.StringValue);
+
+    res := engine.Execute('String(BigInt("0x10")) + "|" + String(BigInt("0b101")) + "|" + String(BigInt("0o17"));');
+    AssertTrue('BigInt radix string conversion succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('BigInt strings accept all supported radix prefixes', '16|5|15', res.StringValue);
+
+    res := engine.Execute('try { BigInt("12junk"); "not thrown"; } catch (e) { [e.name, e instanceof SyntaxError].join("|"); }');
+    AssertTrue('Invalid BigInt string is caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Invalid BigInt suffix is a SyntaxError', 'SyntaxError|true', res.StringValue);
+
+    res := engine.Execute('try { 1n & 1; "not thrown"; } catch (e) { e.name; }');
+    AssertTrue('Mixed BigInt bitwise operands are caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Mixed BigInt and Number bitwise operands are a TypeError', 'TypeError', res.StringValue);
+
+    res := engine.Execute('try { 1n >>> 1n; "not thrown"; } catch (e) { e.name; }');
+    AssertTrue('BigInt unsigned shift is caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('BigInt unsigned right shift is a TypeError', 'TypeError', res.StringValue);
+
+    res := engine.Execute('Number(1n);');
+    AssertTrue('Explicit BigInt to Number conversion succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Explicit Number conversion reads the BigInt value', 1.0, res.NumberValue, 0.0001);
+
+    res := engine.Execute('try { +1n; "not thrown"; } catch (e) { e.name; }');
+    AssertTrue('BigInt unary plus is caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('BigInt unary plus is a TypeError', 'TypeError', res.StringValue);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaJSSilentResultRegressionTest.TestDateParsingNormalizationAndFormatting();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute('Number.isNaN(Date.parse("not-a-date")) && new Date("not-a-date").toString() === "Invalid Date" && new Date("not-a-date").toJSON() === null;');
+    AssertTrue('Invalid Date handling succeeds: ' + res.ErrorMessage, res.Success);
+    AssertTrue('Invalid dates produce NaN, Invalid Date, and null JSON', res.BooleanValue);
+
+    res := engine.Execute('var d = new Date(2020, 12, 1); [d.getFullYear(), d.getMonth(), d.getDate()].join("-");');
+    AssertTrue('Date constructor normalization succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Date constructor carries an overflowing month', '2021-0-1', res.StringValue);
+
+    res := engine.Execute('Date.UTC(2020, 12, 1);');
+    AssertTrue('Date.UTC normalization succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Date.UTC carries an overflowing month', 1609459200000.0, res.NumberValue, 0.0001);
+
+    res := engine.Execute('JSON.stringify(new Date(0)) + "|" + new Date(0).toUTCString();');
+    AssertTrue('Date JSON and UTC formatting succeed: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Date JSON is ISO and UTC string uses the standard form',
+      '"1970-01-01T00:00:00.000Z"|Thu, 01 Jan 1970 00:00:00 GMT', res.StringValue);
+
+    res := engine.Execute(
+      'var d = new Date(0); d.setFullYear(2020, 1, 2);' +
+      'var a = [d.getFullYear(), d.getMonth(), d.getDate()].join("-");' +
+      'd.setMonth(2, 3);' +
+      'var b = [d.getFullYear(), d.getMonth(), d.getDate()].join("-");' +
+      'd.setHours(4, 5, 6, 7);' +
+      'a + "|" + b + "|" + [d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()].join("-");');
+    AssertTrue('Date optional setter arguments succeed: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Date setters honor optional components', '2020-1-2|2020-2-3|4-5-6-7', res.StringValue);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaJSSilentResultRegressionTest.TestRegExpFlagSemantics();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute('/./s.test("' + #10 + '") && /./s.dotAll;');
+    AssertTrue('dotAll matching succeeds: ' + res.ErrorMessage, res.Success);
+    AssertTrue('dotAll matches line terminators and exposes its flag', res.BooleanValue);
+
+    res := engine.Execute('var r = /a/y; r.exec("ba") === null && r.exec("a")[0] === "a" && r.sticky;');
+    AssertTrue('sticky matching succeeds: ' + res.ErrorMessage, res.Success);
+    AssertTrue('sticky matching is anchored at the current position', res.BooleanValue);
+
+    res := engine.Execute('var r = /(a)(b)/d; var m = r.exec("ab"); [m.indices[0].join(":"), m.indices[1].join(":"), m.indices[2].join(":"), r.hasIndices].join("|");');
+    AssertTrue('match indices succeed: ' + res.ErrorMessage, res.Success);
+    AssertEquals('d flag returns whole-match and capture indices', '0:2|0:1|1:2|true', res.StringValue);
+
+    res := engine.Execute('try { new RegExp("a", "z"); "not thrown"; } catch (e) { e.name; }');
+    AssertTrue('Unsupported RegExp flag is caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Unsupported RegExp flags are a SyntaxError', 'SyntaxError', res.StringValue);
+
+    res := engine.Execute('try { new RegExp("a", "gg"); "not thrown"; } catch (e) { e.name; }');
+    AssertTrue('Duplicate RegExp flag is caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Duplicate RegExp flags are a SyntaxError', 'SyntaxError', res.StringValue);
+
+    res := engine.Execute('try { "".matchAll(/a/u); "not thrown"; } catch (e) { e.name; }');
+    AssertTrue('Unicode non-global matchAll is caught: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Unicode non-global matchAll is a TypeError', 'TypeError', res.StringValue);
+
+    res := engine.Execute('/a/u.unicode && /a/v.unicodeSets && !/a/u.unicodeSets && !/a/v.unicode;');
+    AssertTrue('Unicode flag getters succeed: ' + res.ErrorMessage, res.Success);
+    AssertTrue('Unicode flag getters report the active flag', res.BooleanValue);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaJSSilentResultRegressionTest.TestUnicodeCodePointEscapes();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute('var s = "\u{1F600}"; [s.length, s.charCodeAt(0), s.charCodeAt(1), "\u{41}"].join("|");');
+    AssertTrue('Unicode code-point literal succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Code-point escape produces one UTF-16 surrogate pair', '2|55357|56832|A', res.StringValue);
+
+    res := engine.Execute('"\u{110000}";');
+    AssertFalse('Out-of-range code-point escape is rejected', res.Success);
+
+    res := engine.Execute('"\u{}";');
+    AssertFalse('Empty code-point escape is rejected', res.Success);
+
+    res := engine.Execute('"\u{ZZ}";');
+    AssertFalse('Non-hex code-point escape is rejected', res.Success);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaJSSilentResultRegressionTest.TestIterableCollectionConstructors();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute('new Set(new Set([1, 2])).size;');
+    AssertTrue('Set copy construction succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Set constructor consumes another Set', 2.0, res.NumberValue, 0.0001);
+
+    res := engine.Execute('new Map(new Map([["a", 1]])).get("a");');
+    AssertTrue('Map copy construction succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Map constructor consumes another Map', 1.0, res.NumberValue, 0.0001);
+
+    res := engine.Execute('Map.groupBy(new Set([1, 2]), function(x) { return x; }).get(1).length;');
+    AssertTrue('Map.groupBy over Set succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Map.groupBy consumes arbitrary iterables', 1.0, res.NumberValue, 0.0001);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaJSSilentResultRegressionTest.TestObjectReflectionAccessors();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute('Object.values({get x() { return 1; }}).join(",") + "|" + Object.entries({get x() { return 1; }})[0].join(":");');
+    AssertTrue('Reflective getter reads succeed: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Object values and entries invoke getters', '1|x:1', res.StringValue);
+
+    res := engine.Execute('var o = Object.defineProperty({}, "x", {value: 1, enumerable: false}); Object.values(o).length + Object.entries(o).length;');
+    AssertTrue('Non-enumerable reflection succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Object values and entries skip non-enumerable properties', 0.0, res.NumberValue, 0.0001);
+
+    res := engine.Execute(
+      'var calls = 0; var src = {get x() { calls++; return 4; }};' +
+      'Object.defineProperty(src, "hidden", {value: 2, enumerable: false});' +
+      'var sym = Symbol("s"); Object.defineProperty(src, sym, {value: 3, enumerable: true});' +
+      'var out = Object.assign({}, src);' +
+      '[out.x, String(out.hidden), out[sym], calls, Object.keys(out).length].join("|");');
+    AssertTrue('Object.assign accessor copy succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Object.assign reads enumerable properties and symbols once', '4|undefined|3|1|1', res.StringValue);
+
+    res := engine.Execute('Object.keys(Object.assign({}, [1, 2])).join(",");');
+    AssertTrue('Object.assign array copy succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Object.assign retains array element copying', '0,1', res.StringValue);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaJSSilentResultRegressionTest.TestFunctionLengthDefaultsAndRest();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    res := engine.Execute(
+      'function f(a, b = 1, ...r) {}' +
+      '[f.length, ((a, b) => a + b).length, (function(a, b = 2, c) {}).length,' +
+      ' ((...args) => args.length).length, (function* g(a, b = 1) {}).length,' +
+      ' (async function(a, ...r) {}).length, (function({a}, [b], c = 1) {}).length].join("|");');
+    AssertTrue('Function length script succeeds: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Function length stops before defaults and rest', '1|2|1|0|1|1|2', res.StringValue);
+  finally
+    engine.Free();
+  end;
+end;
+
 var
   Application: TTestRunner;
 
@@ -12137,6 +12371,7 @@ begin
   RegisterTest(TFloriaJSDiagnosticsTest);
   RegisterTest(TFloriaJSPriority1Test);
   RegisterTest(TFloriaJSPriority2Test);
+  RegisterTest(TFloriaJSSilentResultRegressionTest);
 
   Application := TTestRunner.Create(nil);
   try

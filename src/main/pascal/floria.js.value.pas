@@ -3557,8 +3557,7 @@ begin
   end;
 
   { `name` and `length` are non-enumerable own properties of every function.
-    They are materialised on first read, from the function's own name and its
-    bytecode's declared parameter count. }
+    They are materialised on first read from the function's metadata. }
   if (AName = 'name') and (not FNameDeleted) and (FindPropertyIndex('name') < 0) then
   begin
     DefineDataProperty('name', JSMakeString(FName), False, False, True);
@@ -3576,7 +3575,7 @@ begin
       else
         subCode := nil;
       if subCode <> nil then
-        DefineDataProperty('length', JSMakeNumber(subCode.GetArgumentCount()), False, False, True)
+        DefineDataProperty('length', JSMakeNumber(subCode.FunctionLength), False, False, True)
       else
         DefineDataProperty('length', JSMakeNumber(0), False, False, True);
     end;
@@ -6503,18 +6502,54 @@ end;
 
 { Bitwise Operations }
 
+function BigIntOperationError(const AName, AMessage: string): TFloriaJSValue;
+var
+  heap: TFloriaJSHeap;
+begin
+  heap := JSActiveRealmHeap();
+  if heap <> nil then
+    Exit(JSMakeObject(heap.NewError(AName, AMessage)));
+  Result := JSMakeString(AName + ': ' + AMessage);
+end;
+
+function RequireBigIntOperands(const ALeft, ARight: TFloriaJSValue): Boolean;
+begin
+  Result := ALeft.IsBigInt() or ARight.IsBigInt();
+  if Result and not (ALeft.IsBigInt() and ARight.IsBigInt()) then
+    raise EFloriaJSThrow.Create(BigIntOperationError(
+      'TypeError', 'Cannot mix BigInt and other types, use explicit conversions'));
+end;
+
+function BigIntShiftCount(const AValue: TFloriaJSValue): Integer;
+var
+  digits: string;
+begin
+  digits := AValue.StrVal;
+  if BigIntIsNegative(digits) then
+    digits := Copy(digits, 2, Length(digits) - 1);
+  if BigIntCompare(digits, '1000000') > 0 then
+    raise EFloriaJSThrow.Create(JSMakeString('RangeError: Maximum BigInt size exceeded'));
+  Result := StrToInt(digits);
+end;
+
 function JSBitAnd(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 begin
+  if RequireBigIntOperands(ALeft, ARight) then
+    Exit(JSMakeBigInt(BigIntBitAnd(ALeft.StrVal, ARight.StrVal)));
   Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) and LongInt(Trunc(ARight.ToNumber())));
 end;
 
 function JSBitOr(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 begin
+  if RequireBigIntOperands(ALeft, ARight) then
+    Exit(JSMakeBigInt(BigIntBitOr(ALeft.StrVal, ARight.StrVal)));
   Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) or LongInt(Trunc(ARight.ToNumber())));
 end;
 
 function JSBitXor(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 begin
+  if RequireBigIntOperands(ALeft, ARight) then
+    Exit(JSMakeBigInt(BigIntBitXor(ALeft.StrVal, ARight.StrVal)));
   Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) xor LongInt(Trunc(ARight.ToNumber())));
 end;
 
@@ -6522,6 +6557,13 @@ function JSShiftLeft(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
   shift: LongInt;
 begin
+  if RequireBigIntOperands(ALeft, ARight) then
+  begin
+    shift := BigIntShiftCount(ARight);
+    if BigIntIsNegative(ARight.StrVal) then
+      Exit(JSMakeBigInt(BigIntShiftRight(ALeft.StrVal, shift)));
+    Exit(JSMakeBigInt(BigIntShiftLeft(ALeft.StrVal, shift)));
+  end;
   shift := LongInt(Trunc(ARight.ToNumber())) and 31;
   Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) shl shift);
 end;
@@ -6544,6 +6586,13 @@ function JSShiftRight(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
   shift: LongInt;
 begin
+  if RequireBigIntOperands(ALeft, ARight) then
+  begin
+    shift := BigIntShiftCount(ARight);
+    if BigIntIsNegative(ARight.StrVal) then
+      Exit(JSMakeBigInt(BigIntShiftLeft(ALeft.StrVal, shift)));
+    Exit(JSMakeBigInt(BigIntShiftRight(ALeft.StrVal, shift)));
+  end;
   shift := LongInt(Trunc(ARight.ToNumber())) and 31;
   { `>>` propagates the sign bit. FPC's `shr` on a signed type is logical and
     would turn -8 >> 1 into a large positive number, so fill the vacated high
@@ -6556,6 +6605,9 @@ var
   val: Cardinal;
   shift: Cardinal;
 begin
+  if ALeft.IsBigInt() or ARight.IsBigInt() then
+    raise EFloriaJSThrow.Create(BigIntOperationError(
+      'TypeError', 'BigInts have no unsigned right shift, use >> instead'));
   val := Cardinal(LongInt(Trunc(ALeft.ToNumber())));
   shift := Cardinal(LongInt(Trunc(ARight.ToNumber()))) and 31;
   Result := JSMakeNumber(Double(val shr shift));
@@ -6572,6 +6624,9 @@ end;
 
 function JSUnaryPlus(const AVal: TFloriaJSValue): TFloriaJSValue;
 begin
+  if AVal.IsBigInt() then
+    raise EFloriaJSThrow.Create(BigIntOperationError(
+      'TypeError', 'Cannot convert a BigInt value to a number'));
   Result := JSMakeNumber(AVal.ToNumber());
 end;
 
@@ -6582,6 +6637,8 @@ end;
 
 function JSUnaryBitNot(const AVal: TFloriaJSValue): TFloriaJSValue;
 begin
+  if AVal.IsBigInt() then
+    Exit(JSMakeBigInt(BigIntSub(BigIntNegate(AVal.StrVal), '1')));
   Result := JSMakeNumber(not LongInt(Trunc(AVal.ToNumber())));
 end;
 

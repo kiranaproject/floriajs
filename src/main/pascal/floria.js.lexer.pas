@@ -722,7 +722,7 @@ var
   sb: string;
   c, esc: Char;
   hexCode: string;
-  valInt, i, maxDigits: Integer;
+  valInt, i, maxDigits, digitValue: Integer;
   legacyOctalEscape: Boolean;
 begin
   startPos := FPos;
@@ -809,14 +809,43 @@ begin
         end;
         'u':
         begin
-          hexCode := AdvanceChar();
-          hexCode := hexCode + AdvanceChar();
-          hexCode := hexCode + AdvanceChar();
-          hexCode := hexCode + AdvanceChar();
-          if TryStrToInt('$' + hexCode, valInt) then
-            AppendUTF8CodePoint(sb, LongWord(valInt))
+          if PeekChar() = '{' then
+          begin
+            AdvanceChar(); // Consume opening brace
+            valInt := 0;
+            i := 0;
+            while (not IsAtEnd()) and (PeekChar() <> '}') do
+            begin
+              c := AdvanceChar();
+              if not IsHexDigit(c) then
+                Exit(MakeError('Invalid Unicode code point escape in string literal', startLine, startCol, startPos));
+              if c <= '9' then
+                digitValue := Ord(c) - Ord('0')
+              else if c <= 'F' then
+                digitValue := Ord(c) - Ord('A') + 10
+              else
+                digitValue := Ord(c) - Ord('a') + 10;
+              if valInt > ($10FFFF - digitValue) div 16 then
+                Exit(MakeError('Unicode code point escape out of range in string literal', startLine, startCol, startPos));
+              valInt := valInt * 16 + digitValue;
+              Inc(i);
+            end;
+            if (i = 0) or IsAtEnd() then
+              Exit(MakeError('Invalid Unicode code point escape in string literal', startLine, startCol, startPos));
+            AdvanceChar(); // Consume closing brace
+            AppendUTF8CodePoint(sb, LongWord(valInt));
+          end
           else
-            sb := sb + '\u' + hexCode;
+          begin
+            hexCode := AdvanceChar();
+            hexCode := hexCode + AdvanceChar();
+            hexCode := hexCode + AdvanceChar();
+            hexCode := hexCode + AdvanceChar();
+            if TryStrToInt('$' + hexCode, valInt) then
+              AppendUTF8CodePoint(sb, LongWord(valInt))
+            else
+              sb := sb + '\u' + hexCode;
+          end;
         end;
       else
         sb := sb + esc;

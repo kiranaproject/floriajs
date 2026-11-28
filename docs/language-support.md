@@ -128,7 +128,7 @@ Notes:
 | Decimal / fraction numbers | Yes | `.5`, `5.`, `1e3` |
 | Hex / binary / octal | Yes | `0x10`, `0b1010`, `0o17` |
 | Numeric separators | Yes | `1_000_000` (decimal forms) |
-| Strings | Yes | `\n`, `\r`, `\t`, `\b`, `\f`, `\v`, `\0`, `\\`, `\'`, `\"`, `\xNN`, `\uNNNN` |
+| Strings | Yes | `\n`, `\r`, `\t`, `\b`, `\f`, `\v`, `\0`, `\\`, `\'`, `\"`, `\xNN`, `\uNNNN`, `\u{...}` |
 | Template literals | Yes | `` `v=${n + 1}` `` interpolation via string concatenation |
 | Tagged templates | Yes | `tag\`a${b}c\`` calls `tag` with the cooked strings array (which carries a `raw` array of the source text) followed by the substitution values |
 | Array literals | Yes | Holes/elisions (`[1, , 3]`), spread (`[...a]`), trailing commas. Holes are tracked separately from explicit `undefined`. |
@@ -246,12 +246,11 @@ primitive, loose equality compares the primitive value, and
 
 ### Object
 
-- `Object.keys/values/entries` enumerate **own** properties in insertion order.
-  Accessors are listed by key, but `values`/`entries` read the stored slot
-  without invoking the getter.
-- `Object.assign` copies own enumerable properties from object sources. Arrays
-  and functions have no stored own properties in this runtime, so assigning
-  from them copies nothing.
+- `Object.keys/values/entries` enumerate **own enumerable** properties in insertion order.
+  `values` and `entries` read values through the property, so accessors run.
+- `Object.assign` copies own enumerable properties from object sources, invoking
+  getters and including symbol keys. Arrays contribute their present element
+  indices as own properties.
 - `Object.create(proto)` creates an object with the given prototype;
   `Object.create(null)` creates a null-prototype object.
 - `Object.getPrototypeOf` returns the prototype or `null`.
@@ -310,10 +309,12 @@ A bound function is a function object of its own, as in ECMAScript:
 
 ### Map and Set
 
-- `new Map()` / `new Map([[key, value], …])`, `new Set()` /
-  `new Set([value, …])`.
+- `new Map()` / `new Map(iterableOfEntries)`, `new Set()` /
+  `new Set(iterable)`. Constructors consume any iterable supported by the
+  runtime, including another `Map` or `Set`.
 - `Map`: `set`, `get`, `has`, `delete`, `clear`, `keys`, `values`, `entries`,
-  `forEach`, the `size` getter, and the static `Map.groupBy`.
+  `forEach`, the `size` getter, and the static `Map.groupBy`. `Map.groupBy`
+  consumes arbitrary iterables.
 - `WeakMap`: `set`, `get`, `has`, `delete`, `getOrInsert`,
   `getOrInsertComputed`. `WeakSet`: `add`, `has`, `delete`. Neither is
   iterable and neither has a `size`, because the contents depend on what the
@@ -329,16 +330,19 @@ A bound function is a function object of its own, as in ECMAScript:
 ### Date
 
 - `new Date()`, `new Date(ms)`, `new Date("ISO-8601")`, and
-  `new Date(year, month, day[, h, m, s, ms])`.
+  `new Date(year, month, day[, h, m, s, ms])`. Invalid input produces an invalid
+  Date and `Date.parse` returns `NaN`; out-of-range constructor components are
+  normalized into the following or preceding month/year.
 - `Date.now()`, `Date.parse(string)`, `Date.UTC(...)`.
 - `getTime`, `valueOf`, `toISOString`, `toUTCString`, `toDateString`,
-  `toTimeString`, `toString`, `getTimezoneOffset`, and the UTC/local
+  `toTimeString`, `toString`, `toJSON`, `getTimezoneOffset`, and the UTC/local
   component getters (`getFullYear`, `getMonth`, `getDate`, `getDay`,
   `getHours`, `getMinutes`, `getSeconds`, `getMilliseconds`, and their
   `getUTC*` forms).
 - `setTime(ms)` and the component setters (`setFullYear`, `setMonth`,
   `setDate`, `setHours`, `setMinutes`, `setSeconds`, `setMilliseconds`) are
   supported. An out-of-range month or day carries into the next year or month.
+  Optional components are honoured by `setFullYear`, `setMonth`, and `setHours`.
 
 ### Symbol
 
@@ -351,12 +355,17 @@ A bound function is a function object of its own, as in ECMAScript:
 
 ### RegExp
 
-- Regex literals: `/pattern/flags` with `g`, `i`, and `m` flags.
+- Regex literals: `/pattern/flags` with `d`, `g`, `i`, `m`, `s`, `u`, `v`,
+  and `y` flags. Duplicate or unsupported flags are rejected with `SyntaxError`.
+  The `u` and `v` spellings are accepted, but their advanced Unicode matching
+  semantics are not guaranteed.
 - `new RegExp(pattern[, flags])`, `test(string)`, `exec(string)`, and
   `toString()`.
 - `exec` returns an array with the whole match, capture groups, `index`, and
-  `input`; global expressions track an internal position for repeated
-  `exec` calls, but a JavaScript-visible `lastIndex` property is not exposed.
+  `input`; global and sticky expressions track `lastIndex` for repeated `exec`
+  calls. The `d` flag adds `indices` containing start/end pairs for the whole
+  match and captures. The `dotAll`, `sticky`, `hasIndices`, `unicode`, and
+  `unicodeSets` getters expose those flags.
 - `String.prototype.match`, `search`, `replace`, and `split` accept regex
   objects.
 - The implementation is backed by Pascal's `RegExpr` engine, so very advanced
@@ -441,8 +450,9 @@ assignment operator, including plain `=`.
 
 ### Functions as values
 
-- `fn.length` is the declared parameter count; `fn.name` is the declared name.
-  Both are non-enumerable own properties.
+- `fn.length` is the number of formal parameters before the first default-valued
+  or rest parameter; `fn.name` is the declared name. Both are non-enumerable own
+  properties.
 - An anonymous function assigned to an object property takes the property's
   name: `{m: function(){}}` gives `o.m.name === "m"`. An explicitly named
   function keeps its own name.
@@ -461,13 +471,18 @@ assignment operator, including plain `=`.
 - Arbitrary precision: values are stored as exact decimal digit strings, so
   `99999999999999999999n + 1n` is exact where a Number would round.
 - Arithmetic: `+`, `-`, `*`, `/` (truncating), `%` (sign of the dividend), `**`
-  (non-negative exponent), and unary `-`. Division by zero is a `RangeError`.
+  (non-negative exponent), bitwise `&`, `|`, `^`, `~`, and shifts `<<`, `>>`.
+  Bitwise results retain arbitrary precision and negative values use two's
+  complement semantics. Unsigned right shift `>>>` is a `TypeError` for BigInt.
+  Division by zero is a `RangeError`.
 - Mixing a BigInt with a Number in an arithmetic operator is a `TypeError`, as
   ECMAScript requires; convert explicitly with `BigInt(...)` or `Number(...)`.
 - Comparison: two BigInts compare exactly, and `===` requires both sides to be
   BigInts. Loose `==` coerces, so `1n == 1` and `1n == "1"` are `true`.
 - `BigInt(value)` converts from a Number (integral only), string, or boolean.
-  `typeof` a BigInt is `"bigint"` and `String()` prints the exact digits.
+  Strings must be complete decimal, `0x` hexadecimal, `0b` binary, or `0o`
+  octal forms; trailing junk is a `SyntaxError`. `typeof` a BigInt is `"bigint"`
+  and `String()` prints the exact digits.
 
 ### Generators
 
@@ -594,7 +609,7 @@ are grouped by cause, because the three groups have different answers:
 | Strings | Stored as UTF-8, but `length`, indexing, slicing, `charCodeAt`, and `for…of` expose UTF-16 code units. Regular-expression matching still operates on the UTF-8 representation. | Conversion happens at the JS boundary; the internal storage remains compact. |
 | `globalThis` | A live global object backed by the root environment. | Global lexical bindings intentionally stay out of the object. |
 | `Map`/`Set` storage | Lookup is linear rather than hash-based. | Simplicity; hashing is not scheduled. |
-| Regular expressions | Backed by Pascal `RegExpr`; advanced ECMAScript features (lookbehind, named groups, Unicode property escapes) are not guaranteed. `lastIndex` is internal, not a JS property. | Reuses the FPC regex engine instead of shipping one. |
+| Regular expressions | Backed by Pascal `RegExpr`; advanced ECMAScript features (lookbehind, named groups, Unicode property escapes) are not guaranteed. `d`, `g`, `i`, `m`, `s`, `u`, `v`, and `y` are accepted; advanced `u`/`v` matching semantics are not guaranteed. | Reuses the FPC regex engine instead of shipping one. |
 | `Object.freeze` / `seal` | Now update per-property `writable`/`configurable` flags. Frozen objects reject writes, additions, and deletes; sealed objects reject additions and deletes while retaining writability. |
 | `Object.defineProperty` | Honours `value`, `writable`, `enumerable`, `configurable`, `get`, and `set`. Existing non-configurable properties cannot be converted between data and accessor forms. Accessor descriptors do not use `writable`. |
 | Agents | `$262.agent` runs cooperative single-threaded agents that switch only at explicit agent/Atomics calls; there is no preemptive thread concurrency. `Atomics.waitAsync` waiters are resolved by `Atomics.notify` across agents. |
