@@ -17,10 +17,12 @@
     </frameworkOptions>
   </test>
 
-  <dependencies>
-    <dependency>
-      <name>florialib</name>
-      <version>0.0.1-SNAPSHOT</version>
-    </dependency>
-  </dependencies>
+  <profiles>
+    <profile>
+      <id>pic</id>
+      <compilerOptions>
+        <option>-Cg</option>
+      </compilerOptions>
+    </profile>
+  </profiles>
 </project>
