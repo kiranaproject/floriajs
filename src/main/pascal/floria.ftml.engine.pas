@@ -21,9 +21,54 @@ interface
 uses
   Classes, SysUtils, floria.js.types, floria.js.ast, floria.js.parser,
   floria.js.value, floria.js.env, floria.js.bytecode, floria.js.vm,
-  floria.js.compiler, floria.js.core, floria.ftml.types, floria.ftml.binding;
+  floria.js.compiler, floria.js.module, floria.js.core,
+  floria.ftml.types, floria.ftml.binding;
 
 type
+  TFloriaFTMLEngine = class;
+
+  { Optional callback to enumerate .ftml files inside a directory specifier
+    (e.g. embedded resources or virtual directories). }
+  TFloriaFTMLDirectoryLister = function(const ASpecifier, AReferrer: string;
+    AFilePaths: TStrings; out AResolvedDir: string): Boolean of object;
+
+  { Live subtree mutation notifications for toolkit host integration }
+  TFloriaFTMLItemNotifyEvent = procedure(AParent, AChild: TFloriaFTMLItem) of object;
+  TFloriaFTMLItemEvent = procedure(AItem: TFloriaFTMLItem) of object;
+
+  { Compiled metadata for an imported .ftml component file }
+  TFloriaFTMLTemplate = class
+  public
+    TypeName: string;
+    SourcePath: string;
+    AST: TFloriaFTMLComponent;
+    ScopeEnv: TFloriaJSEnvironment;
+    LocalTemplates: TStringList;
+
+    constructor Create(const ATypeName, ASourcePath: string; AAST: TFloriaFTMLComponent);
+    destructor Destroy(); override;
+  end;
+
+  { Dispatches callable signal invocations (e.g. item.activated(1, "x")) }
+  TFloriaFTMLSignalInvoker = class
+  public
+    TargetItem: TFloriaFTMLItem;
+    SignalName: string;
+    constructor Create(ATargetItem: TFloriaFTMLItem; const ASignalName: string);
+    function Invoke(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+  end;
+
+  { AST-to-Item binding pair captured during instantiation so template
+    defaults and caller overrides evaluate in their respective scopes. }
+  TFloriaFTMLBindPair = record
+    Item: TFloriaFTMLItem;
+    TemplateAST: TFloriaFTMLComponent;
+    TemplateEnv: TFloriaJSEnvironment;
+    CallerAST: TFloriaFTMLComponent;
+    CallerEnv: TFloriaJSEnvironment;
+  end;
+  TFloriaFTMLBindPairList = array of TFloriaFTMLBindPair;
+
   { Declarative FTML Engine }
   TFloriaFTMLEngine = class(TObject, IFloriaFTMLEngineContext)
   private
@@ -40,9 +85,54 @@ type
     FEscapedASTs: TFPList;
     FDocumentEscaped: Boolean;
     FLastError: string;
+    FSourcePath: string;
+    FCustomLoader: TFloriaJSModuleLoader;
+    FDirectoryLister: TFloriaFTMLDirectoryLister;
+    FInstalledContextLoader: Boolean;
+    FPreviousContextLoader: TFloriaJSModuleLoader;
+    FTemplateList: TFPList;
+    FTemplateASTs: TFPList;
+    FTemplateCache: TStringList;
+    FRootTemplates: TStringList;
+    FActiveImports: TStringList;
+    FOnItemInserted: TFloriaFTMLItemNotifyEvent;
+    FOnItemRemoving: TFloriaFTMLItemNotifyEvent;
+    FOnRequestRelayout: TFloriaFTMLItemEvent;
+    FOnTickUpdated: TNotifyEvent;
+    FLiveNotifications: Boolean;
 
-    function  InstantiateItem(AAST: TFloriaFTMLComponent; AParentItem: TFloriaFTMLItem; AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+    function  ResolveResource(const ASpecifier, AReferrer: string;
+      out ASource, AResolvedName: string): Boolean;
+    function  ResolveModuleForContext(const ASpecifier, AReferrer: string;
+      out ASource, AResolvedName: string): Boolean;
+    function  ResolveDirectory(const ASpecifier, AReferrer: string;
+      AFilePaths: TStrings; out AResolvedDir: string): Boolean;
+    procedure InstallContextLoader();
+    procedure RestoreContextLoader();
+
+    function  LoadTemplate(const ASpecifier, AReferrer, ARegisterName: string;
+      ATargetTemplates: TStringList): Boolean;
+    function  PrepareDocumentScope(AAST: TFloriaFTMLComponent; const ASourcePath: string;
+      ATargetEnv: TFloriaJSEnvironment; ALocalTemplates: TStringList): Boolean;
+
+    procedure AppendBindPair(var APairs: TFloriaFTMLBindPairList;
+      AItem: TFloriaFTMLItem; ATemplateAST: TFloriaFTMLComponent; ATemplateEnv: TFloriaJSEnvironment;
+      ACallerAST: TFloriaFTMLComponent; ACallerEnv: TFloriaJSEnvironment);
+    procedure BindComponentFunctionsAndSignals(AAST: TFloriaFTMLComponent;
+      AItem: TFloriaFTMLItem; AScopeEnv: TFloriaJSEnvironment);
+    function  InstantiateNode(AAST: TFloriaFTMLComponent; AParentItem: TFloriaFTMLItem;
+      AParentEnv: TFloriaJSEnvironment; ATemplateMap: TStringList;
+      AFileScopeEnv: TFloriaJSEnvironment; AIsDocRoot: Boolean;
+      var ABindPairs: TFloriaFTMLBindPairList; const ACurrentPath: string = '';
+      AInsertIndex: Integer = -1): TFloriaFTMLItem;
+    function  InstantiateItem(AAST: TFloriaFTMLComponent; AParentItem: TFloriaFTMLItem;
+      AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+    procedure ApplyComponentProperties(AAST: TFloriaFTMLComponent; AItem: TFloriaFTMLItem;
+      AScopeEnv: TFloriaJSEnvironment; ASkipAST: TFloriaFTMLComponent);
+    function  SetupBindingsFromPairs(const APairs: TFloriaFTMLBindPairList): Boolean;
     procedure SetupItemBindings(AAST: TFloriaFTMLComponent; AItem: TFloriaFTMLItem);
+    procedure HarvestListModels(AItem: TFloriaFTMLItem);
+    procedure ActivateDynamicSubtree(AItem: TFloriaFTMLItem);
     procedure TriggerCompletedSignals(AItem: TFloriaFTMLItem);
     procedure ReleaseDocument();
     procedure RemoveDocumentIds();
@@ -57,12 +147,26 @@ type
     function GetVM(): TFloriaJSVM;
     function GetCompiler(): TFloriaJSCompiler;
 
-    { Component Type Registration }
+    { IFloriaFTMLDynamicHost Implementation }
+    function InstantiateDynamicAST(AAST: TObject; AParentItem: TFloriaFTMLItem;
+      AParentEnv: TFloriaJSEnvironment; ATemplateMap: TObject;
+      AFileScopeEnv: TFloriaJSEnvironment; const AExtraProps: TFloriaJSValue;
+      ADelegateEnv: TFloriaJSEnvironment = nil; AInsertIndex: Integer = -1): TFloriaFTMLItem;
+    function InstantiateDynamicSource(const ASpecifier, AReferrer: string;
+      AParentItem: TFloriaFTMLItem; AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+    procedure ReleaseDynamicSubtree(AItem: TFloriaFTMLItem);
+    procedure NotifyDynamicItemInserted(AParentItem, AChildItem: TFloriaFTMLItem);
+    procedure NotifyDynamicItemRemoving(AParentItem, AChildItem: TFloriaFTMLItem);
+    procedure RequestRelayout(AItem: TFloriaFTMLItem);
+
+    { Component Type Registration & Import Loaders }
     procedure RegisterComponentType(const ATypeName: string; AClass: TFloriaFTMLItemClass);
     function  CreateItem(const ATypeName: string): TFloriaFTMLItem;
+    procedure SetModuleLoader(ALoader: TFloriaJSModuleLoader);
+    procedure SetDirectoryLister(ALister: TFloriaFTMLDirectoryLister);
 
     { Loading & Instantiation }
-    function  LoadString(const AFTMLSource: string): TFloriaFTMLItem;
+    function  LoadString(const AFTMLSource: string; const ASourceName: string = ''): TFloriaFTMLItem;
     function  LoadFile(const AFileName: string): TFloriaFTMLItem;
 
     { Item Lookup & Script Execution }
@@ -71,13 +175,63 @@ type
     procedure ReleaseValue(const AValue: TFloriaJSValue);
     function  HasErrors(): Boolean;
 
+    { Event-loop Timer & Animation Pumping }
+    procedure Tick(ADeltaMs: Double);
+    function  HasActiveAnimations(): Boolean;
+    function  HasActiveTimers(): Boolean;
+    function  HasActiveWork(): Boolean;
+    function  NextTickDelayMS(): Integer;
+
     property JSContext: TFloriaJSContext read FContext;
     property BindingManager: TFloriaFTMLBindingManager read FBindingManager;
     property Root: TFloriaFTMLItem read FRootItem;
     property LastError: string read FLastError;
+    property OnItemInserted: TFloriaFTMLItemNotifyEvent read FOnItemInserted write FOnItemInserted;
+    property OnItemRemoving: TFloriaFTMLItemNotifyEvent read FOnItemRemoving write FOnItemRemoving;
+    property OnRequestRelayout: TFloriaFTMLItemEvent read FOnRequestRelayout write FOnRequestRelayout;
+    property OnTickUpdated: TNotifyEvent read FOnTickUpdated write FOnTickUpdated;
   end;
 
 implementation
+
+{ TFloriaFTMLTemplate }
+
+constructor TFloriaFTMLTemplate.Create(const ATypeName, ASourcePath: string;
+  AAST: TFloriaFTMLComponent);
+begin
+  inherited Create();
+  TypeName := ATypeName;
+  SourcePath := ASourcePath;
+  AST := AAST;
+  ScopeEnv := nil;
+  LocalTemplates := TStringList.Create();
+  LocalTemplates.CaseSensitive := False;
+end;
+
+destructor TFloriaFTMLTemplate.Destroy();
+begin
+  FreeAndNil(LocalTemplates);
+  inherited Destroy();
+end;
+
+{ TFloriaFTMLSignalInvoker }
+
+constructor TFloriaFTMLSignalInvoker.Create(ATargetItem: TFloriaFTMLItem;
+  const ASignalName: string);
+begin
+  inherited Create();
+  TargetItem := ATargetItem;
+  SignalName := ASignalName;
+end;
+
+function TFloriaFTMLSignalInvoker.Invoke(const AArgs: array of TFloriaJSValue;
+  AThis: TFloriaJSValue): TFloriaJSValue;
+begin
+  if TargetItem <> nil then
+    Result := TargetItem.EmitSignal(SignalName, AArgs)
+  else
+    Result := JSMakeUndefined();
+end;
 
 { TFloriaFTMLEngine }
 
@@ -100,6 +254,11 @@ begin
   FRootAST := nil;
   FRootEnv := nil;
   FLastError := '';
+  FSourcePath := '';
+  FCustomLoader := nil;
+  FDirectoryLister := nil;
+  FInstalledContextLoader := False;
+  FPreviousContextLoader := nil;
 
   FRegistry := TStringList.Create();
   FRegistry.CaseSensitive := False;
@@ -111,6 +270,15 @@ begin
   FEscapedObjects := TFPList.Create();
   FEscapedASTs := TFPList.Create();
   FDocumentEscaped := False;
+
+  FTemplateList := TFPList.Create();
+  FTemplateASTs := TFPList.Create();
+  FTemplateCache := TStringList.Create();
+  FTemplateCache.CaseSensitive := True;
+  FRootTemplates := TStringList.Create();
+  FRootTemplates.CaseSensitive := False;
+  FActiveImports := TStringList.Create();
+  FActiveImports.CaseSensitive := True;
 
   // Register standard built-in FTML components
   RegisterComponentType('Item', TFloriaFTMLItem);
@@ -125,10 +293,31 @@ begin
   RegisterComponentType('Row', TFloriaFTMLRow);
   RegisterComponentType('FlexBox', TFloriaFTMLFlexBox);
   RegisterComponentType('Grid', TFloriaFTMLGrid);
+  RegisterComponentType('Component', TFloriaFTMLComponentItem);
+  RegisterComponentType('Loader', TFloriaFTMLLoaderItem);
+  RegisterComponentType('ListModel', TFloriaFTMLListModel);
+  RegisterComponentType('ListElement', TFloriaFTMLItem);
+  RegisterComponentType('Repeater', TFloriaFTMLRepeaterItem);
+  RegisterComponentType('ListView', TFloriaFTMLRepeaterItem);
+  RegisterComponentType('Timer', TFloriaFTMLTimerItem);
+  RegisterComponentType('NumberAnimation', TFloriaFTMLAnimationItem);
+  RegisterComponentType('ColorAnimation', TFloriaFTMLAnimationItem);
+  RegisterComponentType('PauseAnimation', TFloriaFTMLAnimationItem);
+  RegisterComponentType('SequentialAnimation', TFloriaFTMLAnimationItem);
+  RegisterComponentType('ParallelAnimation', TFloriaFTMLAnimationItem);
+  RegisterComponentType('Behavior', TFloriaFTMLBehaviorItem);
+  RegisterComponentType('PropertyChanges', TFloriaFTMLPropertyChanges);
+  RegisterComponentType('State', TFloriaFTMLStateItem);
+  RegisterComponentType('Transition', TFloriaFTMLTransitionItem);
+  RegisterComponentType('Connections', TFloriaFTMLConnectionsItem);
+  RegisterComponentType('Binding', TFloriaFTMLBindingItem);
+  FLiveNotifications := False;
 end;
 
 destructor TFloriaFTMLEngine.Destroy();
 begin
+  RestoreContextLoader();
+
   { Release the live document first: bindings reference AST nodes and target
     items, so they must be destroyed while both are still valid. }
   ReleaseDocument();
@@ -146,6 +335,12 @@ begin
 
   if FOwnsContext and (FContext <> nil) then
     FreeAndNil(FContext);
+
+  FreeAndNil(FActiveImports);
+  FreeAndNil(FRootTemplates);
+  FreeAndNil(FTemplateCache);
+  FreeAndNil(FTemplateASTs);
+  FreeAndNil(FTemplateList);
 
   if FRegistry <> nil then
     FreeAndNil(FRegistry);
@@ -216,42 +411,331 @@ begin
     FDocumentObjects.Add(Result);
 end;
 
-function TFloriaFTMLEngine.InstantiateItem(AAST: TFloriaFTMLComponent; AParentItem: TFloriaFTMLItem;
-  AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+procedure TFloriaFTMLEngine.SetModuleLoader(ALoader: TFloriaJSModuleLoader);
+begin
+  FCustomLoader := ALoader;
+end;
+
+procedure TFloriaFTMLEngine.SetDirectoryLister(ALister: TFloriaFTMLDirectoryLister);
+begin
+  FDirectoryLister := ALister;
+end;
+
+function TFloriaFTMLEngine.ResolveResource(const ASpecifier, AReferrer: string;
+  out ASource, AResolvedName: string): Boolean;
 var
-  item: TFloriaFTMLItem;
-  itemEnv: TFloriaJSEnvironment;
+  baseDir, cand: string;
+  sl: TStringList;
+begin
+  Result := False;
+  ASource := '';
+  AResolvedName := '';
+  if ASpecifier = '' then Exit;
+
+  if Assigned(FCustomLoader) and FCustomLoader(ASpecifier, AReferrer, ASource, AResolvedName) then
+    Exit(True);
+
+  if Assigned(FPreviousContextLoader) and
+     FPreviousContextLoader(ASpecifier, AReferrer, ASource, AResolvedName) then
+    Exit(True);
+
+  if AReferrer <> '' then
+    baseDir := ExtractFilePath(AReferrer)
+  else if FSourcePath <> '' then
+    baseDir := ExtractFilePath(FSourcePath)
+  else
+    baseDir := '';
+  if baseDir = '' then
+    baseDir := IncludeTrailingPathDelimiter(GetCurrentDir());
+
+  if (Length(ASpecifier) > 0) and (ASpecifier[1] = '/') then
+    cand := ExpandFileName(ASpecifier)
+  else
+    cand := ExpandFileName(IncludeTrailingPathDelimiter(baseDir) + ASpecifier);
+
+  if FileExists(cand) then
+  begin
+    sl := TStringList.Create();
+    try
+      sl.LoadFromFile(cand);
+      ASource := sl.Text;
+    finally
+      sl.Free();
+    end;
+    AResolvedName := cand;
+    Exit(True);
+  end;
+end;
+
+function TFloriaFTMLEngine.ResolveModuleForContext(const ASpecifier, AReferrer: string;
+  out ASource, AResolvedName: string): Boolean;
+var
+  effReferrer: string;
+begin
+  effReferrer := AReferrer;
+  if effReferrer = '' then
+    effReferrer := FSourcePath;
+  Result := ResolveResource(ASpecifier, effReferrer, ASource, AResolvedName);
+end;
+
+function TFloriaFTMLEngine.ResolveDirectory(const ASpecifier, AReferrer: string;
+  AFilePaths: TStrings; out AResolvedDir: string): Boolean;
+var
+  baseDir, dirPath: string;
+  sr: TSearchRec;
+begin
+  Result := False;
+  AResolvedDir := '';
+  if (ASpecifier = '') or (AFilePaths = nil) then Exit;
+  AFilePaths.Clear();
+
+  if Assigned(FDirectoryLister) and FDirectoryLister(ASpecifier, AReferrer, AFilePaths, AResolvedDir) then
+    Exit(True);
+
+  if AReferrer <> '' then
+    baseDir := ExtractFilePath(AReferrer)
+  else if FSourcePath <> '' then
+    baseDir := ExtractFilePath(FSourcePath)
+  else
+    baseDir := '';
+  if baseDir = '' then
+    baseDir := IncludeTrailingPathDelimiter(GetCurrentDir());
+
+  if (Length(ASpecifier) > 0) and (ASpecifier[1] = '/') then
+    dirPath := ExpandFileName(ASpecifier)
+  else
+    dirPath := ExpandFileName(IncludeTrailingPathDelimiter(baseDir) + ASpecifier);
+
+  if DirectoryExists(dirPath) then
+  begin
+    AResolvedDir := IncludeTrailingPathDelimiter(dirPath);
+    if FindFirst(AResolvedDir + '*.ftml', faAnyFile and (not faDirectory), sr) = 0 then
+    begin
+      try
+        repeat
+          AFilePaths.Add(AResolvedDir + sr.Name);
+        until FindNext(sr) <> 0;
+      finally
+        FindClose(sr);
+      end;
+    end;
+    Exit(True);
+  end;
+end;
+
+procedure TFloriaFTMLEngine.InstallContextLoader();
+begin
+  if (FContext <> nil) and (FContext.ModuleRegistry <> nil) and (not FInstalledContextLoader) then
+  begin
+    FPreviousContextLoader := FContext.ModuleRegistry.Loader;
+    FContext.ModuleRegistry.Loader := @ResolveModuleForContext;
+    FInstalledContextLoader := True;
+  end;
+end;
+
+procedure TFloriaFTMLEngine.RestoreContextLoader();
+begin
+  if FInstalledContextLoader and (FContext <> nil) and (FContext.ModuleRegistry <> nil) then
+  begin
+    if FContext.ModuleRegistry.Loader = @ResolveModuleForContext then
+      FContext.ModuleRegistry.Loader := FPreviousContextLoader;
+    FInstalledContextLoader := False;
+    FPreviousContextLoader := nil;
+  end;
+end;
+
+function TFloriaFTMLEngine.LoadTemplate(const ASpecifier, AReferrer, ARegisterName: string;
+  ATargetTemplates: TStringList): Boolean;
+var
+  src, resolvedName, dirPath, regName, fileBase: string;
+  dirFiles: TStringList;
+  parser: TFloriaJSParser;
+  tmplAST: TFloriaFTMLComponent;
+  tmpl: TFloriaFTMLTemplate;
+  cacheIdx, i: Integer;
+begin
+  Result := False;
+  src := '';
+  resolvedName := '';
+
+  if not ResolveResource(ASpecifier, AReferrer, src, resolvedName) then
+  begin
+    if (ExtractFileExt(ASpecifier) = '') and
+       ResolveResource(ASpecifier + '.ftml', AReferrer, src, resolvedName) then
+    begin
+      { resolved via .ftml extension fallback }
+    end
+    else
+    begin
+      dirFiles := TStringList.Create();
+      try
+        if ResolveDirectory(ASpecifier, AReferrer, dirFiles, dirPath) then
+        begin
+          for i := 0 to dirFiles.Count - 1 do
+          begin
+            fileBase := ChangeFileExt(ExtractFileName(dirFiles[i]), '');
+            if fileBase = '' then Continue;
+            if ARegisterName <> '' then
+              regName := ARegisterName + '.' + fileBase
+            else
+              regName := fileBase;
+            if not LoadTemplate(dirFiles[i], AReferrer, regName, ATargetTemplates) then
+              Exit(False);
+          end;
+          Exit(True);
+        end;
+      finally
+        dirFiles.Free();
+      end;
+
+      FLastError := 'Cannot resolve FTML import: ' + ASpecifier;
+      Exit(False);
+    end;
+  end;
+
+  regName := ARegisterName;
+  if regName = '' then
+    regName := ChangeFileExt(ExtractFileName(resolvedName), '');
+
+  if FActiveImports.IndexOf(resolvedName) >= 0 then
+  begin
+    FLastError := 'Circular FTML import detected: ' + resolvedName;
+    Exit(False);
+  end;
+
+  cacheIdx := FTemplateCache.IndexOf(resolvedName);
+  if cacheIdx >= 0 then
+  begin
+    tmpl := TFloriaFTMLTemplate(FTemplateCache.Objects[cacheIdx]);
+    if ATargetTemplates <> nil then
+      ATargetTemplates.AddObject(regName, tmpl);
+    Exit(True);
+  end;
+
+  parser := TFloriaJSParser.Create(src);
+  try
+    tmplAST := parser.ParseFTMLComponent();
+    if parser.HasErrors() or (tmplAST = nil) then
+    begin
+      if parser.GetErrorCount() > 0 then
+        FLastError := resolvedName + ': ' + parser.GetError(0)
+      else
+        FLastError := 'Failed to parse FTML component: ' + resolvedName;
+      if tmplAST <> nil then
+        tmplAST.Free();
+      Exit(False);
+    end;
+  finally
+    parser.Free();
+  end;
+
+  FTemplateASTs.Add(tmplAST);
+  tmpl := TFloriaFTMLTemplate.Create(regName, resolvedName, tmplAST);
+  FTemplateList.Add(tmpl);
+  FTemplateCache.AddObject(resolvedName, tmpl);
+
+  tmpl.ScopeEnv := TFloriaJSEnvironment.Create(FContext.GlobalEnv);
+  if FContext <> nil then
+    FContext.Heap.TrackEnvironment(tmpl.ScopeEnv);
+  if FDocumentObjects <> nil then
+    FDocumentObjects.Add(tmpl.ScopeEnv);
+
+  FActiveImports.Add(resolvedName);
+  try
+    if not PrepareDocumentScope(tmplAST, resolvedName, tmpl.ScopeEnv, tmpl.LocalTemplates) then
+      Exit(False);
+  finally
+    i := FActiveImports.IndexOf(resolvedName);
+    if i >= 0 then
+      FActiveImports.Delete(i);
+  end;
+
+  if ATargetTemplates <> nil then
+    ATargetTemplates.AddObject(regName, tmpl);
+  Result := True;
+end;
+
+function TFloriaFTMLEngine.PrepareDocumentScope(AAST: TFloriaFTMLComponent;
+  const ASourcePath: string; ATargetEnv: TFloriaJSEnvironment;
+  ALocalTemplates: TStringList): Boolean;
+var
+  i: Integer;
+  jsDecl: TFloriaJSImportDecl;
+  ftmlImp: TFloriaFTMLImportEntry;
+  errMsg: string;
+begin
+  Result := True;
+  if AAST = nil then Exit;
+
+  for i := 0 to AAST.GetJSImportCount() - 1 do
+  begin
+    jsDecl := AAST.GetJSImport(i);
+    if not FContext.LoadAndBindModuleImport(jsDecl, ATargetEnv, ASourcePath, errMsg) then
+    begin
+      FLastError := errMsg;
+      Exit(False);
+    end;
+  end;
+
+  for i := 0 to AAST.GetFTMLImportCount() - 1 do
+  begin
+    ftmlImp := AAST.GetFTMLImport(i);
+    if not LoadTemplate(ftmlImp.Specifier, ASourcePath, ftmlImp.Alias, ALocalTemplates) then
+      Exit(False);
+  end;
+end;
+
+procedure TFloriaFTMLEngine.AppendBindPair(var APairs: TFloriaFTMLBindPairList;
+  AItem: TFloriaFTMLItem; ATemplateAST: TFloriaFTMLComponent;
+  ATemplateEnv: TFloriaJSEnvironment; ACallerAST: TFloriaFTMLComponent;
+  ACallerEnv: TFloriaJSEnvironment);
+var
+  n: Integer;
+begin
+  n := Length(APairs);
+  SetLength(APairs, n + 1);
+  APairs[n].Item := AItem;
+  APairs[n].TemplateAST := ATemplateAST;
+  APairs[n].TemplateEnv := ATemplateEnv;
+  APairs[n].CallerAST := ACallerAST;
+  APairs[n].CallerEnv := ACallerEnv;
+end;
+
+procedure TFloriaFTMLEngine.BindComponentFunctionsAndSignals(AAST: TFloriaFTMLComponent;
+  AItem: TFloriaFTMLItem; AScopeEnv: TFloriaJSEnvironment);
+var
+  i: Integer;
   fnDecl: TFloriaJSFunctionDecl;
   fnCode: TFloriaJSBytecode;
   fnObj: TFloriaJSFunction;
-  childAST: TFloriaFTMLComponent;
-  childItem: TFloriaFTMLItem;
-  i: Integer;
+  sigDecl: TFloriaFTMLSignalDecl;
+  sigInvoker: TFloriaFTMLSignalInvoker;
+  sigFnVal: TFloriaJSValue;
 begin
-  item := CreateItem(AAST.ComponentType);
-  item.Id := AAST.Id;
+  if (AAST = nil) or (AItem = nil) then Exit;
 
-  // Create scoped lexical environment delegating property reads to this item
-  itemEnv := TFloriaJSEnvironment.Create(AParentEnv);
-  itemEnv.DelegateObject := item;
-  item.Env := itemEnv;
-  if FContext <> nil then
-    FContext.Heap.TrackEnvironment(itemEnv);
-  if FDocumentObjects <> nil then
-    FDocumentObjects.Add(itemEnv);
-
-  // Register ID globally in document root scope and global context
-  if AAST.Id <> '' then
+  for i := 0 to AAST.GetSignalDeclCount() - 1 do
   begin
-    if FRootEnv <> nil then
-      FRootEnv.Define(AAST.Id, JSMakeObject(item), True);
-    if FContext <> nil then
-      FContext.GlobalEnv.Define(AAST.Id, JSMakeObject(item), True);
-    if FItemsById <> nil then
-      FItemsById.AddObject(AAST.Id, item);
+    sigDecl := AAST.GetSignalDecl(i);
+    if sigDecl.SignalName <> '' then
+    begin
+      AItem.RegisterSignalDecl(sigDecl.SignalName, sigDecl.ParamNames);
+      if (FContext <> nil) and (FContext.Heap <> nil) then
+      begin
+        sigInvoker := TFloriaFTMLSignalInvoker.Create(AItem, sigDecl.SignalName);
+        sigFnVal := JSMakeObject(FContext.Heap.NewNativeMethod(sigDecl.SignalName, @sigInvoker.Invoke));
+        if FDocumentObjects <> nil then
+        begin
+          FDocumentObjects.Add(sigInvoker);
+          FDocumentObjects.Add(sigFnVal.ObjVal);
+        end;
+        if AScopeEnv <> nil then
+          AScopeEnv.Define(sigDecl.SignalName, sigFnVal);
+        AItem.SetProperty(sigDecl.SignalName, sigFnVal);
+      end;
+    end;
   end;
 
-  // Bind custom component functions
   for i := 0 to AAST.GetFunctionCount() - 1 do
   begin
     fnDecl := AAST.GetFunction(i);
@@ -260,46 +744,253 @@ begin
       if (FContext <> nil) and (FContext.Compiler <> nil) then
       begin
         fnCode := FContext.Compiler.CompileFunctionBody(fnDecl.Name, fnDecl.Parameters, fnDecl.Body);
-        fnObj := FContext.Heap.NewBytecodeFunction(fnDecl.Name, fnCode, Pointer(itemEnv));
+        fnObj := FContext.Heap.NewBytecodeFunction(fnDecl.Name, fnCode, Pointer(AScopeEnv));
         fnCode.Release();
         if FDocumentObjects <> nil then
           FDocumentObjects.Add(fnObj);
-        itemEnv.Define(fnDecl.Name, JSMakeObject(fnObj));
-        item.SetProperty(fnDecl.Name, JSMakeObject(fnObj));
+        if AScopeEnv <> nil then
+          AScopeEnv.Define(fnDecl.Name, JSMakeObject(fnObj));
+        AItem.SetProperty(fnDecl.Name, JSMakeObject(fnObj));
       end;
     end;
   end;
 
-  // Bind signal handlers
   for i := 0 to AAST.GetSignalCount() - 1 do
+    AItem.AddSignalHandler(AAST.GetSignalName(i), AAST.GetSignalHandler(i), AScopeEnv);
+end;
+
+procedure PredeclareComponentProperties(AAST: TFloriaFTMLComponent; AItem: TFloriaFTMLItem);
+var
+  k: Integer;
+  spec: TFloriaFTMLProperty;
+begin
+  if (AAST = nil) or (AItem = nil) then Exit;
+  for k := 0 to AAST.GetPropertyCount() - 1 do
   begin
-    item.AddSignalHandler(AAST.GetSignalName(i), AAST.GetSignalHandler(i));
+    spec := AAST.GetPropertySpec(k);
+    if (spec.Name <> '') and (Copy(spec.Name, 1, 8) <> 'anchors.') and
+       (Copy(spec.Name, 1, 7) <> 'Layout.') then
+    begin
+      if AItem.FindPropertyIndex(spec.Name) < 0 then
+        AItem.DefineProperty(spec.Name, JSMakeUndefined());
+      if (spec.PropType <> '') and (not (fpfAlias in spec.Flags)) then
+        AItem.SetPropertyType(spec.Name, spec.PropType);
+    end;
+  end;
+end;
+
+function ResolveAliasTargetItem(const AAliasItemName: string; AItem: TFloriaFTMLItem;
+  AScopeEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+var
+  v: TFloriaJSValue;
+begin
+  if AAliasItemName = '' then
+    Exit(AItem);
+  if (AScopeEnv <> nil) and AScopeEnv.Get(AAliasItemName, v) and
+     v.IsObject() and (v.ObjVal is TFloriaFTMLItem) then
+    Exit(TFloriaFTMLItem(v.ObjVal));
+  if AItem <> nil then
+    Exit(AItem.FindById(AAliasItemName));
+  Result := nil;
+end;
+
+procedure ResolveDefaultChildTarget(AAST: TFloriaFTMLComponent; AItem: TFloriaFTMLItem;
+  AScopeEnv: TFloriaJSEnvironment);
+var
+  k: Integer;
+  spec: TFloriaFTMLProperty;
+  targetItem: TFloriaFTMLItem;
+begin
+  if (AAST = nil) or (AItem = nil) then Exit;
+  for k := 0 to AAST.GetPropertyCount() - 1 do
+  begin
+    spec := AAST.GetPropertySpec(k);
+    if fpfDefault in spec.Flags then
+    begin
+      if fpfAlias in spec.Flags then
+      begin
+        targetItem := ResolveAliasTargetItem(spec.AliasTargetItem, AItem, AScopeEnv);
+        if targetItem <> nil then
+        begin
+          if (spec.AliasTargetProp <> 'children') and (spec.AliasTargetProp <> '') and
+             (spec.AliasTargetProp <> spec.Name) then
+          begin
+            { e.g. alias pointing to a sub-item property or sub-item id }
+            if targetItem.FindById(spec.AliasTargetProp) <> nil then
+              targetItem := targetItem.FindById(spec.AliasTargetProp);
+          end;
+          AItem.DefaultChildTarget := targetItem;
+        end;
+      end;
+    end;
+  end;
+end;
+
+function TFloriaFTMLEngine.InstantiateNode(AAST: TFloriaFTMLComponent;
+  AParentItem: TFloriaFTMLItem; AParentEnv: TFloriaJSEnvironment;
+  ATemplateMap: TStringList; AFileScopeEnv: TFloriaJSEnvironment;
+  AIsDocRoot: Boolean; var ABindPairs: TFloriaFTMLBindPairList;
+  const ACurrentPath: string; AInsertIndex: Integer): TFloriaFTMLItem;
+var
+  item, childTarget: TFloriaFTMLItem;
+  itemEnv, tmplInstanceEnv, callerScopeEnv: TFloriaJSEnvironment;
+  childAST: TFloriaFTMLComponent;
+  tmplIdx, i: Integer;
+  tmpl: TFloriaFTMLTemplate;
+begin
+  tmplIdx := -1;
+  if ATemplateMap <> nil then
+    tmplIdx := ATemplateMap.IndexOf(AAST.ComponentType);
+
+  if tmplIdx >= 0 then
+  begin
+    tmpl := TFloriaFTMLTemplate(ATemplateMap.Objects[tmplIdx]);
+    tmplInstanceEnv := TFloriaJSEnvironment.Create(tmpl.ScopeEnv);
+    if FContext <> nil then
+      FContext.Heap.TrackEnvironment(tmplInstanceEnv);
+    if FDocumentObjects <> nil then
+      FDocumentObjects.Add(tmplInstanceEnv);
+
+    item := InstantiateNode(tmpl.AST, AParentItem, tmplInstanceEnv,
+      tmpl.LocalTemplates, tmplInstanceEnv, False, ABindPairs,
+      tmpl.SourcePath, AInsertIndex);
+    item.IsTemplateInternal := not AIsDocRoot;
+    ResolveDefaultChildTarget(tmpl.AST, item, tmplInstanceEnv);
+
+    if AAST.Id <> '' then
+    begin
+      item.Id := AAST.Id;
+      if AFileScopeEnv <> nil then
+        AFileScopeEnv.Define(AAST.Id, JSMakeObject(item), True);
+      if AIsDocRoot then
+      begin
+        if FRootEnv <> nil then
+          FRootEnv.Define(AAST.Id, JSMakeObject(item), True);
+        if FContext <> nil then
+          FContext.GlobalEnv.Define(AAST.Id, JSMakeObject(item), True);
+        if FItemsById <> nil then
+          FItemsById.AddObject(AAST.Id, item);
+      end;
+    end;
+
+    callerScopeEnv := TFloriaJSEnvironment.Create(AParentEnv);
+    callerScopeEnv.DelegateObject := item;
+    if FContext <> nil then
+      FContext.Heap.TrackEnvironment(callerScopeEnv);
+    if FDocumentObjects <> nil then
+      FDocumentObjects.Add(callerScopeEnv);
+
+    BindComponentFunctionsAndSignals(AAST, item, callerScopeEnv);
+    PredeclareComponentProperties(AAST, item);
+    AppendBindPair(ABindPairs, item, nil, nil, AAST, callerScopeEnv);
+
+    childTarget := item.DefaultChildTarget;
+    if childTarget = nil then
+      childTarget := item;
+    for i := 0 to AAST.GetChildCount() - 1 do
+    begin
+      childAST := AAST.GetChild(i);
+      InstantiateNode(childAST, childTarget, callerScopeEnv, ATemplateMap,
+        AFileScopeEnv, AIsDocRoot, ABindPairs, ACurrentPath, -1);
+    end;
+
+    Exit(item);
   end;
 
-  // Hierarchy wiring
-  if AParentItem <> nil then
-    AParentItem.AddChild(item);
-
-  // Recursively instantiate children
-  for i := 0 to AAST.GetChildCount() - 1 do
+  item := CreateItem(AAST.ComponentType);
+  item.Id := AAST.Id;
+  item.IsTemplateInternal := not AIsDocRoot;
+  if item is TFloriaFTMLLoaderItem then
   begin
-    childAST := AAST.GetChild(i);
-    childItem := InstantiateItem(childAST, item, itemEnv);
-    if childItem = nil then { no-op };
+    if ACurrentPath <> '' then
+      TFloriaFTMLLoaderItem(item).SourceReferrer := ACurrentPath
+    else
+      TFloriaFTMLLoaderItem(item).SourceReferrer := FSourcePath;
+  end;
+
+  itemEnv := TFloriaJSEnvironment.Create(AParentEnv);
+  itemEnv.DelegateObject := item;
+  item.Env := itemEnv;
+  if FContext <> nil then
+    FContext.Heap.TrackEnvironment(itemEnv);
+  if FDocumentObjects <> nil then
+    FDocumentObjects.Add(itemEnv);
+
+  if AAST.Id <> '' then
+  begin
+    if AFileScopeEnv <> nil then
+      AFileScopeEnv.Define(AAST.Id, JSMakeObject(item), True);
+    if AIsDocRoot then
+    begin
+      if FRootEnv <> nil then
+        FRootEnv.Define(AAST.Id, JSMakeObject(item), True);
+      if FContext <> nil then
+        FContext.GlobalEnv.Define(AAST.Id, JSMakeObject(item), True);
+      if FItemsById <> nil then
+        FItemsById.AddObject(AAST.Id, item);
+    end;
+  end;
+
+  BindComponentFunctionsAndSignals(AAST, item, itemEnv);
+  if item is TFloriaFTMLPropertyChanges then
+    TFloriaFTMLPropertyChanges(item).CaptureChanges(AAST, itemEnv)
+  else
+    PredeclareComponentProperties(AAST, item);
+
+  if AParentItem <> nil then
+  begin
+    if AInsertIndex >= 0 then
+      AParentItem.InsertChild(AInsertIndex, item)
+    else
+      AParentItem.AddChild(item);
+  end;
+
+  AppendBindPair(ABindPairs, item, AAST, itemEnv, nil, nil);
+
+  if item is TFloriaFTMLComponentItem then
+  begin
+    if AAST.GetChildCount() > 0 then
+      TFloriaFTMLComponentItem(item).CaptureDefinition(
+        AAST.GetChild(0), itemEnv, ATemplateMap, AFileScopeEnv);
+  end
+  else if item is TFloriaFTMLRepeaterItem then
+  begin
+    if AAST.GetChildCount() > 0 then
+      TFloriaFTMLRepeaterItem(item).CaptureDelegate(
+        AAST.GetChild(0), itemEnv, ATemplateMap, AFileScopeEnv);
+  end
+  else
+  begin
+    for i := 0 to AAST.GetChildCount() - 1 do
+    begin
+      childAST := AAST.GetChild(i);
+      InstantiateNode(childAST, item, itemEnv, ATemplateMap,
+        AFileScopeEnv, AIsDocRoot, ABindPairs, ACurrentPath, -1);
+    end;
   end;
 
   Result := item;
 end;
 
-procedure TFloriaFTMLEngine.SetupItemBindings(AAST: TFloriaFTMLComponent; AItem: TFloriaFTMLItem);
+function TFloriaFTMLEngine.InstantiateItem(AAST: TFloriaFTMLComponent; AParentItem: TFloriaFTMLItem;
+  AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+var
+  pairs: TFloriaFTMLBindPairList;
+begin
+  SetLength(pairs, 0);
+  Result := InstantiateNode(AAST, AParentItem, AParentEnv, FRootTemplates,
+    FRootEnv, True, pairs, FSourcePath, -1);
+end;
+
+procedure TFloriaFTMLEngine.ApplyComponentProperties(AAST: TFloriaFTMLComponent;
+  AItem: TFloriaFTMLItem; AScopeEnv: TFloriaJSEnvironment;
+  ASkipAST: TFloriaFTMLComponent);
 var
   i: Integer;
   propName: string;
   propExpr: TFloriaJSExprNode;
   litVal: TFloriaJSValue;
   binding: TFloriaFTMLBinding;
-  childAST: TFloriaFTMLComponent;
-  childItem: TFloriaFTMLItem;
   code: TFloriaJSBytecode;
 begin
   if (AAST = nil) or (AItem = nil) then Exit;
@@ -308,36 +999,493 @@ begin
   begin
     propName := AAST.GetPropertyName(i);
     propExpr := AAST.GetPropertyExpr(i);
+    if (propName = '') or (propExpr = nil) then Continue;
+    if (ASkipAST <> nil) and ASkipAST.HasPropertyName(propName) then Continue;
 
-    if (propName <> '') and (propExpr <> nil) then
+    if propExpr is TFloriaJSLiteralExpr then
     begin
+      code := FContext.Compiler.CompileExpression(propExpr);
+      try
+        litVal := FContext.VM.Execute(code, AScopeEnv);
+        AItem.SetProperty(propName, litVal);
+      finally
+        code.Release();
+      end;
+    end
+    else
+    begin
+      binding := FBindingManager.CreateBinding(AItem, propName, propExpr, AScopeEnv);
+      binding.Evaluate();
+    end;
+  end;
+end;
+
+function PropertyOverriddenLater(const APairs: TFloriaFTMLBindPairList;
+  AFromIdx: Integer; AItem: TFloriaFTMLItem; const APropName: string): Boolean;
+var
+  j: Integer;
+begin
+  for j := AFromIdx + 1 to High(APairs) do
+  begin
+    if APairs[j].Item <> AItem then Continue;
+    if (APairs[j].TemplateAST <> nil) and APairs[j].TemplateAST.HasPropertyName(APropName) then
+      Exit(True);
+    if (APairs[j].CallerAST <> nil) and APairs[j].CallerAST.HasPropertyName(APropName) then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
+function TFloriaFTMLEngine.SetupBindingsFromPairs(const APairs: TFloriaFTMLBindPairList): Boolean;
+var
+  i, pIdx: Integer;
+  astNode: TFloriaFTMLComponent;
+  scopeEnv: TFloriaJSEnvironment;
+  propSpec: TFloriaFTMLProperty;
+  propName: string;
+  propExpr: TFloriaJSExprNode;
+  litVal: TFloriaJSValue;
+  binding: TFloriaFTMLBinding;
+  code: TFloriaJSBytecode;
+  targetItem: TFloriaFTMLItem;
+begin
+  Result := True;
+
+  { Pass 1: wire property aliases & validate required properties before
+    initializing expressions so callers overriding aliases target the child directly. }
+  for i := 0 to High(APairs) do
+  begin
+    if APairs[i].TemplateAST <> nil then
+    begin
+      astNode := APairs[i].TemplateAST;
+      scopeEnv := APairs[i].TemplateEnv;
+    end
+    else
+    begin
+      astNode := APairs[i].CallerAST;
+      scopeEnv := APairs[i].CallerEnv;
+    end;
+    if (astNode = nil) or (APairs[i].Item = nil) then Continue;
+
+    for pIdx := 0 to astNode.GetPropertyCount() - 1 do
+    begin
+      propSpec := astNode.GetPropertySpec(pIdx);
+      if propSpec.Name = '' then Continue;
+
+      if fpfAlias in propSpec.Flags then
+      begin
+        targetItem := ResolveAliasTargetItem(propSpec.AliasTargetItem, APairs[i].Item, scopeEnv);
+        if targetItem = nil then
+        begin
+          FLastError := 'Unresolved alias target "' + propSpec.AliasTargetItem +
+            '" for property "' + propSpec.Name + '" on ' + astNode.ComponentType;
+          Exit(False);
+        end;
+        APairs[i].Item.ConfigureAliasProperty(propSpec.Name, targetItem, propSpec.AliasTargetProp);
+        if fpfDefault in propSpec.Flags then
+          APairs[i].Item.DefaultChildTarget := targetItem;
+      end;
+
+      if (fpfRequired in propSpec.Flags) and (propSpec.Expression = nil) and
+         (not PropertyOverriddenLater(APairs, i, APairs[i].Item, propSpec.Name)) then
+      begin
+        FLastError := 'Missing required property "' + propSpec.Name +
+          '" on component ' + astNode.ComponentType;
+        Exit(False);
+      end;
+    end;
+  end;
+
+  { Pass 2: evaluate literals and install reactive property bindings }
+  for i := 0 to High(APairs) do
+  begin
+    if APairs[i].TemplateAST <> nil then
+    begin
+      astNode := APairs[i].TemplateAST;
+      scopeEnv := APairs[i].TemplateEnv;
+    end
+    else
+    begin
+      astNode := APairs[i].CallerAST;
+      scopeEnv := APairs[i].CallerEnv;
+    end;
+    if (astNode = nil) or (APairs[i].Item = nil) then Continue;
+
+    for pIdx := 0 to astNode.GetPropertyCount() - 1 do
+    begin
+      propSpec := astNode.GetPropertySpec(pIdx);
+      propName := propSpec.Name;
+      propExpr := propSpec.Expression;
+      if (propName = '') or (fpfAlias in propSpec.Flags) or (propExpr = nil) then Continue;
+      if (APairs[i].Item is TFloriaFTMLPropertyChanges) and
+         (propName <> 'target') and (propName <> 'explicit') and
+         (propName <> 'restoreEntryValues') then Continue;
+      if PropertyOverriddenLater(APairs, i, APairs[i].Item, propName) then Continue;
+
       if propExpr is TFloriaJSLiteralExpr then
       begin
-        // Static literal: evaluate once directly without overhead of dynamic binding
         code := FContext.Compiler.CompileExpression(propExpr);
         try
-          litVal := FContext.VM.Execute(code, AItem.Env);
-          AItem.SetProperty(propName, litVal);
+          litVal := FContext.VM.Execute(code, scopeEnv);
+          APairs[i].Item.SetProperty(propName, litVal);
         finally
           code.Release();
         end;
       end
       else
       begin
-        // Dynamic expression: establish reactive property binding
-        binding := FBindingManager.CreateBinding(AItem, propName, propExpr, AItem.Env);
+        binding := FBindingManager.CreateBinding(APairs[i].Item, propName, propExpr, scopeEnv);
         binding.Evaluate();
       end;
     end;
   end;
 
-  // Recurse for all children
+  { Pass 3: enforce readonly flags after initial expression evaluation }
+  for i := 0 to High(APairs) do
+  begin
+    if APairs[i].TemplateAST <> nil then
+      astNode := APairs[i].TemplateAST
+    else
+      astNode := APairs[i].CallerAST;
+    if (astNode = nil) or (APairs[i].Item = nil) then Continue;
+
+    for pIdx := 0 to astNode.GetPropertyCount() - 1 do
+    begin
+      propSpec := astNode.GetPropertySpec(pIdx);
+      if (fpfReadOnly in propSpec.Flags) and (propSpec.Name <> '') then
+        APairs[i].Item.SetPropertyReadOnly(propSpec.Name, True);
+    end;
+  end;
+end;
+
+procedure TFloriaFTMLEngine.SetupItemBindings(AAST: TFloriaFTMLComponent; AItem: TFloriaFTMLItem);
+var
+  i: Integer;
+  childAST: TFloriaFTMLComponent;
+  childItem: TFloriaFTMLItem;
+begin
+  if (AAST = nil) or (AItem = nil) then Exit;
+  ApplyComponentProperties(AAST, AItem, AItem.Env, nil);
   for i := 0 to AAST.GetChildCount() - 1 do
   begin
     childAST := AAST.GetChild(i);
     childItem := AItem.GetChild(i);
     if (childAST <> nil) and (childItem <> nil) then
       SetupItemBindings(childAST, childItem);
+  end;
+end;
+
+procedure RelayoutAll(AItem: TFloriaFTMLItem); forward;
+
+procedure TFloriaFTMLEngine.HarvestListModels(AItem: TFloriaFTMLItem);
+var
+  i: Integer;
+  snapshot: TFPList;
+begin
+  if AItem = nil then Exit;
+  snapshot := TFPList.Create();
+  try
+    for i := 0 to AItem.ChildCount() - 1 do
+      snapshot.Add(AItem.GetChild(i));
+    for i := 0 to snapshot.Count - 1 do
+      HarvestListModels(TFloriaFTMLItem(snapshot[i]));
+  finally
+    snapshot.Free();
+  end;
+  if AItem is TFloriaFTMLListModel then
+    AItem.ActivateDynamic();
+end;
+
+procedure TFloriaFTMLEngine.ActivateDynamicSubtree(AItem: TFloriaFTMLItem);
+var
+  i: Integer;
+  snapshot: TFPList;
+begin
+  if AItem = nil then Exit;
+  snapshot := TFPList.Create();
+  try
+    for i := 0 to AItem.ChildCount() - 1 do
+      snapshot.Add(AItem.GetChild(i));
+    for i := 0 to snapshot.Count - 1 do
+      ActivateDynamicSubtree(TFloriaFTMLItem(snapshot[i]));
+  finally
+    snapshot.Free();
+  end;
+  if not (AItem is TFloriaFTMLListModel) then
+    AItem.ActivateDynamic();
+end;
+
+function TFloriaFTMLEngine.InstantiateDynamicAST(AAST: TObject; AParentItem: TFloriaFTMLItem;
+  AParentEnv: TFloriaJSEnvironment; ATemplateMap: TObject;
+  AFileScopeEnv: TFloriaJSEnvironment; const AExtraProps: TFloriaJSValue;
+  ADelegateEnv: TFloriaJSEnvironment; AInsertIndex: Integer): TFloriaFTMLItem;
+var
+  astNode: TFloriaFTMLComponent;
+  baseEnv, scopeParentEnv, instFileEnv: TFloriaJSEnvironment;
+  tmplMap: TStringList;
+  bindPairs: TFloriaFTMLBindPairList;
+  item: TFloriaFTMLItem;
+  extraKeys: TStringList;
+  i: Integer;
+  k: string;
+begin
+  Result := nil;
+  if (AAST = nil) or (not (AAST is TFloriaFTMLComponent)) then Exit;
+  astNode := TFloriaFTMLComponent(AAST);
+
+  if AParentEnv <> nil then
+    baseEnv := AParentEnv
+  else
+    baseEnv := FRootEnv;
+
+  if ADelegateEnv <> nil then
+  begin
+    if FDocumentObjects <> nil then
+      FDocumentObjects.Add(ADelegateEnv);
+    scopeParentEnv := ADelegateEnv;
+  end
+  else
+    scopeParentEnv := baseEnv;
+
+  { Each dynamically instantiated subtree gets an isolated id-scope environment
+    chaining onto scopeParentEnv so internal ids do not collide across instances. }
+  instFileEnv := TFloriaJSEnvironment.Create(scopeParentEnv);
+  if FContext <> nil then
+    FContext.Heap.TrackEnvironment(instFileEnv);
+  if FDocumentObjects <> nil then
+    FDocumentObjects.Add(instFileEnv);
+
+  if ATemplateMap is TStringList then
+    tmplMap := TStringList(ATemplateMap)
+  else
+    tmplMap := FRootTemplates;
+
+  SetLength(bindPairs, 0);
+  item := InstantiateNode(astNode, AParentItem, instFileEnv, tmplMap,
+    instFileEnv, False, bindPairs, FSourcePath, AInsertIndex);
+  if item = nil then Exit;
+  item.IsTemplateInternal := False;
+
+  if not SetupBindingsFromPairs(bindPairs) then
+  begin
+    ReleaseDynamicSubtree(item);
+    Exit(nil);
+  end;
+
+  if AExtraProps.IsObject() and (AExtraProps.ObjVal <> nil) then
+  begin
+    extraKeys := TStringList.Create();
+    try
+      AExtraProps.ObjVal.GetKeys(extraKeys);
+      for i := 0 to extraKeys.Count - 1 do
+      begin
+        k := extraKeys[i];
+        if k <> '' then
+          item.SetProperty(k, AExtraProps.ObjVal.GetProperty(k));
+      end;
+    finally
+      extraKeys.Free();
+    end;
+  end;
+
+  HarvestListModels(item);
+  ActivateDynamicSubtree(item);
+  RelayoutAll(item);
+  ResolveAllAnchors(item);
+  RelayoutAll(item);
+
+  if AParentItem <> nil then
+  begin
+    NotifyDynamicItemInserted(AParentItem, item);
+    RequestRelayout(AParentItem);
+  end;
+
+  TriggerCompletedSignals(item);
+  Result := item;
+end;
+
+function TFloriaFTMLEngine.InstantiateDynamicSource(const ASpecifier, AReferrer: string;
+  AParentItem: TFloriaFTMLItem; AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
+var
+  tempMap: TStringList;
+  tmpl: TFloriaFTMLTemplate;
+  tmplInstanceEnv: TFloriaJSEnvironment;
+  bindPairs: TFloriaFTMLBindPairList;
+  item: TFloriaFTMLItem;
+begin
+  Result := nil;
+  if ASpecifier = '' then Exit;
+
+  InstallContextLoader();
+  tempMap := TStringList.Create();
+  try
+    if not LoadTemplate(ASpecifier, AReferrer, '__loader_' + ASpecifier, tempMap) then
+      Exit(nil);
+    if tempMap.Count = 0 then Exit(nil);
+    tmpl := TFloriaFTMLTemplate(tempMap.Objects[0]);
+  finally
+    tempMap.Free();
+  end;
+
+  if (tmpl = nil) or (tmpl.AST = nil) then Exit(nil);
+
+  tmplInstanceEnv := TFloriaJSEnvironment.Create(tmpl.ScopeEnv);
+  if FContext <> nil then
+    FContext.Heap.TrackEnvironment(tmplInstanceEnv);
+  if FDocumentObjects <> nil then
+    FDocumentObjects.Add(tmplInstanceEnv);
+
+  SetLength(bindPairs, 0);
+  item := InstantiateNode(tmpl.AST, AParentItem, tmplInstanceEnv, tmpl.LocalTemplates,
+    tmplInstanceEnv, False, bindPairs, tmpl.SourcePath, -1);
+  if item = nil then Exit(nil);
+  item.IsTemplateInternal := False;
+
+  if not SetupBindingsFromPairs(bindPairs) then
+  begin
+    ReleaseDynamicSubtree(item);
+    Exit(nil);
+  end;
+
+  HarvestListModels(item);
+  ActivateDynamicSubtree(item);
+  RelayoutAll(item);
+  ResolveAllAnchors(item);
+  RelayoutAll(item);
+
+  if AParentItem <> nil then
+  begin
+    NotifyDynamicItemInserted(AParentItem, item);
+    RequestRelayout(AParentItem);
+  end;
+
+  TriggerCompletedSignals(item);
+  Result := item;
+end;
+
+procedure CollectSubtreeItems(ANode: TFloriaFTMLItem; AList: TFPList);
+var
+  i: Integer;
+begin
+  if (ANode = nil) or (AList = nil) then Exit;
+  AList.Add(ANode);
+  for i := 0 to ANode.ChildCount() - 1 do
+    CollectSubtreeItems(ANode.GetChild(i), AList);
+end;
+
+procedure TFloriaFTMLEngine.ReleaseDynamicSubtree(AItem: TFloriaFTMLItem);
+var
+  parentItem, subItem: TFloriaFTMLItem;
+  subItems: TFPList;
+  i, k: Integer;
+  obj: TObject;
+  env: TFloriaJSEnvironment;
+begin
+  if (AItem = nil) or (AItem = FRootItem) then Exit;
+
+  parentItem := AItem.Parent;
+  if parentItem <> nil then
+  begin
+    parentItem.NotifyChildRemovedFromSubtree(AItem);
+    NotifyDynamicItemRemoving(parentItem, AItem);
+    parentItem.RemoveChild(AItem);
+  end;
+
+  subItems := TFPList.Create();
+  try
+    CollectSubtreeItems(AItem, subItems);
+
+    for i := 0 to subItems.Count - 1 do
+    begin
+      subItem := TFloriaFTMLItem(subItems[i]);
+      subItem.ShutdownDynamic();
+      subItem.DetachAnchors();
+      subItem.ClearSignalScopes();
+      subItem.ClearAliasLinks();
+      if FBindingManager <> nil then
+      begin
+        FBindingManager.RemoveBindingsForTarget(subItem);
+        FBindingManager.DetachSourceDependencies(subItem);
+      end;
+      subItem.BindingManager := nil;
+
+      if FItemsById <> nil then
+      begin
+        for k := FItemsById.Count - 1 downto 0 do
+          if FItemsById.Objects[k] = subItem then
+            FItemsById.Delete(k);
+      end;
+
+      if FDocumentObjects <> nil then
+        FDocumentObjects.Remove(subItem);
+    end;
+
+    if FDocumentObjects <> nil then
+    begin
+      for i := FDocumentObjects.Count - 1 downto 0 do
+      begin
+        obj := TObject(FDocumentObjects[i]);
+        if obj is TFloriaFTMLSignalInvoker then
+        begin
+          if subItems.IndexOf(TFloriaFTMLSignalInvoker(obj).TargetItem) >= 0 then
+            TFloriaFTMLSignalInvoker(obj).TargetItem := nil;
+        end
+        else if obj is TFloriaJSEnvironment then
+        begin
+          env := TFloriaJSEnvironment(obj);
+          if (env <> FRootEnv) and (env.DelegateObject <> nil) and
+             (subItems.IndexOf(env.DelegateObject) >= 0) then
+          begin
+            if env.Captured then
+              env.DelegateObject := nil
+            else
+            begin
+              FDocumentObjects.Delete(i);
+              if FContext <> nil then
+                FContext.Heap.Untrack(env);
+              env.Free();
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    for i := subItems.Count - 1 downto 0 do
+    begin
+      subItem := TFloriaFTMLItem(subItems[i]);
+      if FContext <> nil then
+        FContext.Heap.Untrack(subItem);
+      subItem.Free();
+    end;
+  finally
+    subItems.Free();
+  end;
+
+  if parentItem <> nil then
+    RequestRelayout(parentItem);
+end;
+
+procedure TFloriaFTMLEngine.NotifyDynamicItemInserted(AParentItem, AChildItem: TFloriaFTMLItem);
+begin
+  if FLiveNotifications and Assigned(FOnItemInserted) and (AChildItem <> nil) then
+    FOnItemInserted(AParentItem, AChildItem);
+end;
+
+procedure TFloriaFTMLEngine.NotifyDynamicItemRemoving(AParentItem, AChildItem: TFloriaFTMLItem);
+begin
+  if FLiveNotifications and Assigned(FOnItemRemoving) and (AChildItem <> nil) then
+    FOnItemRemoving(AParentItem, AChildItem);
+end;
+
+procedure TFloriaFTMLEngine.RequestRelayout(AItem: TFloriaFTMLItem);
+begin
+  if AItem <> nil then
+  begin
+    RelayoutAll(AItem);
+    ResolveAllAnchors(AItem);
+    RelayoutAll(AItem);
+    if FLiveNotifications and Assigned(FOnRequestRelayout) then
+      FOnRequestRelayout(AItem);
   end;
 end;
 
@@ -404,6 +1552,19 @@ var
   item: TFloriaFTMLItem;
 begin
   FDocumentEscaped := False;
+  FLiveNotifications := False;
+
+  { Phase 0: notify dynamic controllers so Repeaters/ListModels/Loaders drop
+    cross-item observer links before individual items unwind. }
+  if FDocumentObjects <> nil then
+  begin
+    for i := 0 to FDocumentObjects.Count - 1 do
+    begin
+      obj := TObject(FDocumentObjects[i]);
+      if obj is TFloriaFTMLItem then
+        TFloriaFTMLItem(obj).ShutdownDynamic();
+    end;
+  end;
 
   { Phase 1: unlink the anchor graph while every item is still alive, so no
     item is destroyed while a neighbour still references it. }
@@ -429,7 +1590,11 @@ begin
         item := TFloriaFTMLItem(obj);
         item.BindingManager := nil;
         item.Env := nil;
-      end;
+        item.ClearSignalScopes();
+        item.ClearAliasLinks();
+      end
+      else if obj is TFloriaFTMLSignalInvoker then
+        TFloriaFTMLSignalInvoker(obj).TargetItem := nil;
     end;
   end;
 
@@ -459,6 +1624,34 @@ begin
     end
     else
       ReleaseObjects(FDocumentObjects);
+  end;
+
+  if FRootTemplates <> nil then
+    FRootTemplates.Clear();
+  if FTemplateCache <> nil then
+    FTemplateCache.Clear();
+  if FActiveImports <> nil then
+    FActiveImports.Clear();
+  if FTemplateList <> nil then
+  begin
+    for i := FTemplateList.Count - 1 downto 0 do
+      TFloriaFTMLTemplate(FTemplateList[i]).Free();
+    FTemplateList.Clear();
+  end;
+  if FTemplateASTs <> nil then
+  begin
+    if FDocumentEscaped and (FEscapedASTs <> nil) then
+    begin
+      for i := 0 to FTemplateASTs.Count - 1 do
+        FEscapedASTs.Add(FTemplateASTs[i]);
+      FTemplateASTs.Clear();
+    end
+    else
+    begin
+      for i := FTemplateASTs.Count - 1 downto 0 do
+        TObject(FTemplateASTs[i]).Free();
+      FTemplateASTs.Clear();
+    end;
   end;
 
   FRootItem := nil;
@@ -568,12 +1761,14 @@ begin
   end;
 end;
 
-function TFloriaFTMLEngine.LoadString(const AFTMLSource: string): TFloriaFTMLItem;
+function TFloriaFTMLEngine.LoadString(const AFTMLSource: string; const ASourceName: string): TFloriaFTMLItem;
 var
   parser: TFloriaJSParser;
   rootItem: TFloriaFTMLItem;
+  bindPairs: TFloriaFTMLBindPairList;
 begin
   FLastError := '';
+  FSourcePath := ASourceName;
 
   { Release the previously loaded document: its items, environments, functions,
     bindings and identifiers must not survive a reload. }
@@ -595,7 +1790,7 @@ begin
       FreeAndNil(FRootAST);
   end;
 
-  // Step 1: Parse FTML syntax
+  // Step 1: Parse FTML syntax (including optional header imports)
   parser := TFloriaJSParser.Create(AFTMLSource);
   try
     FRootAST := parser.ParseFTMLComponent();
@@ -611,25 +1806,44 @@ begin
     parser.Free();
   end;
 
-  // Step 2: Document root lexical environment
+  // Step 2: Document root lexical environment & module/template imports
   FRootEnv := TFloriaJSEnvironment.Create(FContext.GlobalEnv);
   FContext.Heap.TrackEnvironment(FRootEnv);
   if FDocumentObjects <> nil then
     FDocumentObjects.Add(FRootEnv);
 
-  // Step 3: Instantiate component tree
-  rootItem := InstantiateItem(FRootAST, nil, FRootEnv);
+  InstallContextLoader();
+  if not PrepareDocumentScope(FRootAST, FSourcePath, FRootEnv, FRootTemplates) then
+  begin
+    ReleaseDocument();
+    Exit(nil);
+  end;
+
+  // Step 3: Instantiate component tree (including imported .ftml templates)
+  FLiveNotifications := False;
+  SetLength(bindPairs, 0);
+  rootItem := InstantiateNode(FRootAST, nil, FRootEnv, FRootTemplates,
+    FRootEnv, True, bindPairs, FSourcePath, -1);
   FRootItem := rootItem;
 
-  // Step 4: Wire and evaluate reactive property bindings
-  SetupItemBindings(FRootAST, rootItem);
+  // Step 4: Wire and evaluate reactive property bindings in template/caller order
+  if not SetupBindingsFromPairs(bindPairs) then
+  begin
+    ReleaseDocument();
+    Exit(nil);
+  end;
+
+  // Step 4b: Activate dynamic components (ListModel harvest, then Loader/Repeater)
+  HarvestListModels(rootItem);
+  ActivateDynamicSubtree(rootItem);
 
   // Step 5: Relayout layout containers and resolve semantic anchors
   RelayoutAll(rootItem);
   ResolveAllAnchors(rootItem);
   RelayoutAll(rootItem);
 
-  // Step 6: Dispatch onCompleted signals
+  // Step 6: Enable live host notifications and dispatch onCompleted signals
+  FLiveNotifications := True;
   TriggerCompletedSignals(rootItem);
 
   Result := rootItem;
@@ -638,6 +1852,7 @@ end;
 function TFloriaFTMLEngine.LoadFile(const AFileName: string): TFloriaFTMLItem;
 var
   sl: TStringList;
+  resolvedPath: string;
 begin
   if not FileExists(AFileName) then
   begin
@@ -645,13 +1860,28 @@ begin
     Exit(nil);
   end;
 
+  resolvedPath := ExpandFileName(AFileName);
   sl := TStringList.Create();
   try
-    sl.LoadFromFile(AFileName);
-    Result := LoadString(sl.Text);
+    sl.LoadFromFile(resolvedPath);
+    Result := LoadString(sl.Text, resolvedPath);
   finally
     sl.Free();
   end;
+end;
+
+function FindDocScopedById(AItem: TFloriaFTMLItem; const AId: string): TFloriaFTMLItem;
+var
+  i: Integer;
+begin
+  if (AItem = nil) or AItem.IsTemplateInternal then Exit(nil);
+  if AItem.Id = AId then Exit(AItem);
+  for i := 0 to AItem.ChildCount() - 1 do
+  begin
+    Result := FindDocScopedById(AItem.GetChild(i), AId);
+    if Result <> nil then Exit;
+  end;
+  Result := nil;
 end;
 
 function TFloriaFTMLEngine.FindItemById(const AId: string): TFloriaFTMLItem;
@@ -666,7 +1896,7 @@ begin
   end;
 
   if FRootItem <> nil then
-    Result := FRootItem.FindById(AId)
+    Result := FindDocScopedById(FRootItem, AId)
   else
     Result := nil;
 end;
@@ -716,6 +1946,126 @@ end;
 function TFloriaFTMLEngine.HasErrors(): Boolean;
 begin
   Result := (FLastError <> '');
+end;
+
+procedure TFloriaFTMLEngine.Tick(ADeltaMs: Double);
+var
+  tickList: TFPList;
+  i: Integer;
+  obj: TObject;
+  hadWork: Boolean;
+begin
+  hadWork := False;
+
+  if FContext <> nil then
+  begin
+    if FContext.HasPendingTimers() then
+      hadWork := True;
+    FContext.PumpTimers();
+  end;
+
+  if (FDocumentObjects <> nil) and (ADeltaMs > 0.0) then
+  begin
+    tickList := TFPList.Create();
+    try
+      for i := 0 to FDocumentObjects.Count - 1 do
+      begin
+        obj := TObject(FDocumentObjects[i]);
+        if (obj is TFloriaFTMLItem) and TFloriaFTMLItem(obj).HasActiveTick() then
+          tickList.Add(obj);
+      end;
+
+      if tickList.Count > 0 then
+      begin
+        hadWork := True;
+        for i := 0 to tickList.Count - 1 do
+        begin
+          obj := TObject(tickList[i]);
+          if (FDocumentObjects <> nil) and (FDocumentObjects.IndexOf(obj) >= 0) then
+            TFloriaFTMLItem(obj).TickDynamic(ADeltaMs);
+        end;
+      end;
+    finally
+      tickList.Free();
+    end;
+  end;
+
+  if hadWork and (FRootItem <> nil) then
+  begin
+    RelayoutAll(FRootItem);
+    ResolveAllAnchors(FRootItem);
+    RelayoutAll(FRootItem);
+    if Assigned(FOnTickUpdated) then
+      FOnTickUpdated(Self);
+  end;
+end;
+
+function TFloriaFTMLEngine.HasActiveAnimations(): Boolean;
+var
+  i: Integer;
+  obj: TObject;
+begin
+  Result := False;
+  if FDocumentObjects = nil then Exit;
+  for i := 0 to FDocumentObjects.Count - 1 do
+  begin
+    obj := TObject(FDocumentObjects[i]);
+    if (obj is TFloriaFTMLAnimationItem) and TFloriaFTMLAnimationItem(obj).HasActiveTick() then
+      Exit(True);
+  end;
+end;
+
+function TFloriaFTMLEngine.HasActiveTimers(): Boolean;
+var
+  i: Integer;
+  obj: TObject;
+begin
+  if (FContext <> nil) and FContext.HasPendingTimers() then
+    Exit(True);
+  Result := False;
+  if FDocumentObjects = nil then Exit;
+  for i := 0 to FDocumentObjects.Count - 1 do
+  begin
+    obj := TObject(FDocumentObjects[i]);
+    if (obj is TFloriaFTMLTimerItem) and TFloriaFTMLTimerItem(obj).HasActiveTick() then
+      Exit(True);
+  end;
+end;
+
+function TFloriaFTMLEngine.HasActiveWork(): Boolean;
+begin
+  Result := HasActiveAnimations() or HasActiveTimers();
+end;
+
+function TFloriaFTMLEngine.NextTickDelayMS(): Integer;
+var
+  i, d: Integer;
+  obj: TObject;
+begin
+  if HasActiveAnimations() then
+    Exit(0);
+
+  Result := -1;
+  if FContext <> nil then
+  begin
+    d := FContext.NextTimerDelayMS();
+    if d >= 0 then
+      Result := d;
+  end;
+
+  if FDocumentObjects <> nil then
+  begin
+    for i := 0 to FDocumentObjects.Count - 1 do
+    begin
+      obj := TObject(FDocumentObjects[i]);
+      if obj is TFloriaFTMLTimerItem then
+      begin
+        d := TFloriaFTMLTimerItem(obj).NextTickDelayMS();
+        if (d >= 0) and ((Result < 0) or (d < Result)) then
+          Result := d;
+      end;
+    end;
+  end;
 end;
 
 end.

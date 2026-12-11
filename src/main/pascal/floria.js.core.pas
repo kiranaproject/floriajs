@@ -128,6 +128,11 @@ type
       ASource: string): TFloriaJSDiagnosticResult;
     { Installs the callback that resolves a module specifier to source. }
     procedure SetModuleLoader(ALoader: TFloriaJSModuleLoader);
+    { Resolves, evaluates, and binds an AST import declaration into ATargetEnv
+      using live module bindings. }
+    function  LoadAndBindModuleImport(ADecl: TFloriaJSImportDecl;
+      ATargetEnv: TFloriaJSEnvironment; const AReferrer: string;
+      out AErrorMessage: string): Boolean;
     { The namespace object of a module that has been evaluated. }
     function  GetModuleNamespace(const AIdentifier: string): TFloriaJSValue;
     property ModuleRegistry: TFloriaJSModuleRegistry read FModuleRegistry;
@@ -1778,6 +1783,90 @@ begin
   module := FModuleRegistry.Find(AIdentifier);
   if module = nil then Exit;
   Result := module.Namespace;
+end;
+
+function TFloriaJSContext.LoadAndBindModuleImport(ADecl: TFloriaJSImportDecl;
+  ATargetEnv: TFloriaJSEnvironment; const AReferrer: string;
+  out AErrorMessage: string): Boolean;
+var
+  modSource, resolvedId, impName, localName: string;
+  res: TFloriaJSResult;
+  dep: TFloriaJSModuleRecord;
+  resolveSet: TStringList;
+  resolveRes: TFloriaJSResolveResult;
+  binding: TFloriaJSResolvedBinding;
+  i: Integer;
+begin
+  Result := False;
+  AErrorMessage := '';
+  if (ADecl = nil) or (ADecl.ModuleSpecifier = '') then
+  begin
+    AErrorMessage := 'Missing module specifier in import declaration';
+    Exit;
+  end;
+  if FModuleRegistry = nil then
+  begin
+    AErrorMessage := 'Module registry is unavailable';
+    Exit;
+  end;
+  if not Assigned(FModuleRegistry.Loader) then
+  begin
+    AErrorMessage := 'No module loader registered for ' + ADecl.ModuleSpecifier;
+    Exit;
+  end;
+  if not FModuleRegistry.Loader(ADecl.ModuleSpecifier, AReferrer, modSource, resolvedId) then
+  begin
+    AErrorMessage := 'Cannot resolve module ' + ADecl.ModuleSpecifier;
+    Exit;
+  end;
+
+  res := EvaluateModule(resolvedId, modSource);
+  if not res.Success then
+  begin
+    AErrorMessage := res.ErrorMessage;
+    Exit;
+  end;
+
+  dep := FModuleRegistry.Find(resolvedId);
+  if dep = nil then
+  begin
+    AErrorMessage := 'Evaluated module missing from registry: ' + resolvedId;
+    Exit;
+  end;
+
+  if (ATargetEnv <> nil) and (not ADecl.IsBare) then
+  begin
+    resolveSet := TStringList.Create();
+    try
+      resolveSet.CaseSensitive := True;
+      for i := 0 to ADecl.GetEntryCount() - 1 do
+      begin
+        impName := ADecl.GetEntryImportName(i);
+        localName := ADecl.GetEntryLocalName(i);
+        if impName <> '*' then
+        begin
+          resolveSet.Clear();
+          resolveRes := FloriaJSResolveExport(dep, impName, resolveSet, binding);
+          if resolveRes = rrAmbiguous then
+          begin
+            AErrorMessage := 'Ambiguous export ' + impName + ' from ' + ADecl.ModuleSpecifier;
+            Exit;
+          end;
+          if resolveRes <> rrResolved then
+          begin
+            AErrorMessage := 'Module ' + ADecl.ModuleSpecifier +
+              ' does not provide an export named ' + impName;
+            Exit;
+          end;
+        end;
+        ATargetEnv.DefineImport(localName, dep, impName, @ReadImportBinding);
+      end;
+    finally
+      resolveSet.Free();
+    end;
+  end;
+
+  Result := True;
 end;
 
 procedure TFloriaJSContext.ReleaseValue(const AValue: TFloriaJSValue);

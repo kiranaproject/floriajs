@@ -164,6 +164,20 @@ type
     procedure TestFTMLComponentFunctions();
     procedure TestFTMLSignalHandling();
     procedure TestComponentOnCompleted();
+    procedure TestFTMLHeaderJSModuleImports();
+    procedure TestFTMLImportedComponentsAndScopedIds();
+    procedure TestFTMLDirectoryImportAndDiskLoadFile();
+    procedure TestFTMLCircularImportDetection();
+    procedure TestFTMLPropertyAliasAndDefaultSlot();
+    procedure TestFTMLCustomSignalsAndNamedParams();
+    procedure TestFTMLTypedReadOnlyAndRequiredProperties();
+    procedure TestFTMLComponentCreateObjectAndDestroy();
+    procedure TestFTMLLoaderSourceComponentAndActive();
+    procedure TestFTMLRepeaterModelsAndListModel();
+    procedure TestFTMLTimersAndPromiseTick();
+    procedure TestFTMLBehaviorAndSequentialAnimations();
+    procedure TestFTMLStatesTransitionsAndConnections();
+    procedure TestFTMLConditionalBinding();
   end;
 
   { Test 11: Semantic Anchors, Dynamic Constraints & Layouts }
@@ -176,6 +190,7 @@ type
     procedure TestFlexBoxLayoutAndProperties();
     procedure TestGridLayoutAndProperties();
     procedure TestQmlLayoutAliases();
+    procedure TestTemplateCallerParentAnchors();
   end;
 
   { Test 12: Document Lifetime & Resource Release }
@@ -3392,6 +3407,908 @@ begin
   end;
 end;
 
+type
+  TTestVirtualFS = class
+  public
+    Files: TStringList;
+    constructor Create();
+    destructor Destroy(); override;
+    procedure AddFile(const APath, AContent: string);
+    function  LoadResource(const ASpecifier, AReferrer: string;
+      out ASource, AResolvedName: string): Boolean;
+  end;
+
+constructor TTestVirtualFS.Create();
+begin
+  inherited Create();
+  Files := TStringList.Create();
+  Files.CaseSensitive := True;
+end;
+
+destructor TTestVirtualFS.Destroy();
+begin
+  Files.Free();
+  inherited Destroy();
+end;
+
+procedure TTestVirtualFS.AddFile(const APath, AContent: string);
+begin
+  Files.Values[APath] := AContent;
+end;
+
+function TTestVirtualFS.LoadResource(const ASpecifier, AReferrer: string;
+  out ASource, AResolvedName: string): Boolean;
+var
+  norm, baseDir: string;
+  idx: Integer;
+begin
+  Result := False;
+  ASource := '';
+  AResolvedName := '';
+  norm := ASpecifier;
+  if Copy(norm, 1, 2) = './' then
+    Delete(norm, 1, 2);
+  if (AReferrer <> '') and (Pos('/', AReferrer) > 0) then
+  begin
+    baseDir := Copy(AReferrer, 1, LastDelimiter('/', AReferrer));
+    if (Pos('/', ASpecifier) = 0) or (Copy(ASpecifier, 1, 2) = './') then
+      norm := baseDir + norm;
+  end;
+  idx := Files.IndexOfName(norm);
+  if idx >= 0 then
+  begin
+    AResolvedName := norm;
+    ASource := Files.ValueFromIndex[idx];
+    Exit(True);
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLHeaderJSModuleImports();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root, lbl, btn: TFloriaFTMLItem;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('app/core.mjs',
+      'export let multiplier = 2;' + LineEnding +
+      'export function setMult(m) { multiplier = m; }');
+    vfs.AddFile('app/math.mjs',
+      'import { multiplier, setMult } from "./core.mjs";' + LineEnding +
+      'export function scaled(v) { return v * multiplier; }' + LineEnding +
+      'export function bump() { setMult(multiplier + 1); return multiplier; }');
+    vfs.AddFile('app/fmt.mjs',
+      'export function formatTag(prefix, n) { return prefix + ":" + n; }');
+    vfs.AddFile('app/legacy.js',
+      'export const suffix = "!";');
+
+    engine.SetModuleLoader(@vfs.LoadResource);
+    root := engine.LoadString(
+      'import * as MathMod from "./math.mjs";' + LineEnding +
+      'import { formatTag } from "./fmt.mjs";' + LineEnding +
+      'import "./legacy.js" as Legacy;' + LineEnding +
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property int count: 5;' + LineEnding +
+      '  Text {' + LineEnding +
+      '    id: lbl;' + LineEnding +
+      '    text: formatTag("Val", MathMod.scaled(root.count)) + Legacy.suffix;' + LineEnding +
+      '  }' + LineEnding +
+      '  Button {' + LineEnding +
+      '    id: btn;' + LineEnding +
+      '    onClicked: {' + LineEnding +
+      '      MathMod.bump();' + LineEnding +
+      '      root.count = root.count + 1;' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '}',
+      'app/main.ftml');
+
+    AssertNotNull('Document with JS module imports loaded: ' + engine.LastError, root);
+    lbl := engine.FindItemById('lbl');
+    btn := engine.FindItemById('btn');
+    AssertNotNull('Found lbl', lbl);
+    AssertNotNull('Found btn', btn);
+    AssertEquals('Initial formatted module output', 'Val:10!', lbl.GetPropertyAsString('text'));
+
+    btn.EmitSignal('clicked');
+    AssertEquals('Updated module + reactive binding output', 'Val:18!', lbl.GetPropertyAsString('text'));
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLImportedComponentsAndScopedIds();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root, c1, c2, lbl1, lbl2: TFloriaFTMLItem;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('upper.mjs',
+      'export function up(s) { return String(s).toUpperCase(); }');
+    vfs.AddFile('Card.ftml',
+      'import * as U from "./upper.mjs";' + LineEnding +
+      'Rectangle {' + LineEnding +
+      '  id: cardRoot;' + LineEnding +
+      '  property string title: "Default";' + LineEnding +
+      '  width: 240;' + LineEnding +
+      '  height: 60;' + LineEnding +
+      '  Text {' + LineEnding +
+      '    id: innerLbl;' + LineEnding +
+      '    text: U.up(cardRoot.title);' + LineEnding +
+      '  }' + LineEnding +
+      '}');
+    vfs.AddFile('Badge.ftml',
+      'Text {' + LineEnding +
+      '  property string kind: "info";' + LineEnding +
+      '  text: "[" + kind + "]";' + LineEnding +
+      '}');
+
+    engine.SetModuleLoader(@vfs.LoadResource);
+    root := engine.LoadString(
+      'import "./Card.ftml"' + LineEnding +
+      'import "./Badge.ftml" as StatusBadge' + LineEnding +
+      'Column {' + LineEnding +
+      '  id: mainCol;' + LineEnding +
+      '  property string clickedName: "";' + LineEnding +
+      '  Card {' + LineEnding +
+      '    id: firstCard;' + LineEnding +
+      '    title: "Network";' + LineEnding +
+      '    onClicked: { mainCol.clickedName = "first"; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Card {' + LineEnding +
+      '    id: secondCard;' + LineEnding +
+      '    title: "Display";' + LineEnding +
+      '    width: 320;' + LineEnding +
+      '  }' + LineEnding +
+      '  StatusBadge {' + LineEnding +
+      '    id: badge;' + LineEnding +
+      '    kind: "ok";' + LineEnding +
+      '  }' + LineEnding +
+      '}',
+      'main.ftml');
+
+    AssertNotNull('Document with imported components loaded: ' + engine.LastError, root);
+    c1 := engine.FindItemById('firstCard');
+    c2 := engine.FindItemById('secondCard');
+    AssertNotNull('Found firstCard', c1);
+    AssertNotNull('Found secondCard', c2);
+    AssertEquals('firstCard resolves to Rectangle base type', 'Rectangle', c1.TypeName);
+    AssertEquals('firstCard keeps template width', 240.0, c1.Width, 0.001);
+    AssertEquals('secondCard overrides width', 320.0, c2.Width, 0.001);
+
+    lbl1 := c1.GetChild(0);
+    lbl2 := c2.GetChild(0);
+    AssertNotNull('firstCard child text', lbl1);
+    AssertNotNull('secondCard child text', lbl2);
+    AssertEquals('firstCard internal label uses isolated title + template module', 'NETWORK', lbl1.GetPropertyAsString('text'));
+    AssertEquals('secondCard internal label uses isolated title + template module', 'DISPLAY', lbl2.GetPropertyAsString('text'));
+    AssertNull('Subcomponent internal id must not leak into global ID registry', engine.FindItemById('innerLbl'));
+
+    AssertEquals('Aliased StatusBadge rendered', '[ok]', engine.FindItemById('badge').GetPropertyAsString('text'));
+
+    c1.SetProperty('title', JSMakeString('Audio'));
+    AssertEquals('Updating firstCard updates only firstCard label', 'AUDIO', lbl1.GetPropertyAsString('text'));
+    AssertEquals('secondCard label remains unchanged', 'DISPLAY', lbl2.GetPropertyAsString('text'));
+
+    c1.EmitSignal('clicked');
+    AssertEquals('Caller signal handler runs in caller scope', 'first', root.GetPropertyAsString('clickedName'));
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure WriteTempTextFile(const APath, AContent: string);
+var
+  sl: TStringList;
+begin
+  ForceDirectories(ExtractFileDir(APath));
+  sl := TStringList.Create();
+  try
+    sl.Text := AContent;
+    sl.SaveToFile(APath);
+  finally
+    sl.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLDirectoryImportAndDiskLoadFile();
+var
+  tmpDir, widgetsDir, mainPath: string;
+  engine: TFloriaFTMLEngine;
+  root, pillItem: TFloriaFTMLItem;
+begin
+  tmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'floria_ftml_dir_test_' + IntToStr(GetTickCount64());
+  widgetsDir := tmpDir + PathDelim + 'widgets';
+  ForceDirectories(widgetsDir);
+  try
+    WriteTempTextFile(tmpDir + PathDelim + 'util.mjs',
+      'export function labelFor(s) { return "Dir:" + s; }');
+    WriteTempTextFile(widgetsDir + PathDelim + 'Pill.ftml',
+      'Rectangle { property string caption: "none"; Text { text: caption; } }');
+    mainPath := tmpDir + PathDelim + 'main.ftml';
+    WriteTempTextFile(mainPath,
+      'import "./widgets" as Widgets' + LineEnding +
+      'import * as Util from "./util.mjs"' + LineEnding +
+      'Column {' + LineEnding +
+      '  Widgets.Pill {' + LineEnding +
+      '    id: pillOne;' + LineEnding +
+      '    caption: Util.labelFor("OK");' + LineEnding +
+      '  }' + LineEnding +
+      '}');
+
+    engine := TFloriaFTMLEngine.Create();
+    try
+      root := engine.LoadFile(mainPath);
+      AssertNotNull('LoadFile with directory & relative JS import succeeded: ' + engine.LastError, root);
+      pillItem := engine.FindItemById('pillOne');
+      AssertNotNull('Found Widgets.Pill instance', pillItem);
+      AssertEquals('Widgets.Pill nested Text text', 'Dir:OK',
+        pillItem.GetChild(0).GetPropertyAsString('text'));
+    finally
+      engine.Free();
+    end;
+  finally
+    DeleteFile(widgetsDir + PathDelim + 'Pill.ftml');
+    RemoveDir(widgetsDir);
+    DeleteFile(tmpDir + PathDelim + 'util.mjs');
+    DeleteFile(mainPath);
+    RemoveDir(tmpDir);
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLCircularImportDetection();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root: TFloriaFTMLItem;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('A.ftml', 'import "./B.ftml"' + LineEnding + 'Rectangle { B {} }');
+    vfs.AddFile('B.ftml', 'import "./A.ftml"' + LineEnding + 'Rectangle { A {} }');
+    engine.SetModuleLoader(@vfs.LoadResource);
+
+    root := engine.LoadString('import "./A.ftml"' + LineEnding + 'Rectangle { A {} }', 'root.ftml');
+    AssertNull('Circular FTML import must fail load', root);
+    AssertTrue('LastError reports circular import', engine.HasErrors());
+
+    root := engine.LoadString('Rectangle { id: clean; width: 42; }');
+    AssertNotNull('Engine recovers cleanly after failed circular load', root);
+    AssertEquals('Recovered width', 42.0, root.Width, 0.001);
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLPropertyAliasAndDefaultSlot();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root, p1, hdrLbl, bodyCol, userRow, watcher: TFloriaFTMLItem;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('PanelBox.ftml',
+      'Rectangle {' + LineEnding +
+      '  id: box;' + LineEnding +
+      '  property alias heading: hdr.text;' + LineEnding +
+      '  default property alias content: innerBody.children;' + LineEnding +
+      '  Text { id: hdr; text: "Empty"; }' + LineEnding +
+      '  Column { id: innerBody; }' + LineEnding +
+      '}');
+    engine.SetModuleLoader(@vfs.LoadResource);
+
+    root := engine.LoadString(
+      'import "./PanelBox.ftml"' + LineEnding +
+      'Column {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  PanelBox {' + LineEnding +
+      '    id: p1;' + LineEnding +
+      '    heading: "Display";' + LineEnding +
+      '    Text { id: userRow; text: "Inside slot"; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Text { id: watcher; text: "Watch:" + p1.heading; }' + LineEnding +
+      '}',
+      'app.ftml');
+
+    AssertNotNull('PanelBox document loaded: ' + engine.LastError, root);
+    p1 := engine.FindItemById('p1');
+    watcher := engine.FindItemById('watcher');
+    userRow := engine.FindItemById('userRow');
+    AssertNotNull('Found p1', p1);
+    AssertNotNull('Found watcher', watcher);
+    AssertNotNull('Found userRow', userRow);
+
+    hdrLbl := p1.GetChild(0);
+    bodyCol := p1.GetChild(1);
+    AssertEquals('Alias overrides inner hdr text', 'Display', hdrLbl.GetPropertyAsString('text'));
+    AssertEquals('Caller child placed inside default slot Column', 1, bodyCol.ChildCount());
+    AssertTrue('bodyCol child is userRow', bodyCol.GetChild(0) = userRow);
+    AssertEquals('Watcher binds through alias', 'Watch:Display', watcher.GetPropertyAsString('text'));
+
+    p1.SetProperty('heading', JSMakeString('Audio'));
+    AssertEquals('Alias write updates hdrLbl', 'Audio', hdrLbl.GetPropertyAsString('text'));
+    AssertEquals('Alias write updates watcher reactively', 'Watch:Audio', watcher.GetPropertyAsString('text'));
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLCustomSignalsAndNamedParams();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root, sel: TFloriaFTMLItem;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('Selector.ftml',
+      'Rectangle {' + LineEnding +
+      '  signal selected(int idx, string label);' + LineEnding +
+      '  function pick(i, name) { selected(i, name); }' + LineEnding +
+      '}');
+    engine.SetModuleLoader(@vfs.LoadResource);
+
+    root := engine.LoadString(
+      'import "./Selector.ftml"' + LineEnding +
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property int lastIdx: -1;' + LineEnding +
+      '  property string lastName: "";' + LineEnding +
+      '  Selector {' + LineEnding +
+      '    id: sel;' + LineEnding +
+      '    onSelected: {' + LineEnding +
+      '      root.lastIdx = idx;' + LineEnding +
+      '      root.lastName = label;' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '}',
+      'main.ftml');
+
+    AssertNotNull('Custom signal doc loaded: ' + engine.LastError, root);
+    sel := engine.FindItemById('sel');
+    AssertNotNull('Found sel', sel);
+
+    engine.Evaluate('sel.pick(4, "WiFi");');
+    AssertEquals('Signal named int parameter', 4.0, root.GetPropertyAsNumber('lastIdx'), 0.001);
+    AssertEquals('Signal named string parameter', 'WiFi', root.GetPropertyAsString('lastName'));
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLTypedReadOnlyAndRequiredProperties();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root: TFloriaFTMLItem;
+  res: TFloriaJSResult;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('ReqCard.ftml',
+      'Rectangle {' + LineEnding +
+      '  required property string title;' + LineEnding +
+      '  Text { text: title; }' + LineEnding +
+      '}');
+    engine.SetModuleLoader(@vfs.LoadResource);
+
+    root := engine.LoadString(
+      'import "./ReqCard.ftml"' + LineEnding +
+      'Rectangle {' + LineEnding +
+      '  id: box;' + LineEnding +
+      '  property int count: "7";' + LineEnding +
+      '  property bool active: 1;' + LineEnding +
+      '  readonly property int doubled: count * 2;' + LineEnding +
+      '  ReqCard { id: reqOk; title: "Network"; }' + LineEnding +
+      '}',
+      'app.ftml');
+
+    AssertNotNull('Typed + readonly + supplied required loaded: ' + engine.LastError, root);
+    AssertEquals('int coerced from string', 7.0, root.GetPropertyAsNumber('count'), 0.001);
+    AssertTrue('bool coerced from 1', root.GetPropertyAsBoolean('active'));
+    AssertEquals('readonly binding initial', 14.0, root.GetPropertyAsNumber('doubled'), 0.001);
+
+    root.SetProperty('count', JSMakeNumber(10.6));
+    AssertEquals('int truncates fractional assignment', 10.0, root.GetPropertyAsNumber('count'), 0.001);
+    AssertEquals('readonly binding still updates reactively', 20.0, root.GetPropertyAsNumber('doubled'), 0.001);
+
+    res := engine.JSContext.Evaluate('var caught = ""; try { box.doubled = 99; } catch (e) { caught = String(e); } caught;');
+    AssertTrue('Assigning readonly property throws catchable JS error', Pos('readonly', res.StringValue) > 0);
+    AssertEquals('readonly value remains unchanged', 20.0, root.GetPropertyAsNumber('doubled'), 0.001);
+
+    root := engine.LoadString(
+      'import "./ReqCard.ftml"' + LineEnding +
+      'Rectangle { ReqCard {} }',
+      'missing.ftml');
+    AssertNull('Omitting required property fails document load', root);
+    AssertTrue('LastError explains missing required property', Pos('required', engine.LastError) > 0);
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLComponentCreateObjectAndDestroy();
+var
+  engine: TFloriaFTMLEngine;
+  root, host: TFloriaFTMLItem;
+begin
+  engine := TFloriaFTMLEngine.Create();
+  try
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property string prefix: "Item";' + LineEnding +
+      '  Component {' + LineEnding +
+      '    id: cardTpl;' + LineEnding +
+      '    Rectangle {' + LineEnding +
+      '      property string title: "Default";' + LineEnding +
+      '      property string combined: root.prefix + ":" + title;' + LineEnding +
+      '      Text { id: innerLbl; text: combined; }' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '  Column { id: host; }' + LineEnding +
+      '}');
+    AssertNotNull('Component createObject doc loaded: ' + engine.LastError, root);
+    host := engine.FindItemById('host');
+    AssertNotNull('Found host container', host);
+    AssertEquals('Component inline template not instantiated upfront', 0, host.ChildCount());
+
+    engine.Evaluate(
+      'var a = cardTpl.createObject(host, { title: "Alpha" });' + LineEnding +
+      'var b = cardTpl.createObject(host, { title: "Beta" });');
+    AssertEquals('Host now has 2 dynamically created children', 2, host.ChildCount());
+    AssertEquals('First dynamic instance initialProps override', 'Alpha', host.GetChild(0).GetPropertyAsString('title'));
+    AssertEquals('Second dynamic instance initialProps override', 'Beta', host.GetChild(1).GetPropertyAsString('title'));
+    AssertEquals('Combined property on instance 0', 'Item:Alpha', host.GetChild(0).GetPropertyAsString('combined'));
+    AssertEquals('Scoped inner id isolated on instance 0', 'Item:Alpha', host.GetChild(0).GetChild(0).GetPropertyAsString('text'));
+    AssertEquals('Scoped inner id isolated on instance 1', 'Item:Beta', host.GetChild(1).GetChild(0).GetPropertyAsString('text'));
+
+    root.SetProperty('prefix', JSMakeString('New'));
+    AssertEquals('Reactive binding updates instance 0', 'New:Alpha', host.GetChild(0).GetChild(0).GetPropertyAsString('text'));
+    AssertEquals('Reactive binding updates instance 1', 'New:Beta', host.GetChild(1).GetChild(0).GetPropertyAsString('text'));
+
+    engine.Evaluate('host.children[0].destroy();');
+    AssertEquals('destroy() removed first instance cleanly', 1, host.ChildCount());
+    AssertEquals('Remaining instance still alive', 'Beta', host.GetChild(0).GetPropertyAsString('title'));
+
+    { Verify outer property update after destroy does not crash stale bindings }
+    root.SetProperty('prefix', JSMakeString('After'));
+    AssertEquals('Remaining instance binding works cleanly', 'After:Beta', host.GetChild(0).GetChild(0).GetPropertyAsString('text'));
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLLoaderSourceComponentAndActive();
+var
+  engine: TFloriaFTMLEngine;
+  vfs: TTestVirtualFS;
+  root, loaderItem: TFloriaFTMLItem;
+begin
+  vfs := TTestVirtualFS.Create();
+  engine := TFloriaFTMLEngine.Create();
+  try
+    vfs.AddFile('pages/Helper.js', 'export function tag() { return "ExtPage"; }');
+    vfs.AddFile('pages/PageA.ftml',
+      'import "./Helper.js" as H' + LineEnding +
+      'Rectangle {' + LineEnding +
+      '  property string heading: H.tag();' + LineEnding +
+      '  Text { text: heading; }' + LineEnding +
+      '}');
+    engine.SetModuleLoader(@vfs.LoadResource);
+
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property string prefix: "Dyn";' + LineEnding +
+      '  property int loadCount: 0;' + LineEnding +
+      '  Component {' + LineEnding +
+      '    id: compA;' + LineEnding +
+      '    Rectangle { property string heading: root.prefix + "-Comp"; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Loader {' + LineEnding +
+      '    id: ldr;' + LineEnding +
+      '    sourceComponent: compA;' + LineEnding +
+      '    onLoaded: { root.loadCount = root.loadCount + 1; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Text { id: statusLbl; text: ldr.item ? ldr.item.heading : "none"; }' + LineEnding +
+      '}',
+      'app.ftml');
+    AssertNotNull('Loader doc failed: ' + engine.LastError, root);
+    loaderItem := engine.FindItemById('ldr');
+    AssertNotNull('Found Loader item', loaderItem);
+    AssertEquals('Initial status Ready (1)', 1.0, loaderItem.GetPropertyAsNumber('status'), 0.001);
+    AssertEquals('onLoaded fired once', 1.0, root.GetPropertyAsNumber('loadCount'), 0.001);
+    AssertEquals('Bound label reflects sourceComponent item', 'Dyn-Comp', engine.FindItemById('statusLbl').GetPropertyAsString('text'));
+
+    root.SetProperty('prefix', JSMakeString('Live'));
+    AssertEquals('Binding inside loaded Component updates', 'Live-Comp', engine.FindItemById('statusLbl').GetPropertyAsString('text'));
+
+    { Deactivate Loader and mutate root.prefix to test teardown binding safety }
+    engine.Evaluate('ldr.active = false;');
+    AssertEquals('Inactive status Null (0)', 0.0, loaderItem.GetPropertyAsNumber('status'), 0.001);
+    AssertTrue('ldr.item cleared to null', loaderItem.GetProperty('item').IsNull());
+    AssertEquals('Loader children emptied', 0, loaderItem.ChildCount());
+    AssertEquals('Bound label switches to none', 'none', engine.FindItemById('statusLbl').GetPropertyAsString('text'));
+    root.SetProperty('prefix', JSMakeString('Idle'));
+
+    { Reactivate with external source file containing relative ES import }
+    engine.Evaluate('ldr.sourceComponent = null; ldr.source = "./pages/PageA.ftml"; ldr.active = true;');
+    AssertEquals('Reloaded source status Ready (1)', 1.0, loaderItem.GetPropertyAsNumber('status'), 0.001);
+    AssertEquals('onLoaded fired twice', 2.0, root.GetPropertyAsNumber('loadCount'), 0.001);
+    AssertEquals('Loaded external file heading resolved', 'ExtPage', engine.FindItemById('statusLbl').GetPropertyAsString('text'));
+  finally
+    engine.Free();
+    vfs.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLRepeaterModelsAndListModel();
+var
+  engine: TFloriaFTMLEngine;
+  root, col, rep, mdl, lv: TFloriaFTMLItem;
+begin
+  engine := TFloriaFTMLEngine.Create();
+  try
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  ListModel {' + LineEnding +
+      '    id: fruits;' + LineEnding +
+      '    ListElement { name: "Apple"; price: 2 }' + LineEnding +
+      '    ListElement { name: "Banana"; price: 1 }' + LineEnding +
+      '  }' + LineEnding +
+      '  Column {' + LineEnding +
+      '    id: col;' + LineEnding +
+      '    Text { text: "HEADER"; }' + LineEnding +
+      '    Repeater {' + LineEnding +
+      '      id: rep;' + LineEnding +
+      '      model: fruits;' + LineEnding +
+      '      Text { text: index + ":" + name + "=" + price; }' + LineEnding +
+      '    }' + LineEnding +
+      '    Text { text: "FOOTER"; }' + LineEnding +
+      '  }' + LineEnding +
+      '  ListView {' + LineEnding +
+      '    id: lv;' + LineEnding +
+      '    model: ["x", "y", "z"];' + LineEnding +
+      '    Text { text: modelData + "-" + index; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Text { id: countLbl; text: "Count:" + rep.count; }' + LineEnding +
+      '}');
+    AssertNotNull('Repeater + ListModel doc loaded: ' + engine.LastError, root);
+
+    mdl := engine.FindItemById('fruits');
+    col := engine.FindItemById('col');
+    rep := engine.FindItemById('rep');
+    lv := engine.FindItemById('lv');
+    AssertNotNull('Found ListModel', mdl);
+    AssertEquals('ListModel harvested 2 elements', 2.0, mdl.GetPropertyAsNumber('count'), 0.001);
+    AssertEquals('ListElement children removed from ListModel item tree', 0, mdl.ChildCount());
+    AssertEquals('Repeater count is 2', 2.0, rep.GetPropertyAsNumber('count'), 0.001);
+
+    { Column children order: HEADER (0), Apple (1), Banana (2), Repeater (3), FOOTER (4) }
+    AssertEquals('Column child count includes HEADER, 2 items, Repeater, FOOTER', 5, col.ChildCount());
+    AssertEquals('Header first', 'HEADER', col.GetChild(0).GetPropertyAsString('text'));
+    AssertEquals('Item 0 text', '0:Apple=2', col.GetChild(1).GetPropertyAsString('text'));
+    AssertEquals('Item 1 text', '1:Banana=1', col.GetChild(2).GetPropertyAsString('text'));
+    AssertTrue('Repeater stays after generated items', col.GetChild(3) = rep);
+    AssertEquals('Footer stays last', 'FOOTER', col.GetChild(4).GetPropertyAsString('text'));
+    AssertEquals('Bound countLbl reads 2', 'Count:2', engine.FindItemById('countLbl').GetPropertyAsString('text'));
+
+    { ListView array model check }
+    AssertEquals('ListView count is 3', 3.0, lv.GetPropertyAsNumber('count'), 0.001);
+    AssertEquals('ListView child 0', 'x-0', lv.GetChild(0).GetPropertyAsString('text'));
+    AssertEquals('ListView child 2', 'z-2', lv.GetChild(2).GetPropertyAsString('text'));
+
+    { Append row to ListModel incrementally }
+    engine.Evaluate('fruits.append({ name: "Cherry", price: 5 });');
+    AssertEquals('Repeater count updated to 3', 3.0, rep.GetPropertyAsNumber('count'), 0.001);
+    AssertEquals('Bound countLbl reads 3', 'Count:3', engine.FindItemById('countLbl').GetPropertyAsString('text'));
+    AssertEquals('Column child count updated to 6', 6, col.ChildCount());
+    AssertEquals('Appended item inserted before Repeater and FOOTER', '2:Cherry=5', col.GetChild(3).GetPropertyAsString('text'));
+    AssertEquals('Footer still last', 'FOOTER', col.GetChild(5).GetPropertyAsString('text'));
+
+    { setProperty updates item 1 }
+    engine.Evaluate('fruits.setProperty(1, "price", 9);');
+    AssertEquals('Updated row reflected in Repeater item 1', '1:Banana=9', col.GetChild(2).GetPropertyAsString('text'));
+
+    { remove row 0 shifts indices properly }
+    engine.Evaluate('fruits.remove(0);');
+    AssertEquals('Repeater count reduced to 2', 2.0, rep.GetPropertyAsNumber('count'), 0.001);
+    AssertEquals('Shifted item 0 now Banana', '0:Banana=9', col.GetChild(1).GetPropertyAsString('text'));
+    AssertEquals('Shifted item 1 now Cherry', '1:Cherry=5', col.GetChild(2).GetPropertyAsString('text'));
+    AssertEquals('Footer still last', 'FOOTER', col.GetChild(4).GetPropertyAsString('text'));
+
+    { clear removes all generated instances cleanly }
+    engine.Evaluate('fruits.clear();');
+    AssertEquals('Repeater count 0 after clear', 0.0, rep.GetPropertyAsNumber('count'), 0.001);
+    AssertEquals('Column retains HEADER, Repeater, FOOTER', 3, col.ChildCount());
+    AssertEquals('Header still 0', 'HEADER', col.GetChild(0).GetPropertyAsString('text'));
+    AssertEquals('Footer still 2', 'FOOTER', col.GetChild(2).GetPropertyAsString('text'));
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLTimersAndPromiseTick();
+var
+  engine: TFloriaFTMLEngine;
+  root, oneShot, repTmr: TFloriaFTMLItem;
+begin
+  engine := TFloriaFTMLEngine.Create();
+  try
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property int oneCount: 0;' + LineEnding +
+      '  property int repCount: 0;' + LineEnding +
+      '  property int jsVal: 0;' + LineEnding +
+      '  Timer {' + LineEnding +
+      '    id: oneShot;' + LineEnding +
+      '    interval: 100;' + LineEnding +
+      '    running: true;' + LineEnding +
+      '    triggeredOnStart: true;' + LineEnding +
+      '    onTriggered: { root.oneCount = root.oneCount + 1; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Timer {' + LineEnding +
+      '    id: repTmr;' + LineEnding +
+      '    interval: 50;' + LineEnding +
+      '    repeat: true;' + LineEnding +
+      '    running: false;' + LineEnding +
+      '    onTriggered: { root.repCount = root.repCount + 1; }' + LineEnding +
+      '  }' + LineEnding +
+      '  Component.onCompleted: {' + LineEnding +
+      '    Promise.resolve(42).then(function(v) { root.jsVal = v; });' + LineEnding +
+      '  }' + LineEnding +
+      '}');
+    AssertNotNull('Timer + Promise doc loaded: ' + engine.LastError, root);
+    oneShot := engine.FindItemById('oneShot');
+    repTmr := engine.FindItemById('repTmr');
+
+    AssertEquals('triggeredOnStart fired immediately', 1.0, root.GetPropertyAsNumber('oneCount'), 0.001);
+    AssertTrue('oneShot still running for interval', oneShot.GetPropertyAsBoolean('running'));
+    AssertEquals('NextTickDelayMS reports 100ms', 100, engine.NextTickDelayMS());
+
+    engine.Tick(50.0);
+    AssertEquals('50ms tick drained promise microtasks', 42.0, root.GetPropertyAsNumber('jsVal'), 0.001);
+    AssertEquals('50ms not yet 100ms', 1.0, root.GetPropertyAsNumber('oneCount'), 0.001);
+    AssertEquals('NextTickDelayMS now 50ms', 50, engine.NextTickDelayMS());
+
+    engine.Tick(50.0);
+    AssertEquals('100ms fired oneShot', 2.0, root.GetPropertyAsNumber('oneCount'), 0.001);
+    AssertFalse('Non-repeating timer stopped automatically', oneShot.GetPropertyAsBoolean('running'));
+    AssertEquals('No active timers left (-1)', -1, engine.NextTickDelayMS());
+
+    engine.Evaluate('repTmr.start();');
+    AssertTrue('repTmr running after start()', repTmr.GetPropertyAsBoolean('running'));
+    engine.Tick(120.0);
+    AssertEquals('Repeating timer fired twice over 120ms', 2.0, root.GetPropertyAsNumber('repCount'), 0.001);
+    engine.Evaluate('repTmr.stop();');
+    AssertFalse('repTmr stopped cleanly', repTmr.GetPropertyAsBoolean('running'));
+    AssertEquals('Idle again (-1)', -1, engine.NextTickDelayMS());
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLBehaviorAndSequentialAnimations();
+var
+  engine: TFloriaFTMLEngine;
+  root, box, follower, colRect, seqBox, seq: TFloriaFTMLItem;
+begin
+  engine := TFloriaFTMLEngine.Create();
+  try
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property bool expand: false;' + LineEnding +
+      '  property int seqDone: 0;' + LineEnding +
+      '  Rectangle {' + LineEnding +
+      '    id: box;' + LineEnding +
+      '    width: root.expand ? 200 : 100;' + LineEnding +
+      '    Behavior on width {' + LineEnding +
+      '      NumberAnimation { duration: 200; easing.type: "Linear"; }' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '  Rectangle {' + LineEnding +
+      '    id: follower;' + LineEnding +
+      '    width: box.width + 20;' + LineEnding +
+      '  }' + LineEnding +
+      '  Rectangle {' + LineEnding +
+      '    id: colRect;' + LineEnding +
+      '    color: "#000000";' + LineEnding +
+      '    Behavior on color {' + LineEnding +
+      '      ColorAnimation { duration: 100; }' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '  Rectangle { id: seqBox; x: 10; }' + LineEnding +
+      '  SequentialAnimation {' + LineEnding +
+      '    id: seq;' + LineEnding +
+      '    PauseAnimation { duration: 50; }' + LineEnding +
+      '    NumberAnimation { target: seqBox; property: "x"; from: 10; to: 110; duration: 100; }' + LineEnding +
+      '    onFinished: { root.seqDone = 1; }' + LineEnding +
+      '  }' + LineEnding +
+      '}');
+    AssertNotNull('Behavior + Animation doc loaded: ' + engine.LastError, root);
+    box := engine.FindItemById('box');
+    follower := engine.FindItemById('follower');
+    colRect := engine.FindItemById('colRect');
+    seqBox := engine.FindItemById('seqBox');
+    seq := engine.FindItemById('seq');
+
+    AssertEquals('Initial box width snapped to 100', 100.0, box.Width, 0.001);
+    AssertEquals('Initial follower width is 120', 120.0, follower.Width, 0.001);
+
+    root.SetProperty('expand', JSMakeBoolean(True));
+    AssertEquals('Behavior holds box width at start of frame', 100.0, box.Width, 0.001);
+    AssertTrue('Animation reports active', engine.HasActiveAnimations());
+
+    engine.Tick(100.0);
+    AssertEquals('Midpoint box width interpolated to 150', 150.0, box.Width, 0.001);
+    AssertEquals('Dependent follower binding tracks animated width (170)', 170.0, follower.Width, 0.001);
+
+    engine.Tick(100.0);
+    AssertEquals('Completed box width reached 200', 200.0, box.Width, 0.001);
+    AssertEquals('Follower reached 220', 220.0, follower.Width, 0.001);
+    AssertFalse('Animation finished and idle', engine.HasActiveAnimations());
+
+    { Binding remains live: toggling expand=false reverses cleanly }
+    root.SetProperty('expand', JSMakeBoolean(False));
+    engine.Tick(100.0);
+    AssertEquals('Reverse midpoint box width is 150', 150.0, box.Width, 0.001);
+    engine.Tick(100.0);
+    AssertEquals('Reverse finished back at 100', 100.0, box.Width, 0.001);
+
+    { ColorAnimation midpoint check }
+    colRect.SetProperty('color', JSMakeString('#ffffff'));
+    engine.Tick(50.0);
+    AssertEquals('ColorAnimation midpoint', '#808080', colRect.GetPropertyAsString('color'));
+    engine.Tick(50.0);
+    AssertEquals('ColorAnimation completed', '#FFFFFF', colRect.GetPropertyAsString('color'));
+
+    { SequentialAnimation check: Pause -> NumberAnimation -> onFinished }
+    engine.Evaluate('seq.start();');
+    engine.Tick(50.0);
+    AssertEquals('PauseAnimation completed after 50ms, seqBox still 10', 10.0, seqBox.X, 0.001);
+    AssertEquals('seqDone still 0 before second phase', 0.0, root.GetPropertyAsNumber('seqDone'), 0.001);
+    engine.Tick(50.0);
+    AssertEquals('Sequential child 2 midpoint at 60', 60.0, seqBox.X, 0.001);
+    engine.Tick(50.0);
+    AssertEquals('Sequential child 2 finished at 110', 110.0, seqBox.X, 0.001);
+    AssertEquals('Sequential onFinished fired', 1.0, root.GetPropertyAsNumber('seqDone'), 0.001);
+    AssertTrue('Seq child ptr check', seq <> nil);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLStatesTransitionsAndConnections();
+var
+  engine: TFloriaFTMLEngine;
+  root, card, btn: TFloriaFTMLItem;
+begin
+  engine := TFloriaFTMLEngine.Create();
+  try
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property bool activeMode: false;' + LineEnding +
+      '  property int connHits: 0;' + LineEnding +
+      '  Rectangle {' + LineEnding +
+      '    id: card;' + LineEnding +
+      '    width: 120;' + LineEnding +
+      '    color: "#112233";' + LineEnding +
+      '    states: [' + LineEnding +
+      '      State {' + LineEnding +
+      '        name: "open";' + LineEnding +
+      '        when: root.activeMode;' + LineEnding +
+      '        PropertyChanges { target: card; width: 220; color: "#ff0000"; }' + LineEnding +
+      '      }' + LineEnding +
+      '    ]' + LineEnding +
+      '    transitions: [' + LineEnding +
+      '      Transition {' + LineEnding +
+      '        from: ""; to: "open"; reversible: true;' + LineEnding +
+      '        NumberAnimation { property: "width"; duration: 100; }' + LineEnding +
+      '      }' + LineEnding +
+      '    ]' + LineEnding +
+      '  }' + LineEnding +
+      '  Button { id: btn; }' + LineEnding +
+      '  Connections {' + LineEnding +
+      '    target: btn;' + LineEnding +
+      '    onClicked: { root.connHits = root.connHits + 1; }' + LineEnding +
+      '  }' + LineEnding +
+      '}');
+    AssertNotNull('States + Transitions + Connections doc loaded: ' + engine.LastError, root);
+    card := engine.FindItemById('card');
+    btn := engine.FindItemById('btn');
+
+    AssertEquals('Initial state is empty', '', card.GetPropertyAsString('state'));
+    AssertEquals('Initial card width 120', 120.0, card.Width, 0.001);
+
+    root.SetProperty('activeMode', JSMakeBoolean(True));
+    AssertEquals('State switched to open', 'open', card.GetPropertyAsString('state'));
+    AssertEquals('PropertyChanges applied non-animated color immediately', '#ff0000', card.GetPropertyAsString('color'));
+    engine.Tick(50.0);
+    AssertEquals('Transition animated width midpoint to 170', 170.0, card.Width, 0.001);
+    engine.Tick(50.0);
+    AssertEquals('Transition finished width at 220', 220.0, card.Width, 0.001);
+
+    { Return to default state cleanly }
+    root.SetProperty('activeMode', JSMakeBoolean(False));
+    AssertEquals('State returned to default empty string', '', card.GetPropertyAsString('state'));
+    AssertEquals('Original color restored', '#112233', card.GetPropertyAsString('color'));
+    engine.Tick(100.0);
+    AssertEquals('Reversible transition animated width back to 120', 120.0, card.Width, 0.001);
+
+    { Connections forwarding test }
+    btn.EmitSignal('clicked');
+    AssertEquals('Connections handled signal from target', 1.0, root.GetPropertyAsNumber('connHits'), 0.001);
+  finally
+    engine.Free();
+  end;
+end;
+
+procedure TFloriaFTMLEngineTest.TestFTMLConditionalBinding();
+var
+  engine: TFloriaFTMLEngine;
+  root, lbl: TFloriaFTMLItem;
+begin
+  engine := TFloriaFTMLEngine.Create();
+  try
+    root := engine.LoadString(
+      'Rectangle {' + LineEnding +
+      '  id: root;' + LineEnding +
+      '  property int step: 1;' + LineEnding +
+      '  property string alt: "A";' + LineEnding +
+      '  property bool overrideActive: false;' + LineEnding +
+      '  Text { id: statusLbl; text: "Normal:" + root.step; }' + LineEnding +
+      '  Binding {' + LineEnding +
+      '    target: statusLbl;' + LineEnding +
+      '    property: "text";' + LineEnding +
+      '    value: "OVR:" + root.alt;' + LineEnding +
+      '    when: root.overrideActive;' + LineEnding +
+      '  }' + LineEnding +
+      '}');
+    AssertNotNull('Conditional Binding doc loaded: ' + engine.LastError, root);
+    lbl := engine.FindItemById('statusLbl');
+
+    AssertEquals('Initial original binding active', 'Normal:1', lbl.GetPropertyAsString('text'));
+    root.SetProperty('step', JSMakeNumber(2));
+    AssertEquals('Original binding updates reactively', 'Normal:2', lbl.GetPropertyAsString('text'));
+
+    root.SetProperty('overrideActive', JSMakeBoolean(True));
+    AssertEquals('Conditional Binding engaged on when=true', 'OVR:A', lbl.GetPropertyAsString('text'));
+    root.SetProperty('alt', JSMakeString('B'));
+    AssertEquals('Conditional Binding updates while active', 'OVR:B', lbl.GetPropertyAsString('text'));
+
+    root.SetProperty('step', JSMakeNumber(5));
+    AssertEquals('Original binding stayed suspended during override', 'OVR:B', lbl.GetPropertyAsString('text'));
+
+    root.SetProperty('overrideActive', JSMakeBoolean(False));
+    AssertEquals('Original binding resumed & evaluated latest dependency on when=false', 'Normal:5', lbl.GetPropertyAsString('text'));
+  finally
+    engine.Free();
+  end;
+end;
+
 procedure TFloriaFTMLBindingTest.TestFastAndFallbackBindings();
 var
   engine: TFloriaFTMLEngine;
@@ -3697,6 +4614,81 @@ begin
     AssertTrue('Layout.fillWidth property reads True', item1.GetProperty('Layout.fillWidth').ToBoolean());
   finally
     engine.Free();
+  end;
+end;
+
+procedure TFloriaFTMLAnchorsAndLayoutsTest.TestTemplateCallerParentAnchors();
+var
+  tmpDir, pageCompPath, cardCompPath, mainPath: string;
+  sl: TStringList;
+  engine: TFloriaFTMLEngine;
+  root, pageItem, cardItem: TFloriaFTMLItem;
+begin
+  tmpDir := '/tmp/floriajs_tmpl_anchor_test_' + IntToStr(Random(1000000));
+  ForceDirectories(tmpDir);
+  pageCompPath := tmpDir + '/PageWrap.ftml';
+  cardCompPath := tmpDir + '/CardBox.ftml';
+  mainPath := tmpDir + '/main.ftml';
+
+  sl := TStringList.Create();
+  try
+    sl.Text :=
+      'Rectangle {' + LineEnding +
+      '  anchors.fill: parent;' + LineEnding +
+      '}';
+    sl.SaveToFile(pageCompPath);
+
+    sl.Text :=
+      'Rectangle {' + LineEnding +
+      '  anchors.left: parent.left;' + LineEnding +
+      '  anchors.leftMargin: 36;' + LineEnding +
+      '  anchors.right: parent.right;' + LineEnding +
+      '  anchors.rightMargin: 36;' + LineEnding +
+      '}';
+    sl.SaveToFile(cardCompPath);
+
+    sl.Text :=
+      'import "./PageWrap.ftml"' + LineEnding +
+      'import "./CardBox.ftml"' + LineEnding +
+      'Rectangle {' + LineEnding +
+      '  width: 800;' + LineEnding +
+      '  height: 600;' + LineEnding +
+      '  Rectangle {' + LineEnding +
+      '    id: pageHost;' + LineEnding +
+      '    x: 240; y: 58; width: 560; height: 542;' + LineEnding +
+      '    PageWrap {' + LineEnding +
+      '      id: myPage;' + LineEnding +
+      '      CardBox {' + LineEnding +
+      '        id: myCard;' + LineEnding +
+      '        anchors.top: parent.top;' + LineEnding +
+      '        anchors.topMargin: 4;' + LineEnding +
+      '        height: 64;' + LineEnding +
+      '      }' + LineEnding +
+      '    }' + LineEnding +
+      '  }' + LineEnding +
+      '}';
+    sl.SaveToFile(mainPath);
+
+    engine := TFloriaFTMLEngine.Create();
+    try
+      root := engine.LoadFile(mainPath);
+      AssertNotNull('Root loaded', root);
+      pageItem := engine.FindItemById('myPage');
+      cardItem := engine.FindItemById('myCard');
+      AssertNotNull('myPage found', pageItem);
+      AssertNotNull('myCard found', cardItem);
+      AssertEquals('Card Y is relative to PageWrap (topMargin 4, not parent offset 58)', 4.0, cardItem.Y, 0.001);
+      AssertEquals('Card X respects template leftMargin', 36.0, cardItem.X, 0.001);
+      AssertEquals('Card Width stretches inside PageWrap', 560.0 - 72.0, cardItem.Width, 0.001);
+    finally
+      engine.Free();
+    end;
+  finally
+    sl.Free();
+    if FileExists(pageCompPath) then DeleteFile(pageCompPath);
+    if FileExists(cardCompPath) then DeleteFile(cardCompPath);
+    if FileExists(mainPath) then DeleteFile(mainPath);
+    RemoveDir(tmpDir);
   end;
 end;
 

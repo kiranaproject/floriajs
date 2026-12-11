@@ -900,16 +900,36 @@ type
   { Declarative / FTML Component Node (Floria Toolkit Markup Language)         }
   { ────────────────────────────────────────────────────────────────────────── }
 
+  TFloriaFTMLPropFlag = (fpfReadOnly, fpfRequired, fpfDefault, fpfAlias);
+  TFloriaFTMLPropFlags = set of TFloriaFTMLPropFlag;
+
   { Declarative Property Binding: width: parent.width - 20 }
   TFloriaFTMLProperty = record
     Name: string;
+    PropType: string;
+    Flags: TFloriaFTMLPropFlags;
+    AliasTargetItem: string;
+    AliasTargetProp: string;
     Expression: TFloriaJSExprNode;
+  end;
+
+  // Declarative Signal Declaration: signal activated(int index, string label)
+  TFloriaFTMLSignalDecl = record
+    SignalName: string;
+    ParamNames: array of string;
   end;
 
   // Declarative Signal Handler: onClicked: { count += 1; }
   TFloriaFTMLSignal = record
     SignalName: string;
     Handler: TFloriaJSStmtNode;
+  end;
+
+  TFloriaFTMLImportEntry = record
+    Specifier: string;
+    Alias: string;
+    Line: Integer;
+    Column: Integer;
   end;
 
   // Declarative Component: Rectangle { width: 100; ... }
@@ -921,30 +941,49 @@ type
     FPropCount: Integer;
     FSignals: array of TFloriaFTMLSignal;
     FSignalCount: Integer;
+    FSignalDecls: array of TFloriaFTMLSignalDecl;
+    FSignalDeclCount: Integer;
     FFunctions: TFPList;
     FChildren: TFPList;
+    FJSImports: TFPList;
+    FFTMLImports: array of TFloriaFTMLImportEntry;
+    FFTMLImportCount: Integer;
   public
     constructor Create(const AComponentType: string; ALine, ACol: Integer);
     destructor Destroy(); override;
 
     procedure AddProperty(const AName: string; AExpr: TFloriaJSExprNode);
+    procedure AddPropertySpec(const AName, APropType: string; AFlags: TFloriaFTMLPropFlags;
+      const AAliasTargetItem, AAliasTargetProp: string; AExpr: TFloriaJSExprNode);
     procedure AddSignal(const ASignalName: string; AHandler: TFloriaJSStmtNode);
+    procedure AddSignalDecl(const ASignalName: string; const AParamNames: array of string);
     procedure AddFunction(AFunc: TFloriaJSFunctionDecl);
     procedure AddChild(AChild: TFloriaFTMLComponent);
+    procedure AddJSImport(ADecl: TFloriaJSImportDecl);
+    procedure AddFTMLImport(const ASpecifier, AAlias: string; ALine: Integer = 0; ACol: Integer = 0);
 
     function  GetPropertyCount(): Integer;
     function  GetPropertyName(AIndex: Integer): string;
+    function  GetPropertySpec(AIndex: Integer): TFloriaFTMLProperty;
     function  GetPropertyExpr(AIndex: Integer): TFloriaJSExprNode;
+    function  HasPropertyName(const AName: string): Boolean;
 
     function  GetSignalCount(): Integer;
     function  GetSignalName(AIndex: Integer): string;
     function  GetSignalHandler(AIndex: Integer): TFloriaJSStmtNode;
+    function  GetSignalDeclCount(): Integer;
+    function  GetSignalDecl(AIndex: Integer): TFloriaFTMLSignalDecl;
 
     function  GetFunctionCount(): Integer;
     function  GetFunction(AIndex: Integer): TFloriaJSFunctionDecl;
 
     function  GetChildCount(): Integer;
     function  GetChild(AIndex: Integer): TFloriaFTMLComponent;
+
+    function  GetJSImportCount(): Integer;
+    function  GetJSImport(AIndex: Integer): TFloriaJSImportDecl;
+    function  GetFTMLImportCount(): Integer;
+    function  GetFTMLImport(AIndex: Integer): TFloriaFTMLImportEntry;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -2604,8 +2643,13 @@ begin
   SetLength(FProperties, 0);
   FSignalCount := 0;
   SetLength(FSignals, 0);
+  FSignalDeclCount := 0;
+  SetLength(FSignalDecls, 0);
   FFunctions := TFPList.Create();
   FChildren := TFPList.Create();
+  FJSImports := TFPList.Create();
+  FFTMLImportCount := 0;
+  SetLength(FFTMLImports, 0);
 end;
 
 destructor TFloriaFTMLComponent.Destroy();
@@ -2613,12 +2657,14 @@ var
   i: Integer;
 begin
   for i := 0 to FPropCount - 1 do
-    FProperties[i].Expression.Free();
+    if FProperties[i].Expression <> nil then
+      FProperties[i].Expression.Free();
   SetLength(FProperties, 0);
 
   for i := 0 to FSignalCount - 1 do
     FSignals[i].Handler.Free();
   SetLength(FSignals, 0);
+  SetLength(FSignalDecls, 0);
 
   if FFunctions <> nil then
   begin
@@ -2633,14 +2679,33 @@ begin
       TFloriaFTMLComponent(FChildren[i]).Free();
     FreeAndNil(FChildren);
   end;
+
+  if FJSImports <> nil then
+  begin
+    for i := FJSImports.Count - 1 downto 0 do
+      TFloriaJSImportDecl(FJSImports[i]).Free();
+    FreeAndNil(FJSImports);
+  end;
+  SetLength(FFTMLImports, 0);
   inherited Destroy();
 end;
 
 procedure TFloriaFTMLComponent.AddProperty(const AName: string; AExpr: TFloriaJSExprNode);
 begin
+  AddPropertySpec(AName, '', [], '', '', AExpr);
+end;
+
+procedure TFloriaFTMLComponent.AddPropertySpec(const AName, APropType: string;
+  AFlags: TFloriaFTMLPropFlags; const AAliasTargetItem, AAliasTargetProp: string;
+  AExpr: TFloriaJSExprNode);
+begin
   if FPropCount >= Length(FProperties) then
     SetLength(FProperties, (FPropCount + 1) * 2);
   FProperties[FPropCount].Name := AName;
+  FProperties[FPropCount].PropType := APropType;
+  FProperties[FPropCount].Flags := AFlags;
+  FProperties[FPropCount].AliasTargetItem := AAliasTargetItem;
+  FProperties[FPropCount].AliasTargetProp := AAliasTargetProp;
   FProperties[FPropCount].Expression := AExpr;
   Inc(FPropCount);
 end;
@@ -2654,10 +2719,84 @@ begin
   Inc(FSignalCount);
 end;
 
+procedure TFloriaFTMLComponent.AddSignalDecl(const ASignalName: string;
+  const AParamNames: array of string);
+var
+  k: Integer;
+begin
+  if FSignalDeclCount >= Length(FSignalDecls) then
+    SetLength(FSignalDecls, (FSignalDeclCount + 1) * 2);
+  FSignalDecls[FSignalDeclCount].SignalName := ASignalName;
+  SetLength(FSignalDecls[FSignalDeclCount].ParamNames, Length(AParamNames));
+  for k := 0 to High(AParamNames) do
+    FSignalDecls[FSignalDeclCount].ParamNames[k] := AParamNames[k];
+  Inc(FSignalDeclCount);
+end;
+
 procedure TFloriaFTMLComponent.AddChild(AChild: TFloriaFTMLComponent);
 begin
   if (AChild <> nil) and (FChildren <> nil) then
     FChildren.Add(AChild);
+end;
+
+procedure TFloriaFTMLComponent.AddJSImport(ADecl: TFloriaJSImportDecl);
+begin
+  if (ADecl <> nil) and (FJSImports <> nil) then
+    FJSImports.Add(ADecl);
+end;
+
+procedure TFloriaFTMLComponent.AddFTMLImport(const ASpecifier, AAlias: string;
+  ALine: Integer; ACol: Integer);
+begin
+  if ASpecifier = '' then Exit;
+  if FFTMLImportCount >= Length(FFTMLImports) then
+    SetLength(FFTMLImports, (FFTMLImportCount + 1) * 2);
+  FFTMLImports[FFTMLImportCount].Specifier := ASpecifier;
+  FFTMLImports[FFTMLImportCount].Alias := AAlias;
+  FFTMLImports[FFTMLImportCount].Line := ALine;
+  FFTMLImports[FFTMLImportCount].Column := ACol;
+  Inc(FFTMLImportCount);
+end;
+
+function TFloriaFTMLComponent.HasPropertyName(const AName: string): Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to FPropCount - 1 do
+  begin
+    if FProperties[i].Name = AName then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
+function TFloriaFTMLComponent.GetJSImportCount(): Integer;
+begin
+  if FJSImports <> nil then
+    Result := FJSImports.Count
+  else
+    Result := 0;
+end;
+
+function TFloriaFTMLComponent.GetJSImport(AIndex: Integer): TFloriaJSImportDecl;
+begin
+  if (FJSImports <> nil) and (AIndex >= 0) and (AIndex < FJSImports.Count) then
+    Result := TFloriaJSImportDecl(FJSImports[AIndex])
+  else
+    Result := nil;
+end;
+
+function TFloriaFTMLComponent.GetFTMLImportCount(): Integer;
+begin
+  Result := FFTMLImportCount;
+end;
+
+function TFloriaFTMLComponent.GetFTMLImport(AIndex: Integer): TFloriaFTMLImportEntry;
+begin
+  if (AIndex >= 0) and (AIndex < FFTMLImportCount) then
+    Result := FFTMLImports[AIndex]
+  else
+    FillChar(Result, SizeOf(Result), 0);
 end;
 
 function TFloriaFTMLComponent.GetPropertyCount(): Integer;
@@ -2671,6 +2810,14 @@ begin
     Result := FProperties[AIndex].Name
   else
     Result := '';
+end;
+
+function TFloriaFTMLComponent.GetPropertySpec(AIndex: Integer): TFloriaFTMLProperty;
+begin
+  if (AIndex >= 0) and (AIndex < FPropCount) then
+    Result := FProperties[AIndex]
+  else
+    FillChar(Result, SizeOf(Result), 0);
 end;
 
 function TFloriaFTMLComponent.GetPropertyExpr(AIndex: Integer): TFloriaJSExprNode;
@@ -2700,6 +2847,19 @@ begin
     Result := FSignals[AIndex].Handler
   else
     Result := nil;
+end;
+
+function TFloriaFTMLComponent.GetSignalDeclCount(): Integer;
+begin
+  Result := FSignalDeclCount;
+end;
+
+function TFloriaFTMLComponent.GetSignalDecl(AIndex: Integer): TFloriaFTMLSignalDecl;
+begin
+  if (AIndex >= 0) and (AIndex < FSignalDeclCount) then
+    Result := FSignalDecls[AIndex]
+  else
+    FillChar(Result, SizeOf(Result), 0);
 end;
 
 function TFloriaFTMLComponent.GetChildCount(): Integer;

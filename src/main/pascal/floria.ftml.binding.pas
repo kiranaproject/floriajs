@@ -84,6 +84,7 @@ type
 
     procedure AddDependency(ASourceItem: TFloriaFTMLItem; const APropName: string);
     procedure ClearDependencies();
+    procedure DetachSource(ASourceItem: TFloriaFTMLItem);
     function  HasDependency(ASourceItem: TFloriaFTMLItem; const APropName: string): Boolean;
 
     function  Evaluate(): TFloriaJSValue;
@@ -128,6 +129,9 @@ type
     procedure RecordPropertyRead(AItem: TObject; const APropName: string);
     procedure NotifyPropertyChanged(AItem: TObject; const APropName: string);
     procedure RemoveBindingsForTarget(ATargetItem: TObject; const ATargetProperty: string = '');
+    procedure DetachSourceDependencies(ASourceItem: TObject);
+    procedure SetBindingEnabled(ABinding: TObject; AEnabled: Boolean);
+    procedure EvaluateBinding(ABinding: TObject);
 
     { Active Evaluation Stack }
     procedure PushActiveBinding(ABinding: TFloriaFTMLBinding);
@@ -213,6 +217,24 @@ begin
   FDepCount := 0;
 end;
 
+procedure TFloriaFTMLBinding.DetachSource(ASourceItem: TFloriaFTMLItem);
+var
+  i, j: Integer;
+begin
+  if (ASourceItem = nil) or (FDepCount = 0) then Exit;
+  for i := FDepCount - 1 downto 0 do
+  begin
+    if FDependencies[i].SourceItem = ASourceItem then
+    begin
+      if FManager <> nil then
+        FManager.UnindexDependency(Self, ASourceItem, FDependencies[i].PropertyName);
+      for j := i to FDepCount - 2 do
+        FDependencies[j] := FDependencies[j + 1];
+      Dec(FDepCount);
+    end;
+  end;
+end;
+
 function TFloriaFTMLBinding.HasDependency(ASourceItem: TFloriaFTMLItem; const APropName: string): Boolean;
 var
   i: Integer;
@@ -226,16 +248,10 @@ begin
 end;
 
 function TFloriaFTMLBinding.CompileSnippet(AExpr: TFloriaJSExprNode): Boolean;
-var
-  lit: TFloriaJSLiteralExpr;
-  member: TFloriaJSMemberExpr;
-  ident: TFloriaJSIdentifierExpr;
-  un: TFloriaJSUnaryExpr;
-  bin: TFloriaJSBinaryExpr;
-  step: TFloriaFTMLSnippetStep;
-
   procedure Emit(AKind: TFloriaFTMLSnippetKind; ANumber: Double;
     const AText, AItemName: string);
+  var
+    step: TFloriaFTMLSnippetStep;
   begin
     if FSnippetCount >= Length(FSnippet) then
     begin
@@ -253,6 +269,12 @@ var
   end;
 
   function CompileNode(ANode: TFloriaJSExprNode): Boolean;
+  var
+    lit: TFloriaJSLiteralExpr;
+    member: TFloriaJSMemberExpr;
+    ident: TFloriaJSIdentifierExpr;
+    un: TFloriaJSUnaryExpr;
+    bin: TFloriaJSBinaryExpr;
   begin
     if ANode = nil then
       Exit(False);
@@ -772,12 +794,58 @@ begin
   end;
 end;
 
+procedure TFloriaFTMLBindingManager.DetachSourceDependencies(ASourceItem: TObject);
+var
+  i: Integer;
+  binding: TFloriaFTMLBinding;
+  prefix: string;
+begin
+  if (ASourceItem = nil) or (not (ASourceItem is TFloriaFTMLItem)) then Exit;
+
+  if FBindings <> nil then
+  begin
+    for i := 0 to FBindings.Count - 1 do
+    begin
+      binding := TFloriaFTMLBinding(FBindings[i]);
+      if binding <> nil then
+        binding.DetachSource(TFloriaFTMLItem(ASourceItem));
+    end;
+  end;
+
+  if FDependencyIndex <> nil then
+  begin
+    prefix := IntToStr(PtrUInt(ASourceItem)) + #0;
+    for i := FDependencyIndex.Count - 1 downto 0 do
+    begin
+      if Pos(prefix, FDependencyIndex[i]) = 1 then
+      begin
+        FDependencyIndex.Objects[i].Free();
+        FDependencyIndex.Delete(i);
+      end;
+    end;
+  end;
+end;
+
 function TFloriaFTMLBindingManager.GetBindingCount(): Integer;
 begin
   if FBindings <> nil then
     Result := FBindings.Count
   else
     Result := 0;
+end;
+
+procedure TFloriaFTMLBindingManager.SetBindingEnabled(ABinding: TObject; AEnabled: Boolean);
+begin
+  if (ABinding <> nil) and (ABinding is TFloriaFTMLBinding) and
+     (FBindings <> nil) and (FBindings.IndexOf(ABinding) >= 0) then
+    TFloriaFTMLBinding(ABinding).Enabled := AEnabled;
+end;
+
+procedure TFloriaFTMLBindingManager.EvaluateBinding(ABinding: TObject);
+begin
+  if (ABinding <> nil) and (ABinding is TFloriaFTMLBinding) and
+     (FBindings <> nil) and (FBindings.IndexOf(ABinding) >= 0) then
+    TFloriaFTMLBinding(ABinding).Evaluate();
 end;
 
 end.
