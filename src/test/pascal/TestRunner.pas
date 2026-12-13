@@ -497,7 +497,7 @@ end;
 
 procedure TFloriaJSTypesTest.TestVersionConstant();
 begin
-  AssertEquals('Version string must match snapshot', '0.0.1-SNAPSHOT', FLORIA_JS_VERSION_STRING);
+  AssertEquals('Version string must match snapshot', '0.3.1-SNAPSHOT', FLORIA_JS_VERSION_STRING);
   AssertEquals('Version major must be 0', 0, FLORIA_JS_VERSION_MAJOR);
 end;
 
