@@ -12,16 +12,14 @@
 
 unit floria.js.core;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, floria.js.types, floria.js.ast, floria.js.parser,
-  floria.js.value, floria.js.env, floria.js.stdlib, floria.js.timers,
-  floria.js.bytecode, floria.js.vm, floria.js.compiler, floria.js.module,
-  floria.js.namespace,
-  floria.js.lexer;
+  Classes, SysUtils, Generics.Collections, floria.js.types, floria.js.ast,
+  floria.js.parser, floria.js.value, floria.js.env, floria.js.stdlib,
+  floria.js.timers, floria.js.bytecode, floria.js.vm, floria.js.compiler,
+  floria.js.module, floria.js.namespace, floria.js.lexer;
 
 type
   { Forward Declarations }
@@ -31,7 +29,7 @@ type
   { TFloriaJSContext — Execution context for evaluating scripts }
   TFloriaJSContext = class
   private
-    FEngine: TFloriaJSEngine;
+    [Unretained] FEngine: TFloriaJSEngine;
     FName: string;
     FHeap: TFloriaJSHeap;
     FGlobalEnv: TFloriaJSEnvironment;
@@ -49,7 +47,7 @@ type
     function  ParseModuleRecord(AModule: TFloriaJSModuleRecord;
       const ASource: string; out AErrorMessage: string): Boolean;
     { Every name a module declares at its top level. }
-    procedure CollectModuleBindings(AProgram: TFloriaJSProgram; AInto: TStrings);
+    procedure CollectModuleBindings(AProgram: TFloriaJSProgram; AInto: TStringList);
     { Module early errors for duplicate top-level declarations: a lexical
       binding may not repeat, a function may not repeat, and a lexical binding
       may not share a name with a var or function. Returns False and fills
@@ -149,10 +147,10 @@ type
       those callbacks queued. }
     procedure PumpTimers();
     function  HasPendingTimers(): Boolean;
-    function  PendingTimerCount(): Integer;
+    function  PendingTimerCount(): Int32;
     { -1 when no timer is pending, 0 when one is due, otherwise milliseconds
       to the nearest due timer. }
-    function  NextTimerDelayMS(): Integer;
+    function  NextTimerDelayMS(): Int32;
     function  HasPendingWork(): Boolean;
 
     procedure Reset(); virtual;
@@ -170,9 +168,9 @@ type
   TFloriaJSEngine = class
   private
     FInitialized: Boolean;
-    FContexts: TFPList;
+    FContexts: TList<TFloriaJSContext>;
     FDefaultContext: TFloriaJSContext;
-    FMemoryLimit: NativeUInt;
+    FMemoryLimit: UInt;
   public
     constructor Create();
     destructor Destroy(); override;
@@ -192,7 +190,7 @@ type
 
     property Initialized: Boolean read FInitialized;
     property DefaultContext: TFloriaJSContext read FDefaultContext;
-    property MemoryLimit: NativeUInt read FMemoryLimit write FMemoryLimit;
+    property MemoryLimit: UInt read FMemoryLimit write FMemoryLimit;
   end;
 
 implementation
@@ -202,15 +200,15 @@ type
     the legacy parser error strings exposed by existing APIs. }
   EFloriaJSParseError = class(Exception)
   private
-    FLine: Integer;
-    FColumn: Integer;
+    FLine: Int32;
+    FColumn: Int32;
   public
-    constructor Create(const AMessage: string; ALine, AColumn: Integer);
-    property Line: Integer read FLine;
-    property Column: Integer read FColumn;
+    constructor Create(const AMessage: string; ALine, AColumn: Int32);
+    property Line: Int32 read FLine;
+    property Column: Int32 read FColumn;
   end;
 
-constructor EFloriaJSParseError.Create(const AMessage: string; ALine, AColumn: Integer);
+constructor EFloriaJSParseError.Create(const AMessage: string; ALine, AColumn: Int32);
 begin
   inherited Create(AMessage);
   FLine := ALine;
@@ -220,7 +218,7 @@ end;
 procedure AssignDiagnostic(var ADiagnostic: TFloriaJSDiagnosticResult;
   const ABaseResult: TFloriaJSResult; AKind: TFloriaJSDiagnosticKind;
   const ASourceName, AErrorName, AMessage, AHostExceptionClass: string;
-  ALine: Integer = 0; AColumn: Integer = 0);
+  ALine: Int32 = 0; AColumn: Int32 = 0);
 begin
   ADiagnostic.Result := ABaseResult;
   ADiagnostic.Kind := AKind;
@@ -251,16 +249,21 @@ end;
 
 destructor TFloriaJSContext.Destroy();
 begin
-  FreeAndNil(FCompiler);
-  FreeAndNil(FVM);
-  FreeAndNil(FHeap);
+  FCompiler := nil;
+  FVM := nil;
   if FModuleRegistry <> nil then
   begin
     FModuleRegistry.Loader := nil;
-    FreeAndNil(FModuleRegistry);
+    FModuleRegistry := nil;
   end;
+  if FHeap <> nil then
+  begin
+    FHeap.Clear();
+    FHeap := nil;
+  end;
+  FGlobalObject := nil;
   FGlobalEnv := nil;
-  FreeAndNil(FOutput);
+  FOutput := nil;
   inherited Destroy();
 end;
 
@@ -430,7 +433,7 @@ begin
       does not change how the lexer reads it. }
     Result := Evaluate(sl.Text);
   finally
-    sl.Free();
+    sl := nil;
   end;
 end;
 
@@ -462,7 +465,7 @@ begin
     end;
     Result := EvaluateDetailed(sl.Text, AFileName);
   finally
-    sl.Free();
+    sl := nil;
   end;
 end;
 
@@ -472,7 +475,7 @@ begin
   { The caller holds on to the returned value, so the object it points at must
     stay alive for as long as the caller keeps it. }
   if Result.IsObject() and (Result.ObjVal <> nil) then
-    Result.ObjVal.Pin;
+    Result.ObjVal.Pin();
 end;
 
 function TFloriaJSContext.EvaluateScript(const AScript: string): TFloriaJSValue;
@@ -504,10 +507,10 @@ begin
 
       DrainPromiseJobs();
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -547,10 +550,10 @@ begin
         code.Release();
       end;
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -589,7 +592,7 @@ begin
   Result := (registry <> nil) and registry.HasPending();
 end;
 
-function TFloriaJSContext.PendingTimerCount(): Integer;
+function TFloriaJSContext.PendingTimerCount(): Int32;
 var
   registry: TFloriaJSTimerRegistry;
 begin
@@ -600,7 +603,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSContext.NextTimerDelayMS(): Integer;
+function TFloriaJSContext.NextTimerDelayMS(): Int32;
 var
   registry: TFloriaJSTimerRegistry;
 begin
@@ -629,7 +632,7 @@ begin
   { The caller holds on to the returned value, so the object it points at must
     stay alive for as long as the caller keeps it. }
   if Result.IsObject() and (Result.ObjVal <> nil) then
-    Result.ObjVal.Pin;
+    Result.ObjVal.Pin();
 end;
 
 
@@ -774,7 +777,7 @@ end;
 function TFloriaJSContext.CheckModuleBindingDuplicates(
   AProgram: TFloriaJSProgram; out AErrorMessage: string): Boolean;
 var
-  i, j: Integer;
+  i, j: Int32;
   stmt, inner: TFloriaJSStmtNode;
   varStmt: TFloriaJSVarStmt;
   lexical, varNames, functions: TStringList;
@@ -848,25 +851,25 @@ begin
         Exit(False);
       end;
   finally
-    lexical.Free();
-    varNames.Free();
-    functions.Free();
+    lexical := nil;
+    varNames := nil;
+    functions := nil;
   end;
 end;
 
 { Every top-level binding name: var/let/const declarators, function and class
   declarations, and the inner declaration of an export. }
 procedure TFloriaJSContext.CollectModuleBindings(AProgram: TFloriaJSProgram;
-  AInto: TStrings);
+  AInto: TStringList);
 var
-  i, j: Integer;
+  i, j: Int32;
   stmt, inner: TFloriaJSStmtNode;
 begin
   if (AProgram = nil) or (AInto = nil) then Exit;
   for i := 0 to AProgram.GetStatementCount() - 1 do
   begin
     stmt := AProgram.GetStatement(i);
-    { An imported binding is a local name, so `export { x }` may name it. }
+    // An imported binding is a local name, so `export { x }` may name it.
     if stmt is TFloriaJSImportDecl then
     begin
       for j := 0 to TFloriaJSImportDecl(stmt).GetEntryCount() - 1 do
@@ -901,7 +904,7 @@ end;
 procedure TFloriaJSContext.HoistModuleLexicals(AProgram: TFloriaJSProgram;
   AEnv: TFloriaJSEnvironment);
 var
-  i, j: Integer;
+  i, j: Int32;
   stmt, inner: TFloriaJSStmtNode;
   varStmt: TFloriaJSVarStmt;
 begin
@@ -947,7 +950,7 @@ var
   parser: TFloriaJSParser;
   prog: TFloriaJSProgram;
   declareNames, exportNames: TStringList;
-  i, j: Integer;
+  i, j: Int32;
   stmt: TFloriaJSStmtNode;
   importDecl: TFloriaJSImportDecl;
   exportDecl: TFloriaJSExportDecl;
@@ -964,7 +967,7 @@ begin
     if parser.HasErrors() then
     begin
       AErrorMessage := parser.GetError(0);
-      prog.Free();
+      prog := nil;
       Exit;
     end;
     AModule.Body := prog;
@@ -1005,7 +1008,7 @@ begin
             AModule.AddLocalExport(
               TFloriaJSVarStmt(exportDecl.Declaration).GetDeclaratorName(j),
               TFloriaJSVarStmt(exportDecl.Declaration).GetDeclaratorName(j));
-        { `export function f() {}` and `export class C {}` export their name. }
+        // `export function f() {}` and `export class C {}` export their name.
         if (not exportDecl.IsDefault) and
            (exportDecl.Declaration is TFloriaJSFunctionDecl) then
           AModule.AddLocalExport(
@@ -1100,7 +1103,7 @@ begin
         AModule.AddDependency(request, dep);
       end;
     finally
-      seen.Free();
+      seen := nil;
     end;
 
     { Module early errors: an export name must be unique across the local and
@@ -1141,27 +1144,27 @@ begin
         exportNames.Add(AModule.IndirectExportEntries[i].ExportName);
       end;
     finally
-      exportNames.Free();
-      declareNames.Free();
+      exportNames := nil;
+      declareNames := nil;
     end;
 
     { Link: parse dependencies depth-first, then validate that every import
       resolves. }
     Result := True;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
-{ Every indirect re-export must resolve: `export { x } from "m"` is a link-time
-  error when `m` provides no such export. This runs after the whole graph is
-  linked, which is why a binding reachable only through a star cycle is not
-  mistaken for a missing one. It walks the dependency graph, because a module is
-  unlinkable when any module it requests is. }
+// Every indirect re-export must resolve: `export { x } from "m"` is a link-time
+// error when `m` provides no such export. This runs after the whole graph is
+// linked, which is why a binding reachable only through a star cycle is not
+// mistaken for a missing one. It walks the dependency graph, because a module is
+// unlinkable when any module it requests is.
 function TFloriaJSContext.ValidateIndirectExports(
   AModule: TFloriaJSModuleRecord; out AErrorMessage: string): Boolean;
 var
-  i: Integer;
+  i: Int32;
   dep: TFloriaJSModuleRecord;
   binding: TFloriaJSResolvedBinding;
   resolveSet: TStringList;
@@ -1219,7 +1222,7 @@ begin
     end;
     Result := True;
   finally
-    resolveSet.Free();
+    resolveSet := nil;
   end;
 end;
 
@@ -1254,7 +1257,7 @@ begin
     resolveSet.CaseSensitive := True;
     res := FloriaJSResolveExport(ADep, AName, resolveSet, binding);
   finally
-    resolveSet.Free();
+    resolveSet := nil;
   end;
   if res <> rrResolved then
     Exit(JSMakeUndefined());
@@ -1298,7 +1301,7 @@ begin
     ADep.Namespace := holder;
     Result := holder;
   finally
-    names.Free();
+    names := nil;
   end;
 end;
 
@@ -1315,7 +1318,7 @@ end;
 function TFloriaJSContext.LinkModule(AModule: TFloriaJSModuleRecord;
   out AErrorMessage: string): Boolean;
 var
-  i, j: Integer;
+  i, j: Int32;
   dep: TFloriaJSModuleRecord;
   binding: TFloriaJSResolvedBinding;
   resolveSet: TStringList;
@@ -1408,10 +1411,10 @@ begin
           while attrKeys <> '' do
           begin
             j := Pos(',', attrKeys);
-            if j > 0 then
+            if j >= 0 then
             begin
-              attrKey := Copy(attrKeys, 1, j - 1);
-              Delete(attrKeys, 1, j);
+              attrKey := Copy(attrKeys, 0, j);
+              Delete(attrKeys, 0, j + 1);
             end
             else
             begin
@@ -1448,7 +1451,7 @@ begin
       end;
 
     finally
-      resolveSet.Free();
+      resolveSet := nil;
     end;
 
     { Compile now, so a duplicate binding or another early error is reported at
@@ -1463,7 +1466,7 @@ begin
       end;
     end;
 
-    AModule.Environment := CreateModuleEnvironment;
+    AModule.Environment := CreateModuleEnvironment();
     { Install one binding per import entry. A namespace import binds the
       dependency's namespace object; a named or default import is a live
       mirror of the exporting module's binding. }
@@ -1529,7 +1532,7 @@ end;
 
 procedure TFloriaJSContext.RefreshImports(AModule: TFloriaJSModuleRecord);
 var
-  i: Integer;
+  i: Int32;
   dep: TFloriaJSModuleRecord;
   request, localName: string;
 begin
@@ -1547,7 +1550,7 @@ end;
 
 procedure TFloriaJSContext.EvaluateModuleBody(AModule: TFloriaJSModuleRecord);
 var
-  i: Integer;
+  i: Int32;
   dep: TFloriaJSModuleRecord;
   code: TFloriaJSBytecode;
   prog: TFloriaJSProgram;
@@ -1741,7 +1744,7 @@ begin
     module := TFloriaJSModuleRecord.Create(AIdentifier, FModuleRegistry);
     if not ParseModuleRecord(module, ASource, errorMessage) then
     begin
-      module.Free();
+      module := nil;
       Exit(FloriaJSMakeErrorResult('SyntaxError: ' + errorMessage));
     end;
     FModuleRegistry.Add(module);
@@ -1795,7 +1798,7 @@ var
   resolveSet: TStringList;
   resolveRes: TFloriaJSResolveResult;
   binding: TFloriaJSResolvedBinding;
-  i: Integer;
+  i: Int32;
 begin
   Result := False;
   AErrorMessage := '';
@@ -1862,7 +1865,7 @@ begin
         ATargetEnv.DefineImport(localName, dep, impName, @ReadImportBinding);
       end;
     finally
-      resolveSet.Free();
+      resolveSet := nil;
     end;
   end;
 
@@ -1874,7 +1877,7 @@ begin
   { The object is given back to the runtime, which may reclaim it as soon as
     nothing refers to it any more. }
   if AValue.IsObject() and (AValue.ObjVal <> nil) then
-    AValue.ObjVal.Unpin;
+    AValue.ObjVal.Unpin();
 end;
 
 procedure TFloriaJSContext.Reset();
@@ -1893,19 +1896,39 @@ begin
   inherited Create();
   FInitialized := False;
   FMemoryLimit := 64 * 1024 * 1024; { Default 64MB memory limit }
-  FContexts := TFPList.Create();
+  FContexts := TList<TFloriaJSContext>.Create();
   Initialize();
 end;
 
 destructor TFloriaJSEngine.Destroy();
 var
-  i: Integer;
+  i: Int32;
+  ctx: TFloriaJSContext;
 begin
+  FDefaultContext := nil;
   if FContexts <> nil then
   begin
     for i := FContexts.Count - 1 downto 0 do
-      TFloriaJSContext(FContexts[i]).Free();
-    FreeAndNil(FContexts);
+    begin
+      ctx := FContexts[i];
+      if ctx <> nil then
+      begin
+        if ctx.FHeap <> nil then
+          ctx.FHeap.Clear();
+        ctx.FVM := nil;
+        ctx.FHeap := nil;
+        ctx.FGlobalEnv := nil;
+        ctx.FGlobalObject := nil;
+        ctx.FCompiler := nil;
+        if ctx.FModuleRegistry <> nil then
+        begin
+          ctx.FModuleRegistry.Loader := nil;
+          ctx.FModuleRegistry := nil;
+        end;
+      end;
+    end;
+    FContexts.Clear();
+    FContexts := nil;
   end;
   inherited Destroy();
 end;
@@ -1933,13 +1956,28 @@ begin
 end;
 
 procedure TFloriaJSEngine.DestroyContext(AContext: TFloriaJSContext);
+var
+  idx: Int32;
 begin
   if (AContext <> nil) and (FContexts <> nil) then
   begin
-    FContexts.Remove(AContext);
+    idx := FContexts.IndexOf(AContext);
+    if idx >= 0 then
+      FContexts.Delete(idx);
     if FDefaultContext = AContext then
       FDefaultContext := nil;
-    AContext.Free();
+    if AContext.FHeap <> nil then
+      AContext.FHeap.Clear();
+    AContext.FVM := nil;
+    AContext.FHeap := nil;
+    AContext.FGlobalEnv := nil;
+    AContext.FGlobalObject := nil;
+    AContext.FCompiler := nil;
+    if AContext.FModuleRegistry <> nil then
+    begin
+      AContext.FModuleRegistry.Loader := nil;
+      AContext.FModuleRegistry := nil;
+    end;
   end;
 end;
 

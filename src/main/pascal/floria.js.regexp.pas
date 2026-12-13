@@ -12,18 +12,17 @@
 
 unit floria.js.regexp;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, RegExpr, floria.js.types, floria.js.value, floria.js.env;
+  Classes, SysUtils, StrUtils, Math, Text.Regex, floria.js.types, floria.js.value, floria.js.env;
 
 type
   { RegExp Object }
   TFloriaJSRegExp = class(TFloriaJSObject)
   private
-    FRegExpr: TRegExpr;
+    FRegExpr: TRegex;
     FPattern: string;
     FFlags: string;
     FGlobal: Boolean;
@@ -34,12 +33,13 @@ type
     FHasIndices: Boolean;
     FUnicode: Boolean;
     FUnicodeSets: Boolean;
-    FLastIndex: Integer;
+    FLastIndex: Int32;
 
     procedure CompilePattern();
   public
     constructor Create(const APattern: string = ''; const AFlags: string = ''; AProto: TFloriaJSObject = nil);
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     function GetPropertyWithReceiver(const AName: string;
       AReceiver: TFloriaJSObject): TFloriaJSValue; override;
@@ -61,8 +61,8 @@ type
     property HasIndices: Boolean read FHasIndices;
     property Unicode: Boolean read FUnicode;
     property UnicodeSets: Boolean read FUnicodeSets;
-    property LastIndex: Integer read FLastIndex write FLastIndex;
-    property RegEngine: TRegExpr read FRegExpr;
+    property LastIndex: Int32 read FLastIndex write FLastIndex;
+    property RegEngine: TRegex read FRegExpr;
   end;
 
 function FloriaJSNewRegExp(const APattern, AFlags: string; AHeap: TFloriaJSHeap): TFloriaJSRegExp;
@@ -91,7 +91,7 @@ end;
 
 constructor TFloriaJSRegExp.Create(const APattern: string; const AFlags: string; AProto: TFloriaJSObject);
 var
-  i: Integer;
+  i: Int32;
   seenFlags: string;
 begin
   inherited Create(AProto);
@@ -108,12 +108,12 @@ begin
   FLastIndex := 0;
   seenFlags := '';
 
-  for i := 1 to Length(AFlags) do
+  for i := 0 to Length(AFlags) - 1 do
   begin
-    if Pos(AFlags[i], seenFlags) > 0 then
+    if Pos(Chr(AFlags[i]), seenFlags) >= 0 then
       RaiseRegExpSyntaxError(
-        'Invalid regular expression flags: duplicate flag "' + AFlags[i] + '"');
-    case AFlags[i] of
+        'Invalid regular expression flags: duplicate flag "' + Chr(AFlags[i]) + '"');
+    case Chr(AFlags[i]) of
       'd': FHasIndices := True;
       'g': FGlobal := True;
       'i': FIgnoreCase := True;
@@ -124,18 +124,18 @@ begin
       'y': FSticky := True;
     else
       RaiseRegExpSyntaxError(
-        'Invalid regular expression flags: unsupported flag "' + AFlags[i] + '"');
+        'Invalid regular expression flags: unsupported flag "' + Chr(AFlags[i]) + '"');
     end;
-    seenFlags := seenFlags + AFlags[i];
+    seenFlags := seenFlags + Chr(AFlags[i]);
   end;
 
-  FRegExpr := TRegExpr.Create();
+  FRegExpr := nil;
   CompilePattern();
 end;
 
 destructor TFloriaJSRegExp.Destroy();
 begin
-  FreeAndNil(FRegExpr);
+  FRegExpr := nil;
   inherited Destroy();
 end;
 
@@ -150,15 +150,15 @@ end;
 procedure TFloriaJSRegExp.SetProperty(const AName: string;
   const AValue: TFloriaJSValue);
 var
-  indexValue: Double;
+  indexValue: Float64;
 begin
   if AName = 'lastIndex' then
   begin
     indexValue := AValue.ToNumber();
     if IsNaN(indexValue) or (indexValue <= 0.0) then
       FLastIndex := 0
-    else if indexValue >= High(Integer) then
-      FLastIndex := High(Integer)
+    else if indexValue >= High(Int32) then
+      FLastIndex := High(Int32)
     else
       FLastIndex := Trunc(indexValue);
     Exit;
@@ -178,71 +178,117 @@ begin
   Result := inherited HasOwnProperty(AName);
 end;
 
-{ TRegExpr spells a Unicode code point `\x{...}` while ECMAScript spells it
-  `\uXXXX` or `\u{...}`. Translate the escapes without touching `\\`. }
+procedure TFloriaJSRegExp.BreakReferences();
+begin
+  FRegExpr := nil;
+  inherited BreakReferences();
+end;
+
+// Translate ECMAScript \uXXXX / \u{...} / \xNN escapes into literal UTF-8
+// code points for Text.Regex, escaping ASCII regex metacharacters if needed.
+function AppendDecodedEscape(const AHex: string): string;
+var
+  cp: Int32;
+  s: string;
+begin
+  if not TryStrToInt('$' + AHex, cp) then
+    Exit('');
+  if (cp >= 0) and (cp < 128) then
+  begin
+    s := Chr(cp);
+    case s of
+      '\', '.', '+', '*', '?', '^', '$', '(', ')', '[', ']', '{', '}', '|':
+        Exit('\' + s);
+    end;
+    Exit(s);
+  end;
+  Result := CodePointToString(cp);
+end;
+
 function TranslateUnicodeEscapes(const APattern: string): string;
 var
-  i, j: Integer;
-  hex: string;
+  i, j, len: Int32;
+  hex, rep: string;
 begin
   Result := '';
-  i := 1;
-  while i <= Length(APattern) do
+  len := Length(APattern);
+  i := 0;
+  while i < len do
   begin
-    if (APattern[i] = '\') and (i + 1 <= Length(APattern)) then
+    if (APattern[i] = Ord('\')) and (i + 1 < len) then
     begin
-      if APattern[i + 1] = '\' then
+      if APattern[i + 1] = Ord('\') then
       begin
         Result := Result + '\\';
         Inc(i, 2);
         Continue;
       end;
-      if APattern[i + 1] = 'u' then
+      if APattern[i + 1] = Ord('u') then
       begin
-        if (i + 2 <= Length(APattern)) and (APattern[i + 2] = '{') then
+        if (i + 2 < len) and (APattern[i + 2] = Ord('{')) then
         begin
           j := i + 3;
           hex := '';
-          while (j <= Length(APattern)) and (APattern[j] <> '}') do
+          while (j < len) and (APattern[j] <> Ord('}')) do
           begin
-            hex := hex + APattern[j];
+            hex := hex + Chr(APattern[j]);
             Inc(j);
           end;
-          if (j <= Length(APattern)) and (hex <> '') then
+          if (j < len) and (hex <> '') then
           begin
-            Result := Result + '\x{' + hex + '}';
-            i := j + 1;
-            Continue;
+            rep := AppendDecodedEscape(hex);
+            if rep <> '' then
+            begin
+              Result := Result + rep;
+              i := j + 1;
+              Continue;
+            end;
           end;
         end
-        else if i + 5 <= Length(APattern) then
+        else if i + 5 < len then
         begin
           hex := Copy(APattern, i + 2, 4);
-          Result := Result + '\x{' + hex + '}';
-          Inc(i, 6);
+          rep := AppendDecodedEscape(hex);
+          if rep <> '' then
+          begin
+            Result := Result + rep;
+            Inc(i, 6);
+            Continue;
+          end;
+        end;
+      end
+      else if (APattern[i + 1] = Ord('x')) and (i + 3 < len) then
+      begin
+        hex := Copy(APattern, i + 2, 2);
+        rep := AppendDecodedEscape(hex);
+        if rep <> '' then
+        begin
+          Result := Result + rep;
+          Inc(i, 4);
           Continue;
         end;
       end;
     end;
-    Result := Result + APattern[i];
+    Result := Result + Chr(APattern[i]);
     Inc(i);
   end;
 end;
 
 procedure TFloriaJSRegExp.CompilePattern();
+var
+  pat: string;
+  opts: TRegexOptions;
 begin
-  if FRegExpr = nil then Exit;
   try
-    { TRegExpr rejects an empty expression; `(?:)` matches the empty string
-      with no capture groups, which is what `//` means. }
     if FPattern = '' then
-      FRegExpr.Expression := '(?:)'
+      pat := '(?:)'
     else
-      FRegExpr.Expression := TranslateUnicodeEscapes(FPattern);
-    FRegExpr.ModifierI := FIgnoreCase;
-    FRegExpr.ModifierM := FMultiline;
-    FRegExpr.ModifierS := FDotAll;
-    FRegExpr.Compile();
+      pat := TranslateUnicodeEscapes(FPattern);
+    opts := [];
+    if FIgnoreCase then opts := opts + [roIgnoreCase];
+    if FMultiline then opts := opts + [roMultiLine];
+    if FDotAll then opts := opts + [roDotMatchesNewLine];
+    FRegExpr := TRegex.Create(pat, opts);
   except
     on E: Exception do
       RaiseRegExpSyntaxError('Invalid regular expression: /' + FPattern + '/: ' + E.Message);
@@ -262,7 +308,7 @@ begin
   begin
     if FRegExpr = nil then Exit(False);
     try
-      Result := FRegExpr.Exec(AStr);
+      Result := FRegExpr.IsMatch(AStr);
     except
       Result := False;
     end;
@@ -271,9 +317,10 @@ end;
 
 function TFloriaJSRegExp.Exec(const AStr: string; AHeap: TFloriaJSHeap): TFloriaJSValue;
 var
-  matched: Boolean;
+  m: TMatch;
+  g: TGroup;
   arr, indices, pair: TFloriaJSArray;
-  i, count, matchStart, matchLen: Integer;
+  i, count, matchStart, matchLen: Int32;
 begin
   if FRegExpr = nil then Exit(JSMakeNull());
 
@@ -285,40 +332,41 @@ begin
         FLastIndex := 0;
         Exit(JSMakeNull());
       end;
-      FRegExpr.InputString := AStr;
-      matched := FRegExpr.ExecPos(FLastIndex + 1);
-      if FSticky and matched and
-         (FRegExpr.MatchPos[0] <> FLastIndex + 1) then
-        matched := False;
+      m := FRegExpr.Match(AStr, FLastIndex);
+      if FSticky and m.Success and (m.Index <> FLastIndex) then
+        m.Success := False;
     end
     else
-      matched := FRegExpr.Exec(AStr);
+      m := FRegExpr.Match(AStr);
   except
     Exit(JSMakeNull());
   end;
 
-  if not matched then
+  if not m.Success then
   begin
     if FGlobal or FSticky then FLastIndex := 0;
     Exit(JSMakeNull());
   end;
 
-  matchStart := FRegExpr.MatchPos[0] - 1; // 0-based index
-  matchLen := FRegExpr.MatchLen[0];
+  matchStart := m.Index;
+  matchLen := m.Length;
 
   if AHeap <> nil then
     arr := AHeap.NewArray()
   else
     arr := TFloriaJSArray.Create();
 
-  arr.Push(JSMakeString(FRegExpr.Match[0]));
+  arr.Push(JSMakeString(m.Value));
 
-  count := FRegExpr.SubExprMatchCount;
+  count := m.GroupCount() - 1;
   for i := 1 to count do
-    if FRegExpr.MatchPos[i] > 0 then
-      arr.Push(JSMakeString(FRegExpr.Match[i]))
+  begin
+    g := m.Group(i);
+    if g.Index >= 0 then
+      arr.Push(JSMakeString(g.Value))
     else
       arr.Push(JSMakeUndefined());
+  end;
 
   arr.SetProperty('index', JSMakeNumber(matchStart));
   arr.SetProperty('input', JSMakeString(AStr));
@@ -331,14 +379,15 @@ begin
       indices := TFloriaJSArray.Create();
     for i := 0 to count do
     begin
-      if FRegExpr.MatchPos[i] > 0 then
+      g := m.Group(i);
+      if g.Index >= 0 then
       begin
         if AHeap <> nil then
           pair := AHeap.NewArray()
         else
           pair := TFloriaJSArray.Create();
-        pair.Push(JSMakeNumber(FRegExpr.MatchPos[i] - 1));
-        pair.Push(JSMakeNumber(FRegExpr.MatchPos[i] - 1 + FRegExpr.MatchLen[i]));
+        pair.Push(JSMakeNumber(g.Index));
+        pair.Push(JSMakeNumber(g.Index + g.Length));
         indices.Push(JSMakeArray(pair));
       end
       else
@@ -359,10 +408,24 @@ begin
 end;
 
 function TFloriaJSRegExp.Replace(const AStr, AReplacement: string): string;
+var
+  m: TMatch;
+  head, mid, tail: string;
 begin
   if FRegExpr = nil then Exit(AStr);
   try
-    Result := FRegExpr.Replace(AStr, AReplacement, not FGlobal);
+    if FGlobal then
+      Result := FRegExpr.Replace(AStr, AReplacement)
+    else
+    begin
+      m := FRegExpr.Match(AStr);
+      if not m.Success then
+        Exit(AStr);
+      head := Copy(AStr, 0, m.Index);
+      mid := FRegExpr.Replace(Copy(AStr, m.Index, m.Length), AReplacement);
+      tail := Copy(AStr, m.Index + m.Length, Length(AStr) - m.Index - m.Length);
+      Result := head + mid + tail;
+    end;
   except
     Result := AStr;
   end;
@@ -570,4 +633,7 @@ begin
   AEnv.Define('RegExp', JSMakeFunction(reCtor));
 end;
 
+finalization
+  GSharedRegExpProto := nil;
+  GSharedRegExpHeap := nil;
 end.

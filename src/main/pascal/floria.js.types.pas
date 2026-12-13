@@ -12,7 +12,6 @@
 
 unit floria.js.types;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -53,7 +52,7 @@ type
     Success: Boolean;
     ResultType: TFloriaJSType;
     StringValue: string;
-    NumberValue: Double;
+    NumberValue: Float64;
     BooleanValue: Boolean;
     ErrorMessage: string;
   end;
@@ -81,8 +80,8 @@ type
     ErrorName: string;
     Message: string;
     SourceName: string;
-    Line: Integer;
-    Column: Integer;
+    Line: Int32;
+    Column: Int32;
     HostExceptionClass: string;
   end;
 

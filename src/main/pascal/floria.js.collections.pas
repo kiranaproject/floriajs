@@ -12,7 +12,6 @@
 
 unit floria.js.collections;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -43,7 +42,7 @@ type
   private
     FKind: TFloriaJSIterKind;
     FSource: TFloriaJSValue;
-    FCursor: Integer;
+    FCursor: Int32;
     FDone: Boolean;
     FNextFn: TFloriaJSFunction;
     FSelfIteratorFn: TFloriaJSFunction;
@@ -52,6 +51,7 @@ type
     constructor Create(AHeap: TFloriaJSHeap; AKind: TFloriaJSIterKind;
       const ASource: TFloriaJSValue);
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     function  GetPropertyWithReceiver(const AName: string;
       AReceiver: TFloriaJSObject): TFloriaJSValue; override;
@@ -69,19 +69,20 @@ type
   TFloriaJSMap = class(TFloriaJSObject)
   private
     FEntries: TFloriaJSMapEntryArray;
-    FCount: Integer;
-    FCapacity: Integer;
+    FCount: Int32;
+    FCapacity: Int32;
     { A weak map holds its keys without retaining them. The collector prunes
       entries whose key is dead, so a key can be reclaimed while the map is
       still alive. }
     FWeakKeys: Boolean;
-    function FindIndex(const AKey: TFloriaJSValue): Integer;
-    procedure EnsureCapacity(AMinCapacity: Integer);
+    function FindIndex(const AKey: TFloriaJSValue): Int32;
+    procedure EnsureCapacity(AMinCapacity: Int32);
   public
     constructor Create(AProto: TFloriaJSObject = nil; AWeakKeys: Boolean = False);
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
-    function  GetSize(): Integer;
+    function  GetSize(): Int32;
     procedure SetItem(const AKey, AValue: TFloriaJSValue);
     function  GetItem(const AKey: TFloriaJSValue): TFloriaJSValue;
     function  HasItem(const AKey: TFloriaJSValue): Boolean;
@@ -92,7 +93,7 @@ type
     function  PruneDeadKeys(): Boolean;
     function  PruneWeakEntries(): Boolean; override;
 
-    property Size: Integer read FCount;
+    property Size: Int32 read FCount;
     property WeakKeys: Boolean read FWeakKeys;
     property Entries: TFloriaJSMapEntryArray read FEntries;
   end;
@@ -110,26 +111,27 @@ type
   TFloriaJSSet = class(TFloriaJSObject)
   private
     FValues: array of TFloriaJSValue;
-    FCount: Integer;
-    FCapacity: Integer;
+    FCount: Int32;
+    FCapacity: Int32;
     FWeakValues: Boolean;
-    function FindIndex(const AValue: TFloriaJSValue): Integer;
-    procedure EnsureCapacity(AMinCapacity: Integer);
+    function FindIndex(const AValue: TFloriaJSValue): Int32;
+    procedure EnsureCapacity(AMinCapacity: Int32);
   public
     constructor Create(AProto: TFloriaJSObject = nil; AWeakValues: Boolean = False);
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
-    function  GetSize(): Integer;
+    function  GetSize(): Int32;
     procedure AddItem(const AValue: TFloriaJSValue);
     function  HasItem(const AValue: TFloriaJSValue): Boolean;
     function  DeleteItem(const AValue: TFloriaJSValue): Boolean;
     procedure Clear();
     { The stored value at an index, in insertion order. Used by the iterator. }
-    function  GetItem(AIndex: Integer): TFloriaJSValue;
+    function  GetItem(AIndex: Int32): TFloriaJSValue;
     function  PruneDeadValues(): Boolean;
     function  PruneWeakEntries(): Boolean; override;
 
-    property Size: Integer read FCount;
+    property Size: Int32 read FCount;
     property WeakValues: Boolean read FWeakValues;
   end;
 
@@ -189,7 +191,7 @@ begin
   { The heap keeps a list of weak collections to prune. A reclaimed collection
     must leave that list, or the next collection would dereference it. }
   if Heap <> nil then
-    Heap.UnregisterWeakCollection(Self);
+    Self.Heap.UnregisterWeakCollection(Self);
   inherited Destroy();
 end;
 
@@ -210,7 +212,15 @@ begin
   inherited Destroy();
 end;
 
-procedure TFloriaJSMap.EnsureCapacity(AMinCapacity: Integer);
+procedure TFloriaJSMap.BreakReferences();
+begin
+  Clear();
+  SetLength(FEntries, 0);
+  FCapacity := 0;
+  inherited BreakReferences();
+end;
+
+procedure TFloriaJSMap.EnsureCapacity(AMinCapacity: Int32);
 begin
   if AMinCapacity > FCapacity then
   begin
@@ -221,9 +231,9 @@ begin
   end;
 end;
 
-function TFloriaJSMap.FindIndex(const AKey: TFloriaJSValue): Integer;
+function TFloriaJSMap.FindIndex(const AKey: TFloriaJSValue): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
     if SameValueZero(FEntries[i].Key, AKey) then
@@ -231,14 +241,14 @@ begin
   Result := -1;
 end;
 
-function TFloriaJSMap.GetSize(): Integer;
+function TFloriaJSMap.GetSize(): Int32;
 begin
   Result := FCount;
 end;
 
 procedure TFloriaJSMap.SetItem(const AKey, AValue: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindIndex(AKey);
   if idx >= 0 then
@@ -261,7 +271,7 @@ end;
 
 function TFloriaJSMap.GetItem(const AKey: TFloriaJSValue): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindIndex(AKey);
   if idx >= 0 then
@@ -277,7 +287,7 @@ end;
 
 function TFloriaJSMap.DeleteItem(const AKey: TFloriaJSValue): Boolean;
 var
-  idx, i: Integer;
+  idx, i: Int32;
 begin
   idx := FindIndex(AKey);
   if idx < 0 then Exit(False);
@@ -297,7 +307,7 @@ end;
 
 procedure TFloriaJSMap.Clear();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
   begin
@@ -313,7 +323,7 @@ end;
 { A weak map drops the entries whose key object the collector has reclaimed. }
 function TFloriaJSMap.PruneDeadKeys(): Boolean;
 var
-  i, kept: Integer;
+  i, kept: Int32;
 begin
   Result := False;
   if not FWeakKeys then
@@ -364,7 +374,7 @@ end;
 destructor TFloriaJSWeakSet.Destroy();
 begin
   if Heap <> nil then
-    Heap.UnregisterWeakCollection(Self);
+    Self.Heap.UnregisterWeakCollection(Self);
   inherited Destroy();
 end;
 
@@ -385,7 +395,15 @@ begin
   inherited Destroy();
 end;
 
-procedure TFloriaJSSet.EnsureCapacity(AMinCapacity: Integer);
+procedure TFloriaJSSet.BreakReferences();
+begin
+  Clear();
+  SetLength(FValues, 0);
+  FCapacity := 0;
+  inherited BreakReferences();
+end;
+
+procedure TFloriaJSSet.EnsureCapacity(AMinCapacity: Int32);
 begin
   if AMinCapacity > FCapacity then
   begin
@@ -396,9 +414,9 @@ begin
   end;
 end;
 
-function TFloriaJSSet.FindIndex(const AValue: TFloriaJSValue): Integer;
+function TFloriaJSSet.FindIndex(const AValue: TFloriaJSValue): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
     if SameValueZero(FValues[i], AValue) then
@@ -406,7 +424,7 @@ begin
   Result := -1;
 end;
 
-function TFloriaJSSet.GetItem(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSSet.GetItem(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FValues[AIndex]
@@ -414,14 +432,14 @@ begin
     Result := JSMakeUndefined();
 end;
 
-function TFloriaJSSet.GetSize(): Integer;
+function TFloriaJSSet.GetSize(): Int32;
 begin
   Result := FCount;
 end;
 
 function TFloriaJSSet.PruneDeadValues(): Boolean;
 var
-  i, kept: Integer;
+  i, kept: Int32;
 begin
   Result := False;
   if not FWeakValues then
@@ -462,7 +480,7 @@ end;
 
 function TFloriaJSSet.DeleteItem(const AValue: TFloriaJSValue): Boolean;
 var
-  idx, i: Integer;
+  idx, i: Int32;
 begin
   idx := FindIndex(AValue);
   if idx < 0 then Exit(False);
@@ -478,7 +496,7 @@ end;
 
 procedure TFloriaJSSet.Clear();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
   begin
@@ -617,7 +635,7 @@ begin
       if GSharedWeakMapProto <> nil then
         adder := GSharedWeakMapProto.GetProperty('set');
       if adder.IsFunction() then
-        heap.InvokeFunction(adder, [k, v], JSMakeObject(map))
+        heap.InvokeFunction(adder, JSArgs2(k, v), JSMakeObject(map))
       else
         map.SetItem(k, v);
     end;
@@ -706,7 +724,7 @@ begin
   heap := map.Heap;
   if heap = nil then
     heap := GSharedCollectionsHeap;
-  v := heap.InvokeFunction(AArgs[1], [AArgs[0]], JSMakeUndefined());
+  v := heap.InvokeFunction(AArgs[1], JSArgs1(AArgs[0]), JSMakeUndefined());
   { The callback may have inserted the key itself. }
   if map.HasItem(AArgs[0]) then
     Exit(map.GetItem(AArgs[0]));
@@ -743,7 +761,7 @@ begin
       if GSharedWeakSetProto <> nil then
         adder := GSharedWeakSetProto.GetProperty('add');
       if adder.IsFunction() then
-        heap.InvokeFunction(adder, [item], JSMakeObject(setObj))
+        heap.InvokeFunction(adder, JSArgs1(item), JSMakeObject(setObj))
       else
         setObj.AddItem(item);
     end;
@@ -914,7 +932,7 @@ var
   map: TFloriaJSMap;
   arr: TFloriaJSArray;
   iter: TFloriaJSIterator;
-  i, len: Integer;
+  i, len: Int32;
   cbArgs: array[0..1] of TFloriaJSValue;
 begin
   heap := JSActiveRealmHeap();
@@ -1015,7 +1033,7 @@ var
   map: TFloriaJSMap;
   cb, thisArg: TFloriaJSValue;
   cbArgs: array[0..2] of TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   h: TFloriaJSHeap;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSMap) then
@@ -1156,7 +1174,7 @@ var
   s: TFloriaJSSet;
   cb, thisArg: TFloriaJSValue;
   cbArgs: array[0..2] of TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   h: TFloriaJSHeap;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSSet) then
@@ -1237,6 +1255,16 @@ begin
   if (Heap = nil) or (not Heap.IsClearing) then
     JSReleaseValue(FSource);
   inherited Destroy();
+end;
+
+procedure TFloriaJSIterator.BreakReferences();
+begin
+  if (Heap = nil) or (not Heap.IsClearing) then
+    JSReleaseValue(FSource);
+  FSource := JSMakeUndefined();
+  FNextFn := nil;
+  FSelfIteratorFn := nil;
+  inherited BreakReferences();
 end;
 
 { Produces the next value, advancing the cursor. Returns False when exhausted. }
@@ -1598,4 +1626,10 @@ begin
   AEnv.Define('Set', JSMakeFunction(setCtor));
 end;
 
+finalization
+  GSharedMapProto := nil;
+  GSharedSetProto := nil;
+  GSharedCollectionsHeap := nil;
+  GSharedWeakMapProto := nil;
+  GSharedWeakSetProto := nil;
 end.

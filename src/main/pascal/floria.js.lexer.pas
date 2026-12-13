@@ -12,12 +12,11 @@
 
 unit floria.js.lexer;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.number;
+  Classes, SysUtils, Math, floria.js.number, StrUtils;
 
 type
   { Token Kinds }
@@ -161,48 +160,48 @@ type
   TFloriaJSToken = record
     Kind: TFloriaJSTokenKind;
     Text: string;
-    NumberValue: Double;
+    NumberValue: Float64;
     { Set when the literal carries a BigInt suffix (`123n`); Text then holds the
       canonical decimal digits. }
     IsBigInt: Boolean;
     IsLegacyOctal: Boolean;
     IsLegacyOctalEscape: Boolean;
     BigIntValue: string;
-    Line: Integer;
-    Column: Integer;
-    StartPos: Integer;
-    EndPos: Integer;
+    Line: Int32;
+    Column: Int32;
+    StartPos: Int32;
+    EndPos: Int32;
   end;
 
   { TFloriaJSLexer — High-performance single-pass UTF-8 JavaScript Lexer }
   TFloriaJSLexer = class
   private
     FSource: string;
-    FPos: Integer;
-    FLength: Integer;
-    FLine: Integer;
-    FColumn: Integer;
+    FPos: Int32;
+    FLength: Int32;
+    FLine: Int32;
+    FColumn: Int32;
     FPeekedToken: TFloriaJSToken;
     FHasPeeked: Boolean;
     FLastTokenKind: TFloriaJSTokenKind;
     FBraceStack: array of Boolean;
 
-    function  PeekChar(): Char;
-    function  PeekNextChar(): Char;
-    function  AdvanceChar(): Char;
-    function  MatchChar(AExpected: Char): Boolean;
+    function  PeekChar(): Byte;
+    function  PeekNextChar(): Byte;
+    function  AdvanceChar(): Byte;
+    function  MatchChar(const AExpected: string): Boolean;
     procedure SkipWhitespace();
     function  IsRegexAllowed(): Boolean;
-    function  ScanRegExp(AStartLine, AStartCol, AStartPos: Integer): TFloriaJSToken;
+    function  ScanRegExp(AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
     function  ScanIdentifierOrKeyword(): TFloriaJSToken;
     function  ScanPrivateName(): TFloriaJSToken;
     function  ScanNumber(): TFloriaJSToken;
     function  HasBigIntSuffix(): Boolean;
-    function  ScanString(AQuote: Char): TFloriaJSToken;
+    function  ScanString(AQuote: Byte): TFloriaJSToken;
     function  ScanTemplateString(AFromExpression: Boolean = False): TFloriaJSToken;
     function  ScanComment(): TFloriaJSToken;
-    function  MakeToken(AKind: TFloriaJSTokenKind; const AText: string; AStartLine, AStartCol, AStartPos: Integer): TFloriaJSToken;
-    function  MakeError(const AMessage: string; AStartLine, AStartCol, AStartPos: Integer): TFloriaJSToken;
+    function  MakeToken(AKind: TFloriaJSTokenKind; const AText: string; AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
+    function  MakeError(const AMessage: string; AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
   public
     constructor Create(const ASource: string);
     destructor Destroy(); override;
@@ -215,7 +214,7 @@ type
       `Function.prototype.toString`. }
     property Source: string read FSource;
 
-    class function TokenKindToString(AKind: TFloriaJSTokenKind): string;
+    static function TokenKindToString(AKind: TFloriaJSTokenKind): string;
   end;
 
 implementation
@@ -278,24 +277,33 @@ end;
 
 { Helper character classifications }
 
-function IsIdentStart(C: Char): Boolean; inline;
+function IsIdentStart(C: Byte): Boolean; inline;
 begin
-  Result := (C in ['a'..'z', 'A'..'Z', '_', '$']);
+  Result := ((C >= Ord('a')) and (C <= Ord('z'))) or
+            ((C >= Ord('A')) and (C <= Ord('Z'))) or
+            (C = Ord('_')) or (C = Ord('$'));
 end;
 
-function IsIdentPart(C: Char): Boolean; inline;
+function IsIdentPart(C: Byte): Boolean; inline;
 begin
-  Result := (C in ['a'..'z', 'A'..'Z', '0'..'9', '_', '$']);
+  Result := IsIdentStart(C) or ((C >= Ord('0')) and (C <= Ord('9')));
 end;
 
-function IsDigit(C: Char): Boolean; inline;
+function IsDigit(C: Byte): Boolean; inline;
 begin
-  Result := (C in ['0'..'9']);
+  Result := (C >= Ord('0')) and (C <= Ord('9'));
 end;
 
-function IsHexDigit(C: Char): Boolean; inline;
+function IsHexDigit(C: Byte): Boolean; inline;
 begin
-  Result := (C in ['0'..'9', 'a'..'f', 'A'..'F']);
+  Result := IsDigit(C) or
+            ((C >= Ord('a')) and (C <= Ord('f'))) or
+            ((C >= Ord('A')) and (C <= Ord('F')));
+end;
+
+function IsOctalDigit(C: Byte): Boolean; inline;
+begin
+  Result := (C >= Ord('0')) and (C <= Ord('7'));
 end;
 
 { TFloriaJSLexer }
@@ -315,7 +323,7 @@ end;
 
 procedure TFloriaJSLexer.Reset();
 begin
-  FPos := 1;
+  FPos := 0;
   FLine := 1;
   FColumn := 1;
   FHasPeeked := False;
@@ -325,40 +333,40 @@ end;
 
 function TFloriaJSLexer.IsAtEnd(): Boolean;
 begin
-  Result := (FPos > FLength);
+  Result := (FPos >= FLength);
 end;
 
-function TFloriaJSLexer.PeekChar(): Char;
+function TFloriaJSLexer.PeekChar(): Byte;
 begin
-  if FPos > FLength then
-    Result := #0
+  if FPos >= FLength then
+    Result := 0
   else
     Result := FSource[FPos];
 end;
 
-function TFloriaJSLexer.PeekNextChar(): Char;
+function TFloriaJSLexer.PeekNextChar(): Byte;
 begin
-  if FPos + 1 > FLength then
-    Result := #0
+  if FPos + 1 >= FLength then
+    Result := 0
   else
     Result := FSource[FPos + 1];
 end;
 
-function TFloriaJSLexer.AdvanceChar(): Char;
+function TFloriaJSLexer.AdvanceChar(): Byte;
 begin
-  if FPos > FLength then
-    Exit(#0);
+  if FPos >= FLength then
+    Exit(0);
 
   Result := FSource[FPos];
   Inc(FPos);
-  if Result = #10 then
+  if Result = 10 then
   begin
     { CRLF is one line terminator; do not count the LF after a CR twice. }
-    if (FPos < 2) or (FSource[FPos - 1] <> #13) then
+    if (FPos < 2) or (FSource[FPos - 2] <> 13) then
       Inc(FLine);
     FColumn := 1;
   end
-  else if Result = #13 then
+  else if Result = 13 then
   begin
     Inc(FLine);
     FColumn := 1;
@@ -367,9 +375,9 @@ begin
     Inc(FColumn);
 end;
 
-function TFloriaJSLexer.MatchChar(AExpected: Char): Boolean;
+function TFloriaJSLexer.MatchChar(const AExpected: string): Boolean;
 begin
-  if (FPos > FLength) or (FSource[FPos] <> AExpected) then
+  if (FPos >= FLength) or (FSource[FPos] <> AExpected[0]) then
     Exit(False);
 
   AdvanceChar();
@@ -378,7 +386,7 @@ end;
 
 procedure TFloriaJSLexer.SkipWhitespace();
 var
-  c: Char;
+  c: Byte;
 begin
   while not IsAtEnd() do
   begin
@@ -387,15 +395,15 @@ begin
     { The source is stored as UTF-8. ECMAScript whitespace includes U+00A0,
       and U+2028/U+2029 are line terminators. Consume their byte sequences so
       the lexer does not treat the leading byte as an unknown character. }
-    if (c = #$C2) and (FPos + 1 <= FLength) and (FSource[FPos + 1] = #$A0) then
+    if (c = $C2) and (FPos + 1 < FLength) and (FSource[FPos + 1] = $A0) then
     begin
       AdvanceChar();
       AdvanceChar();
       Continue;
     end;
-    if (c = #$E2) and (FPos + 2 <= FLength) and
-       (FSource[FPos + 1] = #$80) and
-       ((FSource[FPos + 2] = #$A8) or (FSource[FPos + 2] = #$A9)) then
+    if (c = $E2) and (FPos + 2 < FLength) and
+       (FSource[FPos + 1] = $80) and
+       ((FSource[FPos + 2] = $A8) or (FSource[FPos + 2] = $A9)) then
     begin
       AdvanceChar();
       AdvanceChar();
@@ -406,9 +414,7 @@ begin
     end;
 
     case c of
-      ' ', #9, #11, #12, #13:
-        AdvanceChar();
-      #10:
+      32, 9, 11, 12, 13, 10:
         AdvanceChar();
     else
       Break;
@@ -416,7 +422,7 @@ begin
   end;
 end;
 
-function TFloriaJSLexer.MakeToken(AKind: TFloriaJSTokenKind; const AText: string; AStartLine, AStartCol, AStartPos: Integer): TFloriaJSToken;
+function TFloriaJSLexer.MakeToken(AKind: TFloriaJSTokenKind; const AText: string; AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
 begin
   Result.Kind := AKind;
   Result.Text := AText;
@@ -433,7 +439,7 @@ begin
     FLastTokenKind := AKind;
 end;
 
-function TFloriaJSLexer.MakeError(const AMessage: string; AStartLine, AStartCol, AStartPos: Integer): TFloriaJSToken;
+function TFloriaJSLexer.MakeError(const AMessage: string; AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
 begin
   Result.Kind := tkError;
   Result.Text := AMessage;
@@ -452,7 +458,7 @@ end;
   private name can never collide with a string key. }
 function TFloriaJSLexer.ScanPrivateName(): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Integer;
+  startPos, startCol, startLine: Int32;
   txt: string;
 begin
   startPos := FPos;
@@ -462,14 +468,14 @@ begin
   txt := '#';
   while not IsAtEnd() do
   begin
-    if (PeekChar() = '\') and (PeekNextChar() = 'u') then
+    if (PeekChar() = Ord('\')) and (PeekNextChar() = Ord('u')) then
     begin
       AdvanceChar();
       AdvanceChar();
-      txt := txt + AdvanceChar() + AdvanceChar() + AdvanceChar() + AdvanceChar();
+      txt := txt + Chr(AdvanceChar()) + Chr(AdvanceChar()) + Chr(AdvanceChar()) + Chr(AdvanceChar());
     end
     else if IsIdentPart(PeekChar()) then
-      txt := txt + AdvanceChar()
+      txt := txt + Chr(AdvanceChar())
     else
       Break;
   end;
@@ -480,10 +486,10 @@ end;
 
 function TFloriaJSLexer.ScanIdentifierOrKeyword(): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Integer;
+  startPos, startCol, startLine: Int32;
   txt, hexCode: string;
   kind: TFloriaJSTokenKind;
-  valInt: Integer;
+  valInt: Int32;
   hasEscape: Boolean;
 begin
   startPos := FPos;
@@ -494,28 +500,28 @@ begin
 
   while not IsAtEnd() do
   begin
-    if (PeekChar() = '\') and (PeekNextChar() = 'u') then
+    if (PeekChar() = Ord('\')) and (PeekNextChar() = Ord('u')) then
     begin
       hasEscape := True;
       AdvanceChar();
       AdvanceChar();
-      hexCode := AdvanceChar();
-      hexCode := hexCode + AdvanceChar();
-      hexCode := hexCode + AdvanceChar();
-      hexCode := hexCode + AdvanceChar();
+      hexCode := Chr(AdvanceChar());
+      hexCode := hexCode + Chr(AdvanceChar());
+      hexCode := hexCode + Chr(AdvanceChar());
+      hexCode := hexCode + Chr(AdvanceChar());
       if TryStrToInt('$' + hexCode, valInt) then
-        AppendUTF8CodePoint(txt, LongWord(valInt))
+        AppendUTF8CodePoint(txt, UInt32(valInt))
       else
         Break;
     end
     else if IsIdentPart(PeekChar()) then
-      txt := txt + AdvanceChar()
+      txt := txt + Chr(AdvanceChar())
     else
       Break;
   end;
 
   { A private name's `#` may not be written with an escape. }
-  if hasEscape and (Length(txt) > 0) and (txt[1] = '#') then
+  if hasEscape and (Length(txt) > 0) and (txt[0] = Ord('#')) then
     Exit(MakeError('Unexpected character: ''#''', startLine, startCol, startPos));
 
   kind := CheckKeyword(txt);
@@ -531,18 +537,21 @@ end;
 { True when the cursor sits on a BigInt suffix: an `n` that is not the start of
   a longer identifier. }
 function TFloriaJSLexer.HasBigIntSuffix(): Boolean;
+var
+  c: Byte;
 begin
-  Result := (not IsAtEnd()) and (PeekChar() in ['n', 'N']) and
-            ((FPos + 1 > Length(FSource)) or (not IsIdentPart(FSource[FPos + 1])));
+  c := PeekChar();
+  Result := (not IsAtEnd()) and ((c = Ord('n')) or (c = Ord('N'))) and
+            ((FPos + 1 >= Length(FSource)) or (not IsIdentPart(FSource[FPos + 1])));
 end;
 
 function TFloriaJSLexer.ScanNumber(): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Integer;
+  startPos, startCol, startLine: Int32;
   numStr: string;
-  val: Double;
+  val: Float64;
   hasFraction, hasExponent: Boolean;
-  i: Integer;
+  i: Int32;
 begin
   hasFraction := False;
   hasExponent := False;
@@ -555,7 +564,7 @@ begin
     since a BigInt has no floating-point limit. }
 
   { Check for Hex (0x), Binary (0b), Octal (0o) }
-  if (PeekChar() = '0') and (PeekNextChar() in ['x', 'X']) then
+  if (PeekChar() = Ord('0')) and ((PeekNextChar() = Ord('x')) or (PeekNextChar() = Ord('X'))) then
   begin
     AdvanceChar(); { 0 }
     AdvanceChar(); { x }
@@ -567,23 +576,23 @@ begin
       AdvanceChar(); { consume 'n' }
       Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
       Result.IsBigInt := True;
-      Result.BigIntValue := BigIntFromRadix(Copy(numStr, 3, Length(numStr) - 2), 16);
+      Result.BigIntValue := BigIntFromRadix(Copy(numStr, 2, Length(numStr) - 2), 16);
       Exit;
     end;
-    val := StrToInt64('$' + Copy(numStr, 3, Length(numStr) - 2));
+    val := StrToInt64('$' + Copy(numStr, 2, Length(numStr) - 2));
     Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
     Result.NumberValue := val;
     Exit;
   end;
 
-  if (PeekChar() = '0') and (PeekNextChar() in ['b', 'B']) then
+  if (PeekChar() = Ord('0')) and ((PeekNextChar() = Ord('b')) or (PeekNextChar() = Ord('B'))) then
   begin
     AdvanceChar(); { 0 }
     AdvanceChar(); { b }
     val := 0.0;
-    while (not IsAtEnd()) and (PeekChar() in ['0', '1']) do
+    while (not IsAtEnd()) and ((PeekChar() = Ord('0')) or (PeekChar() = Ord('1'))) do
     begin
-      val := val * 2.0 + (Ord(AdvanceChar()) - Ord('0'));
+      val := val * 2.0 + (Int32(AdvanceChar()) - Ord('0'));
     end;
     numStr := Copy(FSource, startPos, FPos - startPos);
     if HasBigIntSuffix() then
@@ -591,7 +600,7 @@ begin
       AdvanceChar();
       Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
       Result.IsBigInt := True;
-      Result.BigIntValue := BigIntFromRadix(Copy(numStr, 3, Length(numStr) - 2), 2);
+      Result.BigIntValue := BigIntFromRadix(Copy(numStr, 2, Length(numStr) - 2), 2);
       Exit;
     end;
     Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
@@ -599,14 +608,14 @@ begin
     Exit;
   end;
 
-  if (PeekChar() = '0') and (PeekNextChar() in ['o', 'O']) then
+  if (PeekChar() = Ord('0')) and ((PeekNextChar() = Ord('o')) or (PeekNextChar() = Ord('O'))) then
   begin
     AdvanceChar(); { 0 }
     AdvanceChar(); { o }
     val := 0.0;
-    while (not IsAtEnd()) and (PeekChar() in ['0'..'7']) do
+    while (not IsAtEnd()) and IsOctalDigit(PeekChar()) do
     begin
-      val := val * 8.0 + (Ord(AdvanceChar()) - Ord('0'));
+      val := val * 8.0 + (Int32(AdvanceChar()) - Ord('0'));
     end;
     numStr := Copy(FSource, startPos, FPos - startPos);
     if HasBigIntSuffix() then
@@ -614,7 +623,7 @@ begin
       AdvanceChar();
       Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
       Result.IsBigInt := True;
-      Result.BigIntValue := BigIntFromRadix(Copy(numStr, 3, Length(numStr) - 2), 8);
+      Result.BigIntValue := BigIntFromRadix(Copy(numStr, 2, Length(numStr) - 2), 8);
       Exit;
     end;
     Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
@@ -627,7 +636,7 @@ begin
   begin
     if IsDigit(PeekChar()) then
       AdvanceChar()
-    else if PeekChar() = '_' then
+    else if PeekChar() = Ord('_') then
       AdvanceChar()
     else
       Break;
@@ -635,7 +644,7 @@ begin
 
   { Fractional part }
   hasFraction := False;
-  if (PeekChar() = '.') and IsDigit(PeekNextChar()) then
+  if (PeekChar() = Ord('.')) and IsDigit(PeekNextChar()) then
   begin
     hasFraction := True;
     AdvanceChar(); { Consume '.' }
@@ -643,7 +652,7 @@ begin
     begin
       if IsDigit(PeekChar()) then
         AdvanceChar()
-      else if PeekChar() = '_' then
+      else if PeekChar() = Ord('_') then
         AdvanceChar()
       else
         Break;
@@ -651,17 +660,17 @@ begin
   end;
 
   { Scientific exponent: e or E }
-  if PeekChar() in ['e', 'E'] then
+  if (PeekChar() = Ord('e')) or (PeekChar() = Ord('E')) then
   begin
     hasExponent := True;
     AdvanceChar();
-    if PeekChar() in ['+', '-'] then
+    if (PeekChar() = Ord('+')) or (PeekChar() = Ord('-')) then
       AdvanceChar();
     while (not IsAtEnd()) do
     begin
       if IsDigit(PeekChar()) then
         AdvanceChar()
-      else if PeekChar() = '_' then
+      else if PeekChar() = Ord('_') then
         AdvanceChar()
       else
         Break;
@@ -670,25 +679,25 @@ begin
 
   numStr := Copy(FSource, startPos, FPos - startPos);
   { Remove numeric separators }
-  numStr := StringReplace(numStr, '_', '', [rfReplaceAll]);
+  numStr := ReplaceAll(numStr, '_', '');
 
   { A leading zero followed by another digit is a legacy octal/decimal literal.
     Strict mode rejects it; sloppy mode keeps the historical octal value when
     every digit is 0-7. }
-  if (Length(numStr) > 1) and (numStr[1] = '0') and
-     (numStr[2] in ['0'..'9']) and (not hasFraction) and (not hasExponent) then
+  if (Length(numStr) > 1) and (numStr[0] = Ord('0')) and
+     IsDigit(numStr[1]) and (not hasFraction) and (not hasExponent) then
   begin
     Result := MakeToken(tkNumber, numStr, startLine, startCol, startPos);
     Result.IsLegacyOctal := True;
     val := 0.0;
     hasFraction := False;
-    for i := 2 to Length(numStr) do
-      if numStr[i] in ['8', '9'] then
+    for i := 1 to Length(numStr) - 1 do
+      if (numStr[i] = Ord('8')) or (numStr[i] = Ord('9')) then
         hasFraction := True;
     if not hasFraction then
     begin
-      for i := 2 to Length(numStr) do
-        val := val * 8.0 + (Ord(numStr[i]) - Ord('0'));
+      for i := 1 to Length(numStr) - 1 do
+        val := val * 8.0 + (Int32(numStr[i]) - Ord('0'));
     end
     else if not JSTryStrToNumber(numStr, val) then
       val := 0.0;
@@ -716,13 +725,13 @@ begin
   Result.NumberValue := val;
 end;
 
-function TFloriaJSLexer.ScanString(AQuote: Char): TFloriaJSToken;
+function TFloriaJSLexer.ScanString(AQuote: Byte): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Integer;
+  startPos, startCol, startLine: Int32;
   sb: string;
-  c, esc: Char;
+  c, esc: Byte;
   hexCode: string;
-  valInt, i, maxDigits, digitValue: Integer;
+  valInt, i, maxDigits, digitValue: Int32;
   legacyOctalEscape: Boolean;
 begin
   startPos := FPos;
@@ -742,13 +751,13 @@ begin
       Result.IsLegacyOctalEscape := legacyOctalEscape;
       Exit;
     end
-    else if c = '\' then
+    else if c = Ord('\') then
     begin
       if IsAtEnd() then
         Exit(MakeError('Unterminated escape sequence in string literal', startLine, startCol, startPos));
 
       esc := AdvanceChar();
-      case esc of
+      case Chr(esc) of
         'n':  sb := sb + #10;
         'r':  sb := sb + #13;
         't':  sb := sb + #9;
@@ -757,74 +766,74 @@ begin
         'v':  sb := sb + #11;
         '0':
         begin
-          if PeekChar() in ['0'..'9'] then
+          if IsDigit(PeekChar()) then
             legacyOctalEscape := True;
-          if PeekChar() in ['0'..'7'] then
+          if IsOctalDigit(PeekChar()) then
           begin
             valInt := 0;
             i := 1;
-            while (i < 3) and (PeekChar() in ['0'..'7']) do
+            while (i < 3) and IsOctalDigit(PeekChar()) do
             begin
-              valInt := valInt * 8 + (Ord(AdvanceChar()) - Ord('0'));
+              valInt := valInt * 8 + (Int32(AdvanceChar()) - Ord('0'));
               Inc(i);
             end;
-            AppendUTF8CodePoint(sb, LongWord(valInt));
+            AppendUTF8CodePoint(sb, UInt32(valInt));
           end
           else
             sb := sb + #0;
         end;
-        '1'..'7':
+        '1', '2', '3', '4', '5', '6', '7':
         begin
           legacyOctalEscape := True;
-          valInt := Ord(esc) - Ord('0');
-          if esc in ['4'..'7'] then
+          valInt := Int32(esc) - Ord('0');
+          if (esc >= Ord('4')) and (esc <= Ord('7')) then
             maxDigits := 2
           else
             maxDigits := 3;
           i := 1;
-          while (i < maxDigits) and (PeekChar() in ['0'..'7']) do
+          while (i < maxDigits) and IsOctalDigit(PeekChar()) do
           begin
-            valInt := valInt * 8 + (Ord(AdvanceChar()) - Ord('0'));
+            valInt := valInt * 8 + (Int32(AdvanceChar()) - Ord('0'));
             Inc(i);
           end;
-          AppendUTF8CodePoint(sb, LongWord(valInt));
+          AppendUTF8CodePoint(sb, UInt32(valInt));
         end;
         '8', '9':
         begin
           legacyOctalEscape := True;
-          sb := sb + esc;
+          sb := sb + Chr(esc);
         end;
         '\':  sb := sb + '\';
         '''': sb := sb + '''';
         '"':  sb := sb + '"';
         'x':
         begin
-          hexCode := AdvanceChar();
-          hexCode := hexCode + AdvanceChar();
+          hexCode := Chr(AdvanceChar());
+          hexCode := hexCode + Chr(AdvanceChar());
           if TryStrToInt('$' + hexCode, valInt) then
             { A \xNN escape denotes a code point, not a raw byte. }
-            AppendUTF8CodePoint(sb, LongWord(valInt))
+            AppendUTF8CodePoint(sb, UInt32(valInt))
           else
             sb := sb + '\x' + hexCode;
         end;
         'u':
         begin
-          if PeekChar() = '{' then
+          if PeekChar() = Ord('{') then
           begin
             AdvanceChar(); // Consume opening brace
             valInt := 0;
             i := 0;
-            while (not IsAtEnd()) and (PeekChar() <> '}') do
+            while (not IsAtEnd()) and (PeekChar() <> Ord('}')) do
             begin
               c := AdvanceChar();
               if not IsHexDigit(c) then
                 Exit(MakeError('Invalid Unicode code point escape in string literal', startLine, startCol, startPos));
-              if c <= '9' then
-                digitValue := Ord(c) - Ord('0')
-              else if c <= 'F' then
-                digitValue := Ord(c) - Ord('A') + 10
+              if c <= Ord('9') then
+                digitValue := Int32(c) - Ord('0')
+              else if c <= Ord('F') then
+                digitValue := Int32(c) - Ord('A') + 10
               else
-                digitValue := Ord(c) - Ord('a') + 10;
+                digitValue := Int32(c) - Ord('a') + 10;
               if valInt > ($10FFFF - digitValue) div 16 then
                 Exit(MakeError('Unicode code point escape out of range in string literal', startLine, startCol, startPos));
               valInt := valInt * 16 + digitValue;
@@ -833,26 +842,26 @@ begin
             if (i = 0) or IsAtEnd() then
               Exit(MakeError('Invalid Unicode code point escape in string literal', startLine, startCol, startPos));
             AdvanceChar(); // Consume closing brace
-            AppendUTF8CodePoint(sb, LongWord(valInt));
+            AppendUTF8CodePoint(sb, UInt32(valInt));
           end
           else
           begin
-            hexCode := AdvanceChar();
-            hexCode := hexCode + AdvanceChar();
-            hexCode := hexCode + AdvanceChar();
-            hexCode := hexCode + AdvanceChar();
+            hexCode := Chr(AdvanceChar());
+            hexCode := hexCode + Chr(AdvanceChar());
+            hexCode := hexCode + Chr(AdvanceChar());
+            hexCode := hexCode + Chr(AdvanceChar());
             if TryStrToInt('$' + hexCode, valInt) then
-              AppendUTF8CodePoint(sb, LongWord(valInt))
+              AppendUTF8CodePoint(sb, UInt32(valInt))
             else
               sb := sb + '\u' + hexCode;
           end;
         end;
       else
-        sb := sb + esc;
+        sb := sb + Chr(esc);
       end;
     end
     else
-      sb := sb + c;
+      sb := sb + Chr(c);
   end;
 
   Result := MakeError('Unterminated string literal', startLine, startCol, startPos);
@@ -860,9 +869,9 @@ end;
 
 function TFloriaJSLexer.ScanTemplateString(AFromExpression: Boolean = False): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Integer;
+  startPos, startCol, startLine: Int32;
   sb: string;
-  c, esc: Char;
+  c, esc: Byte;
 begin
   startPos := FPos;
   startLine := FLine;
@@ -876,7 +885,7 @@ begin
   while not IsAtEnd() do
   begin
     c := AdvanceChar();
-    if c = '`' then
+    if c = Ord('`') then
     begin
       if AFromExpression then
         Result := MakeToken(tkTemplateTail, sb, startLine, startCol, startPos)
@@ -884,7 +893,7 @@ begin
         Result := MakeToken(tkTemplateString, sb, startLine, startCol, startPos);
       Exit;
     end
-    else if (c = '$') and (PeekChar() = '{') then
+    else if (c = Ord('$')) and (PeekChar() = Ord('{')) then
     begin
       AdvanceChar(); // Consume '{'
       SetLength(FBraceStack, Length(FBraceStack) + 1);
@@ -896,13 +905,13 @@ begin
         Result := MakeToken(tkTemplateHead, sb, startLine, startCol, startPos);
       Exit;
     end
-    else if c = '\' then
+    else if c = Ord('\') then
     begin
       if IsAtEnd() then Break;
       esc := AdvanceChar();
-      if (esc in ['1'..'9']) or ((esc = '0') and (PeekChar() in ['0'..'9'])) then
+      if ((esc >= Ord('1')) and (esc <= Ord('9'))) or ((esc = Ord('0')) and IsDigit(PeekChar())) then
         Exit(MakeError('SyntaxError: Octal escape sequences are not allowed in template literals', startLine, startCol, startPos));
-      case esc of
+      case Chr(esc) of
         '`': sb := sb + '`';
         '$': sb := sb + '$';
         '\': sb := sb + '\';
@@ -913,11 +922,11 @@ begin
         'f': sb := sb + #12;
         '0': sb := sb + #0;
       else
-        sb := sb + esc;
+        sb := sb + Chr(esc);
       end;
     end
     else
-      sb := sb + c;
+      sb := sb + Chr(c);
   end;
 
   Result := MakeError('Unterminated template string literal', startLine, startCol, startPos);
@@ -925,7 +934,7 @@ end;
 
 function TFloriaJSLexer.ScanComment(): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Integer;
+  startPos, startCol, startLine: Int32;
   txt: string;
 begin
   startPos := FPos;
@@ -934,22 +943,22 @@ begin
 
   AdvanceChar(); { Consume initial '/' }
 
-  if PeekChar() = '/' then
+  if PeekChar() = Ord('/') then
   begin
     { Single line comment: // ... }
     AdvanceChar();
-    while (not IsAtEnd()) and (PeekChar() <> #10) do
+    while (not IsAtEnd()) and (PeekChar() <> 10) do
       AdvanceChar();
     txt := Copy(FSource, startPos, FPos - startPos);
     Result := MakeToken(tkComment, txt, startLine, startCol, startPos);
   end
-  else if PeekChar() = '*' then
+  else if PeekChar() = Ord('*') then
   begin
     { Multi-line comment: /* ... */ }
     AdvanceChar();
     while not IsAtEnd() do
     begin
-      if (PeekChar() = '*') and (PeekNextChar() = '/') then
+      if (PeekChar() = Ord('*')) and (PeekNextChar() = Ord('/')) then
       begin
         AdvanceChar();
         AdvanceChar();
@@ -976,11 +985,11 @@ begin
   end;
 end;
 
-function TFloriaJSLexer.ScanRegExp(AStartLine, AStartCol, AStartPos: Integer): TFloriaJSToken;
+function TFloriaJSLexer.ScanRegExp(AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
 var
   pat, flags: string;
   inClass: Boolean;
-  ch: Char;
+  ch: Byte;
 begin
   pat := '';
   flags := '';
@@ -988,40 +997,41 @@ begin
   while not IsAtEnd() do
   begin
     ch := AdvanceChar();
-    if ch = '\' then
+    if ch = Ord('\') then
     begin
       pat := pat + '\';
       if not IsAtEnd() then
-        pat := pat + AdvanceChar();
+        pat := pat + Chr(AdvanceChar());
     end
-    else if ch = '[' then
+    else if ch = Ord('[') then
     begin
       inClass := True;
       pat := pat + '[';
     end
-    else if ch = ']' then
+    else if ch = Ord(']') then
     begin
       inClass := False;
       pat := pat + ']';
     end
-    else if (ch = '/') and not inClass then
+    else if (ch = Ord('/')) and not inClass then
       Break
-    else if (ch = #10) or (ch = #13) then
+    else if (ch = 10) or (ch = 13) then
       Exit(MakeError('Unterminated regular expression literal', AStartLine, AStartCol, AStartPos))
     else
-      pat := pat + ch;
+      pat := pat + Chr(ch);
   end;
 
-  while not IsAtEnd() and (PeekChar() in ['a'..'z', 'A'..'Z']) do
-    flags := flags + AdvanceChar();
+  while not IsAtEnd() and (((PeekChar() >= Ord('a')) and (PeekChar() <= Ord('z'))) or
+        ((PeekChar() >= Ord('A')) and (PeekChar() <= Ord('Z')))) do
+    flags := flags + Chr(AdvanceChar());
 
   Result := MakeToken(tkRegExp, pat + #0 + flags, AStartLine, AStartCol, AStartPos);
 end;
 
 function TFloriaJSLexer.NextToken(): TFloriaJSToken;
 var
-  startLine, startCol, startPos: Integer;
-  c: Char;
+  startLine, startCol, startPos: Int32;
+  c: Byte;
 begin
   if FHasPeeked then
   begin
@@ -1042,36 +1052,36 @@ begin
     c := PeekChar();
 
     { Comments: // and /* */ }
-    if (c = '/') and ((PeekNextChar() = '/') or (PeekNextChar() = '*')) then
+    if (c = Ord('/')) and ((PeekNextChar() = Ord('/')) or (PeekNextChar() = Ord('*'))) then
     begin
       ScanComment();
       Continue; { Skip comment and continue to next token }
     end;
 
     { A private name: `#x`. }
-    if (c = '#') and (not IsAtEnd()) and IsIdentStart(PeekNextChar()) then
+    if (c = Ord('#')) and (not IsAtEnd()) and IsIdentStart(PeekNextChar()) then
       Exit(ScanPrivateName());
 
     { Identifiers and Keywords }
-    if IsIdentStart(c) or ((c = '\') and (PeekNextChar() = 'u')) then
+    if IsIdentStart(c) or ((c = Ord('\')) and (PeekNextChar() = Ord('u'))) then
       Exit(ScanIdentifierOrKeyword());
 
     { Numbers (including leading dot floats like .5) }
-    if IsDigit(c) or ((c = '.') and IsDigit(PeekNextChar())) then
+    if IsDigit(c) or ((c = Ord('.')) and IsDigit(PeekNextChar())) then
       Exit(ScanNumber());
 
     { Strings: ' or " }
-    if (c = '''') or (c = '"') then
+    if (c = Ord('''')) or (c = Ord('"')) then
       Exit(ScanString(c));
 
     { Template Strings: ` }
-    if c = '`' then
+    if c = Ord('`') then
       Exit(ScanTemplateString());
 
     { Operators and Punctuation }
     AdvanceChar();
 
-    case c of
+    case Chr(c) of
       '(': Exit(MakeToken(tkLParen, '(', startLine, startCol, startPos));
       ')': Exit(MakeToken(tkRParen, ')', startLine, startCol, startPos));
       '{':
@@ -1108,7 +1118,7 @@ begin
 
       '.':
       begin
-        if (PeekChar() = '.') and (PeekNextChar() = '.') then
+        if (PeekChar() = Ord('.')) and (PeekNextChar() = Ord('.')) then
         begin
           AdvanceChar();
           AdvanceChar();
@@ -1131,7 +1141,7 @@ begin
           { Optional chaining: ?. must not be confused with ternary ? followed by
             numeric property access. If followed by a digit, treat as ?.ternary
             is handled elsewhere, but simply prefer ?. in that ambiguous form. }
-          if (FPos <= Length(FSource)) and IsDigit(FSource[FPos]) then
+          if (FPos < Length(FSource)) and IsDigit(FSource[FPos]) then
             Exit(MakeToken(tkQuestion, '?', startLine, startCol, startPos))
           else
             Exit(MakeToken(tkQuestionDot, '?.', startLine, startCol, startPos));
@@ -1293,7 +1303,7 @@ begin
       end;
 
     else
-      Exit(MakeError('Unexpected character: ''' + c + '''', startLine, startCol, startPos));
+      Exit(MakeError('Unexpected character: ''' + Chr(c) + '''', startLine, startCol, startPos));
     end;
   end;
 end;
@@ -1308,7 +1318,7 @@ begin
   Result := FPeekedToken;
 end;
 
-class function TFloriaJSLexer.TokenKindToString(AKind: TFloriaJSTokenKind): string;
+static function TFloriaJSLexer.TokenKindToString(AKind: TFloriaJSTokenKind): string;
 begin
   case AKind of
     tkEOF:            Result := 'EOF';

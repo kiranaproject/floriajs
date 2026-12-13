@@ -12,7 +12,6 @@
 
 unit floriajs;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -158,7 +157,7 @@ const
 function JSMakeUndefined(): TFloriaJSValue;
 function JSMakeNull(): TFloriaJSValue;
 function JSMakeBoolean(ABool: Boolean): TFloriaJSValue;
-function JSMakeNumber(ANum: Double): TFloriaJSValue;
+function JSMakeNumber(ANum: Float64): TFloriaJSValue;
 function JSMakeString(const AStr: string): TFloriaJSValue;
 function JSMakeObject(AObj: TFloriaJSObject): TFloriaJSValue;
 function JSMakeArray(AArr: TFloriaJSArray): TFloriaJSValue;
@@ -181,7 +180,7 @@ begin
   Result := floria.js.value.JSMakeBoolean(ABool);
 end;
 
-function JSMakeNumber(ANum: Double): TFloriaJSValue;
+function JSMakeNumber(ANum: Float64): TFloriaJSValue;
 begin
   Result := floria.js.value.JSMakeNumber(ANum);
 end;

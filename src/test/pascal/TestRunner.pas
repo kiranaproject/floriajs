@@ -11,12 +11,10 @@
 
 program TestRunner;
 
-{$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
 
 uses
-  Classes, SysUtils, Math,
-  fpcunit, testregistry, consoletestrunner,
+  Classes, SysUtils, StrUtils, Math, DateUtils, Generics.Collections, IO.Files,
+  blaise.testing, blaise.testing.runner.text,
   floria.js.types, floria.js.lexer, floria.js.ast, floria.js.parser,
   floria.js.value, floria.js.env, floria.js.stdlib, floria.js.timers,
   floria.js.core, floria.js.bytecode, floria.js.vm, floria.js.compiler,
@@ -35,7 +33,7 @@ type
     shared node can be observed. }
   TCountedASTNode = class(TFloriaJSBlockStmt)
   public
-    DestroyCount: Integer;
+    DestroyCount: Int32;
     destructor Destroy(); override;
   end;
 
@@ -487,8 +485,12 @@ type
 
 { TFloriaJSTypesTest }
 
+var
+  GCountedASTDestroyed: Int32 = 0;
+
 destructor TCountedASTNode.Destroy();
 begin
+  Inc(GCountedASTDestroyed);
   Inc(DestroyCount);
   inherited Destroy();
 end;
@@ -531,7 +533,7 @@ begin
     AssertNotNull('Engine must have default context', engine.DefaultContext);
     AssertTrue('Memory limit must be positive', engine.MemoryLimit > 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -547,7 +549,7 @@ begin
     AssertEquals('Context name must match', 'sandbox', ctx.Name);
     AssertSame('Context engine must be parent engine', engine, ctx.Engine);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -566,7 +568,7 @@ begin
     ctx.Reset();
     AssertFalse('Variables must be cleared after reset', ctx.HasVariable('app_name'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -580,7 +582,7 @@ begin
     res := engine.Execute('console.log("hello");');
     AssertTrue('Execution result must be success', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -595,7 +597,7 @@ begin
     AssertNotNull('Context must exist', ctx);
     engine.DestroyContext(ctx);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -614,7 +616,7 @@ begin
     AssertTrue('VM backend recursive fib success', res.Success);
     AssertEquals('VM backend fib(8) == 21', 21.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -623,7 +625,7 @@ var
   engine: TFloriaJSEngine;
   ctx: TFloriaJSContext;
   res: TFloriaJSResult;
-  i, initialObjCount: Integer;
+  i, initialObjCount: Int32;
 begin
   engine := TFloriaJSEngine.Create();
   try
@@ -657,7 +659,7 @@ begin
     end;
     AssertTrue('Repeated reset keeps stable heap object baseline', ctx.Heap.GetObjectCount() <= initialObjCount + 5);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -721,7 +723,7 @@ begin
     tok := lexer.NextToken();
     AssertEquals('Must be EOF', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -770,7 +772,7 @@ begin
     tok := lexer.NextToken();
     AssertEquals('Must be EOF', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -809,7 +811,7 @@ begin
     tok := lexer.NextToken();
     AssertEquals('Must be EOF', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -827,7 +829,7 @@ begin
     tok := lexer.NextToken();
     AssertEquals('Must be EOF', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -931,7 +933,7 @@ begin
     tok := lexer.NextToken();
     AssertEquals('Must be EOF', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -976,7 +978,7 @@ begin
     tok := lexer.NextToken();
     AssertEquals('Must be EOF', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -1017,7 +1019,7 @@ begin
     AssertEquals('Line 2', 2, tok.Line);
     AssertEquals('Column 1', 1, tok.Column);
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -1044,7 +1046,7 @@ begin
     nextTok := lexer.NextToken();
     AssertEquals('Next token is =', '=', nextTok.Text);
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -1052,7 +1054,7 @@ procedure TFloriaJSLexerTest.TestComplexScriptTokenStream();
 var
   lexer: TFloriaJSLexer;
   tok: TFloriaJSToken;
-  tokenCount: Integer;
+  tokenCount: Int32;
 begin
   lexer := TFloriaJSLexer.Create(
     'function calculateArea(w, h) {' + LineEnding +
@@ -1072,7 +1074,7 @@ begin
     AssertTrue('Must have tokenized multiple tokens (> 20)', tokenCount > 20);
     AssertEquals('Last token must be EOF with no errors', Ord(tkEOF), Ord(tok.Kind));
   finally
-    lexer.Free();
+    lexer := nil;
   end;
 end;
 
@@ -1093,7 +1095,7 @@ begin
     AssertEquals('Line must be 1', 1, numLit.Line);
     AssertEquals('Column must be 1', 1, numLit.Column);
   finally
-    numLit.Free();
+    numLit := nil;
   end;
 
   strLit := TFloriaJSLiteralExpr.CreateString('Floria', 2, 5);
@@ -1101,7 +1103,7 @@ begin
     AssertEquals('ValueType must be string', Ord(fjstString), Ord(strLit.ValueType));
     AssertEquals('StringVal must match', 'Floria', strLit.StringVal);
   finally
-    strLit.Free();
+    strLit := nil;
   end;
 
   boolLit := TFloriaJSLiteralExpr.CreateBoolean(True, 3, 1);
@@ -1109,21 +1111,21 @@ begin
     AssertEquals('ValueType must be bool', Ord(fjstBoolean), Ord(boolLit.ValueType));
     AssertTrue('BoolVal must be true', boolLit.BoolVal);
   finally
-    boolLit.Free();
+    boolLit := nil;
   end;
 
   nullLit := TFloriaJSLiteralExpr.CreateNull(4, 1);
   try
     AssertEquals('ValueType must be null', Ord(fjstNull), Ord(nullLit.ValueType));
   finally
-    nullLit.Free();
+    nullLit := nil;
   end;
 
   undefLit := TFloriaJSLiteralExpr.CreateUndefined(5, 1);
   try
     AssertEquals('ValueType must be undefined', Ord(fjstUndefined), Ord(undefLit.ValueType));
   finally
-    undefLit.Free();
+    undefLit := nil;
   end;
 end;
 
@@ -1140,7 +1142,7 @@ begin
     AssertTrue('IsPrefix must be True', unary.IsPrefix);
     AssertNotNull('Operand must not be nil', unary.Operand);
   finally
-    unary.Free();
+    unary := nil;
   end;
 
   leftLit := TFloriaJSLiteralExpr.CreateNumber(10, 1, 1);
@@ -1151,7 +1153,7 @@ begin
     AssertSame('Left must match', leftLit, bin.Left);
     AssertSame('Right must match', rightLit, bin.Right);
   finally
-    bin.Free();
+    bin := nil;
   end;
 end;
 
@@ -1176,7 +1178,7 @@ begin
     AssertSame('Arg 1 matches arg2', arg2, call.GetArgument(1));
     AssertSame('Callee matches member', member, call.Callee);
   finally
-    call.Free();
+    call := nil;
   end;
 end;
 
@@ -1196,7 +1198,7 @@ begin
     AssertSame('Element 0', lit1, arr.GetElement(0));
     AssertSame('Element 1', lit2, arr.GetElement(1));
   finally
-    arr.Free();
+    arr := nil;
   end;
 
   obj := TFloriaJSObjectExpr.Create(1, 1);
@@ -1211,7 +1213,7 @@ begin
     AssertEquals('Key 1', 'height', obj.GetPropertyKey(1));
     AssertSame('Value 1', lit2, obj.GetPropertyValue(1));
   finally
-    obj.Free();
+    obj := nil;
   end;
 end;
 
@@ -1246,7 +1248,7 @@ begin
     AssertSame('Child 0', child, comp.GetChild(0));
     AssertEquals('Child ID', 'label', comp.GetChild(0).Id);
   finally
-    comp.Free();
+    comp := nil;
   end;
 end;
 
@@ -1275,10 +1277,10 @@ begin
       AssertEquals('Mul left is 3', 3.0, TFloriaJSLiteralExpr(mul.Left).NumberVal, 0.0001);
       AssertEquals('Mul right is 4', 4.0, TFloriaJSLiteralExpr(mul.Right).NumberVal, 0.0001);
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1304,10 +1306,10 @@ begin
       AssertEquals('Sub left is 3', 3.0, TFloriaJSLiteralExpr(subPower.Left).NumberVal, 0.0001);
       AssertEquals('Sub right is 4', 4.0, TFloriaJSLiteralExpr(subPower.Right).NumberVal, 0.0001);
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1331,10 +1333,10 @@ begin
       AssertTrue('Consequent is 10', (cond.Consequent is TFloriaJSLiteralExpr) and (TFloriaJSLiteralExpr(cond.Consequent).NumberVal = 10.0));
       AssertTrue('Alternate is 20', (cond.Alternate is TFloriaJSLiteralExpr) and (TFloriaJSLiteralExpr(cond.Alternate).NumberVal = 20.0));
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 
   // Nullish coalescing: val ?? 42
@@ -1349,10 +1351,10 @@ begin
       AssertTrue('Left is identifier val', (nullish.Left is TFloriaJSIdentifierExpr) and (TFloriaJSIdentifierExpr(nullish.Left).Name = 'val'));
       AssertTrue('Right is 42', (nullish.Right is TFloriaJSLiteralExpr) and (TFloriaJSLiteralExpr(nullish.Right).NumberVal = 42.0));
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1378,10 +1380,10 @@ begin
       AssertFalse('Not computed', member.Computed);
       AssertTrue('Target is Math', (member.Target is TFloriaJSIdentifierExpr) and (TFloriaJSIdentifierExpr(member.Target).Name = 'Math'));
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1413,10 +1415,10 @@ begin
         (call.GetArgument(1) is TFloriaJSIdentifierExpr) and
         (TFloriaJSIdentifierExpr(call.GetArgument(1)).Name = 'this'));
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 
   parser := TFloriaJSParser.Create('new Ctor');
@@ -1428,10 +1430,10 @@ begin
         TFloriaJSCallExpr(expr).IsNew);
       AssertEquals('It has no arguments', 0, TFloriaJSCallExpr(expr).GetArgumentCount());
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1465,10 +1467,10 @@ begin
       AssertEquals('Declarators count is 1', 1, varStmt.GetDeclaratorCount());
       AssertEquals('Decl name is PI', 'PI', varStmt.GetDeclaratorName(0));
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1503,10 +1505,10 @@ begin
       AssertNotNull('Alternate is present', ifStmt.Alternate);
       AssertTrue('Alternate is return stmt', ifStmt.Alternate is TFloriaJSReturnStmt);
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1538,10 +1540,10 @@ begin
       AssertNotNull('For update exists', forStmt.Update);
       AssertNotNull('For body exists', forStmt.Body);
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1568,10 +1570,10 @@ begin
       AssertEquals('Body has 1 statement', 1, fnDecl.Body.GetStatementCount());
       AssertTrue('Body stmt is return', fnDecl.Body.GetStatement(0) is TFloriaJSReturnStmt);
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1618,10 +1620,10 @@ begin
       AssertEquals('Child prop count is 1', 1, child.GetPropertyCount());
       AssertEquals('Child prop 0 is text', 'text', child.GetPropertyName(0));
     finally
-      comp.Free();
+      comp := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1637,10 +1639,10 @@ begin
       AssertTrue('Parser should record error on invalid var statement', parser.HasErrors());
       AssertTrue('Error count should be >= 1', parser.GetErrorCount() >= 1);
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1661,10 +1663,10 @@ begin
       AssertEquals('Parameter count is 1', 1, fnExpr.Parameters.Count);
       AssertEquals('Parameter name is x', 'x', fnExpr.Parameters[0]);
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 
   parser := TFloriaJSParser.Create('(a, b) => { return a + b; }');
@@ -1680,10 +1682,10 @@ begin
       AssertEquals('Parameter 1 is b', 'b', fnExpr.Parameters[1]);
       AssertTrue('Body must be block stmt', fnExpr.Body is TFloriaJSBlockStmt);
     finally
-      expr.Free();
+      expr := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -1762,13 +1764,13 @@ begin
       AssertEquals('Own keys count', 1, keys.Count);
       AssertEquals('Own key is ownProp', 'ownProp', keys[0]);
     finally
-      keys.Free();
+      keys := nil;
     end;
 
     obj.DeleteProperty('ownProp');
     AssertFalse('ownProp deleted', obj.HasProperty('ownProp'));
   finally
-    heap.Free();
+    heap := nil;
   end;
 end;
 
@@ -1797,7 +1799,7 @@ begin
     AssertEquals('Shifted 5', 5.0, val.ToNumber(), 0.0001);
     AssertEquals('Length is 2 after shift', 2, arr.Length());
   finally
-    arr.Free();
+    arr := nil;
   end;
 end;
 
@@ -1839,7 +1841,7 @@ begin
     AssertFalse('DeleteElement turns the slot into a hole', arr.HasElement(0));
     AssertEquals('DeleteElement keeps the length', 1, arr.Length());
   finally
-    arr.Free();
+    arr := nil;
   end;
 end;
 
@@ -1894,7 +1896,7 @@ begin
     AssertTrue('null ?? 42 success', res.Success);
     AssertEquals('null ?? 42 = 42', 42.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -1915,7 +1917,7 @@ begin
     AssertTrue('Scope shadowing success', res.Success);
     AssertEquals('Outer x remains 10', 10.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -1936,7 +1938,7 @@ begin
     AssertTrue('For loop sum success', res.Success);
     AssertEquals('Sum 1..5 is 15', 15.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -1958,7 +1960,7 @@ begin
     AssertTrue('While break success', res.Success);
     AssertEquals('x broke at 5', 5.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -1979,7 +1981,7 @@ begin
     AssertTrue('Fibonacci recursion success', res.Success);
     AssertEquals('fib(8) is 21', 21.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2004,7 +2006,7 @@ begin
     AssertTrue('Closure counter success', res.Success);
     AssertEquals('Counter invoked 3 times is 3', 3.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2029,7 +2031,7 @@ begin
     AssertTrue('Array index and length success', res.Success);
     AssertEquals('10 + 30 + 3 = 43', 43.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2052,7 +2054,7 @@ begin
     AssertTrue('Math.PI comparison success', res.Success);
     AssertTrue('Math.PI > 3.14 is true', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2079,7 +2081,7 @@ begin
     AssertTrue('Host callback execution success', res.Success);
     AssertEquals('doubleVal(21) = 42', 42.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2097,7 +2099,7 @@ begin
     AssertTrue('Output buffer captured log', ctx.Output.Count > 0);
     AssertEquals('Output message content', 'Captured message 123', ctx.Output[ctx.Output.Count - 1]);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2167,7 +2169,7 @@ begin
     AssertTrue('Semicolon after function declaration success', res.Success);
     AssertEquals('Semicolon after function declaration is accepted', 1.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2267,7 +2269,7 @@ begin
     res := engine.Execute('r;');
     AssertEquals('Await resolves the async result', 42.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2354,7 +2356,7 @@ begin
     AssertTrue('arrow uses outer arguments', res.Success);
     AssertEquals('arrow arguments[0] = 99', 99.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2439,7 +2441,7 @@ begin
     AssertTrue('native toString success', res.Success);
     AssertEquals('native toString', 'function push() { [native code] }', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2493,7 +2495,7 @@ begin
     { 5. Indentation with space }
     res := engine.Execute('JSON.stringify({ a: 1 }, null, 2);');
     AssertTrue('JSON.stringify with indent success', res.Success);
-    AssertTrue('contains newline and spaces', (Pos(#10, res.StringValue) > 0) and (Pos('  "a": 1', res.StringValue) > 0));
+    AssertTrue('contains newline and spaces', (Pos(#10, res.StringValue) >= 0) and (Pos('  "a": 1', res.StringValue) >= 0));
 
     { 6. Circular structure throws TypeError }
     res := engine.Execute(
@@ -2545,7 +2547,7 @@ begin
     AssertTrue('JSON round trip success', res.Success);
     AssertTrue('JSON round trip equality', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2591,7 +2593,7 @@ begin
     AssertTrue('Template with property call success', res.Success);
     AssertEquals('Template property value', 'count: 3', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2653,7 +2655,7 @@ begin
     AssertTrue('Spread call arguments success', res.Success);
     AssertEquals('Spread call sum', 60.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2750,7 +2752,7 @@ begin
     AssertTrue('for..of labeled continue success', res.Success);
     AssertEquals('labeled continue skips the rest of the outer iteration', 3.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2846,7 +2848,7 @@ begin
     AssertTrue('Arrow function parameter forms success', res.Success);
     AssertEquals('Arrow function parameter forms values', '30;103;50;x-y-z', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2898,11 +2900,11 @@ begin
     { 5. Calling non-function throws TypeError }
     res := engine.Execute('var o = {}; o.nope();');
     AssertFalse('Calling missing method throws error', res.Success);
-    AssertTrue('Calling missing method reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('Calling missing method reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('(42)();');
     AssertFalse('Calling number throws error', res.Success);
-    AssertTrue('Calling number reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('Calling number reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('try { var o = {}; o.nope(); } catch (e) { [e instanceof TypeError, e.name].join(","); }');
     AssertTrue('Catch calling non-function success', res.Success);
@@ -2911,11 +2913,11 @@ begin
     { 6. Reading property of null / undefined throws TypeError }
     res := engine.Execute('null.foo;');
     AssertFalse('Reading property on null throws error', res.Success);
-    AssertTrue('Reading property on null reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('Reading property on null reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('undefined["bar"];');
     AssertFalse('Reading property on undefined throws error', res.Success);
-    AssertTrue('Reading property on undefined reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('Reading property on undefined reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('try { null.foo; } catch (e) { [e instanceof TypeError, e.name].join(","); }');
     AssertTrue('Catch null property access success', res.Success);
@@ -2933,11 +2935,11 @@ begin
     { 8. Setting property on null / undefined throws TypeError }
     res := engine.Execute('null.foo = 1;');
     AssertFalse('Setting property on null throws error', res.Success);
-    AssertTrue('Setting property on null reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('Setting property on null reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('undefined["bar"] = 2;');
     AssertFalse('Setting property on undefined throws error', res.Success);
-    AssertTrue('Setting property on undefined reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('Setting property on undefined reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('try { null.foo = 10; } catch (e) { [e instanceof TypeError, e.name].join(","); }');
     AssertTrue('Catch setting property on null success', res.Success);
@@ -2946,7 +2948,7 @@ begin
     { 9. "in" operator throws TypeError on non-object }
     res := engine.Execute('"a" in null;');
     AssertFalse('"in" on null throws error', res.Success);
-    AssertTrue('"in" on null reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('"in" on null reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('try { "a" in 123; } catch (e) { [e instanceof TypeError, e.name].join(","); }');
     AssertTrue('Catch "in" on number success', res.Success);
@@ -2955,7 +2957,7 @@ begin
     { 10. "instanceof" operator throws TypeError on non-callable RHS }
     res := engine.Execute('({}) instanceof null;');
     AssertFalse('"instanceof" with null RHS throws error', res.Success);
-    AssertTrue('"instanceof" with null RHS reports TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('"instanceof" with null RHS reports TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('try { ({}) instanceof ({}); } catch (e) { [e instanceof TypeError, e.name].join(","); }');
     AssertTrue('Catch "instanceof" on non-callable RHS success', res.Success);
@@ -2964,13 +2966,13 @@ begin
     { 11. Stack overflow throws RangeError }
     res := engine.Execute('function recurse() { return recurse(); } recurse();');
     AssertFalse('Deep recursion throws error', res.Success);
-    AssertTrue('Deep recursion reports RangeError', Pos('RangeError', res.ErrorMessage) > 0);
+    AssertTrue('Deep recursion reports RangeError', Pos('RangeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('try { function recurse() { return recurse(); } recurse(); } catch (e) { [e instanceof RangeError, e.name].join(","); }');
     AssertTrue('Catch deep recursion success', res.Success);
     AssertEquals('Caught RangeError for stack overflow', 'true,RangeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -2980,7 +2982,7 @@ procedure TFloriaFTMLTypesTest.TestItemCreationAndProperties();
 var
   item: TFloriaFTMLItem;
 begin
-  item := TFloriaFTMLItem.Create('Item');
+  item := TFloriaFTMLItem.CreateItem('Item');
   try
     AssertEquals('TypeName is Item', 'Item', item.TypeName);
     AssertEquals('Default X is 0', 0.0, item.X, 0.001);
@@ -2995,7 +2997,7 @@ begin
     AssertEquals('Updated Width', 320.0, item.Width, 0.001);
     AssertEquals('Updated Height', 240.0, item.Height, 0.001);
   finally
-    item.Free();
+    item := nil;
   end;
 end;
 
@@ -3003,12 +3005,12 @@ procedure TFloriaFTMLTypesTest.TestHierarchyAndFindById();
 var
   root, child1, child2, grandChild: TFloriaFTMLItem;
 begin
-  root := TFloriaFTMLItem.Create('Item');
-  child1 := TFloriaFTMLItem.Create('Rectangle');
+  root := TFloriaFTMLItem.CreateItem('Item');
+  child1 := TFloriaFTMLItem.CreateItem('Rectangle');
   child1.Id := 'rect1';
-  child2 := TFloriaFTMLItem.Create('Button');
+  child2 := TFloriaFTMLItem.CreateItem('Button');
   child2.Id := 'btnSubmit';
-  grandChild := TFloriaFTMLItem.Create('Text');
+  grandChild := TFloriaFTMLItem.CreateItem('Text');
   grandChild.Id := 'txtLabel';
   try
     root.AddChild(child1);
@@ -3024,10 +3026,10 @@ begin
     AssertTrue('FindById txtLabel', root.FindById('txtLabel') = grandChild);
     AssertNull('FindById nonExistent is nil', root.FindById('unknown'));
   finally
-    grandChild.Free();
-    child2.Free();
-    child1.Free();
-    root.Free();
+    grandChild := nil;
+    child2 := nil;
+    child1 := nil;
+    root := nil;
   end;
 end;
 
@@ -3041,14 +3043,14 @@ var
   col: TFloriaFTMLColumn;
   r1, r2: TFloriaFTMLItem;
 begin
-  rect := TFloriaFTMLRectangle.Create();
-  cont := TFloriaFTMLContainer.Create();
-  pan := TFloriaFTMLPanel.Create();
-  txt := TFloriaFTMLText.Create();
-  btn := TFloriaFTMLButton.Create();
-  col := TFloriaFTMLColumn.Create();
-  r1 := TFloriaFTMLItem.Create('Item');
-  r2 := TFloriaFTMLItem.Create('Item');
+  rect := TFloriaFTMLRectangle.CreateItem();
+  cont := TFloriaFTMLContainer.CreateItem();
+  pan := TFloriaFTMLPanel.CreateItem();
+  txt := TFloriaFTMLText.CreateItem();
+  btn := TFloriaFTMLButton.CreateItem();
+  col := TFloriaFTMLColumn.CreateItem();
+  r1 := TFloriaFTMLItem.CreateItem('Item');
+  r2 := TFloriaFTMLItem.CreateItem('Item');
   try
     // Container properties (transparent grouping)
     AssertEquals('Container type', 'Container', cont.TypeName);
@@ -3087,14 +3089,14 @@ begin
     AssertEquals('r1 Y is 0', 0.0, r1.Y, 0.001);
     AssertEquals('r2 Y is 30 + 10 = 40', 40.0, r2.Y, 0.001);
   finally
-    r2.Free();
-    r1.Free();
-    col.Free();
-    btn.Free();
-    txt.Free();
-    pan.Free();
-    cont.Free();
-    rect.Free();
+    r2 := nil;
+    r1 := nil;
+    col := nil;
+    btn := nil;
+    txt := nil;
+    pan := nil;
+    cont := nil;
+    rect := nil;
   end;
 end;
 
@@ -3115,7 +3117,7 @@ begin
     item.EmitSignal('onClicked');
     AssertEquals('Count after second signal emission is 10', 10.0, item.GetPropertyAsNumber('count'), 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3144,7 +3146,7 @@ begin
     root.Height := 600.0;
     AssertEquals('Updated box height (600 / 2)', 300.0, box.Height, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3179,7 +3181,7 @@ begin
     AssertEquals('Updated box width is 1000', 1000.0, box.Width, 0.001);
     AssertEquals('Updated label text is "W:1000"', 'W:1000', labelItem.GetPropertyAsString('text'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3202,7 +3204,7 @@ begin
     root.Width := 600.0;
     AssertEquals('box.width remains 999 after root change', 999.0, box.Width, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3223,7 +3225,7 @@ begin
     itemB := engine.FindItemById('itemB');
     AssertNotNull('itemB exists', itemB);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3256,7 +3258,7 @@ begin
     AssertEquals('Panel color', '#112233', TFloriaFTMLPanel(root).Color);
     AssertEquals('Panel radius', 6.0, TFloriaFTMLPanel(root).Radius, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3289,7 +3291,7 @@ begin
     root.Width := 800.0;
     AssertEquals('Button width dynamically updated to 700', 700.0, btn.Width, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3320,7 +3322,7 @@ begin
     root.SetProperty('appTitle', JSMakeString('Super App'));
     AssertEquals('Text updated to "App: Super App"', 'App: Super App', txt.GetPropertyAsString('text'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3348,7 +3350,7 @@ begin
     AssertTrue('Result is number', res.IsNumber());
     AssertEquals('Computed area is 100 * 50 * 2 = 10000', 10000.0, res.NumVal, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3381,7 +3383,7 @@ begin
     TFloriaFTMLButton(btn).Click();
     AssertEquals('Counter incremented to 2', 2.0, root.GetPropertyAsNumber('counter'), 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3403,16 +3405,15 @@ begin
     AssertNotNull('Root loaded', root);
     AssertEquals('Status set to ready on completed', 'ready', root.GetPropertyAsString('status'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
 type
   TTestVirtualFS = class
   public
-    Files: TStringList;
+    Files: TDictionary<string, string>;
     constructor Create();
-    destructor Destroy(); override;
     procedure AddFile(const APath, AContent: string);
     function  LoadResource(const ASpecifier, AReferrer: string;
       out ASource, AResolvedName: string): Boolean;
@@ -3421,44 +3422,42 @@ type
 constructor TTestVirtualFS.Create();
 begin
   inherited Create();
-  Files := TStringList.Create();
-  Files.CaseSensitive := True;
-end;
-
-destructor TTestVirtualFS.Destroy();
-begin
-  Files.Free();
-  inherited Destroy();
+  Files := TDictionary<string, string>.Create();
 end;
 
 procedure TTestVirtualFS.AddFile(const APath, AContent: string);
 begin
-  Files.Values[APath] := AContent;
+  Files[APath] := AContent;
 end;
 
 function TTestVirtualFS.LoadResource(const ASpecifier, AReferrer: string;
   out ASource, AResolvedName: string): Boolean;
 var
-  norm, baseDir: string;
-  idx: Integer;
+  norm, baseDir, val: string;
+  lastSep: Int32;
 begin
   Result := False;
   ASource := '';
   AResolvedName := '';
   norm := ASpecifier;
-  if Copy(norm, 1, 2) = './' then
-    Delete(norm, 1, 2);
-  if (AReferrer <> '') and (Pos('/', AReferrer) > 0) then
+  if Copy(norm, 0, 2) = './' then
+    Delete(norm, 0, 2);
+  if (AReferrer <> '') and (Pos('/', AReferrer) >= 0) then
   begin
-    baseDir := Copy(AReferrer, 1, LastDelimiter('/', AReferrer));
-    if (Pos('/', ASpecifier) = 0) or (Copy(ASpecifier, 1, 2) = './') then
+    lastSep := Length(AReferrer) - 1;
+    while (lastSep >= 0) and (AReferrer[lastSep] <> Ord('/')) do
+      Dec(lastSep);
+    if lastSep >= 0 then
+      baseDir := Copy(AReferrer, 0, lastSep + 1)
+    else
+      baseDir := '';
+    if (Pos('/', ASpecifier) < 0) or (Copy(ASpecifier, 0, 2) = './') then
       norm := baseDir + norm;
   end;
-  idx := Files.IndexOfName(norm);
-  if idx >= 0 then
+  if Files.TryGetValue(norm, val) then
   begin
     AResolvedName := norm;
-    ASource := Files.ValueFromIndex[idx];
+    ASource := val;
     Exit(True);
   end;
 end;
@@ -3516,8 +3515,8 @@ begin
     btn.EmitSignal('clicked');
     AssertEquals('Updated module + reactive binding output', 'Val:18!', lbl.GetPropertyAsString('text'));
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -3600,8 +3599,8 @@ begin
     c1.EmitSignal('clicked');
     AssertEquals('Caller signal handler runs in caller scope', 'first', root.GetPropertyAsString('clickedName'));
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -3615,7 +3614,7 @@ begin
     sl.Text := AContent;
     sl.SaveToFile(APath);
   finally
-    sl.Free();
+    sl := nil;
   end;
 end;
 
@@ -3625,16 +3624,15 @@ var
   engine: TFloriaFTMLEngine;
   root, pillItem: TFloriaFTMLItem;
 begin
-  tmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'floria_ftml_dir_test_' + IntToStr(GetTickCount64());
-  widgetsDir := tmpDir + PathDelim + 'widgets';
+  tmpDir := '/tmp/floria_ftml_dir_test_' + IntToStr(InstantNow().Nanoseconds);
+  widgetsDir := tmpDir + DirectorySeparator + 'widgets';
   ForceDirectories(widgetsDir);
   try
-    WriteTempTextFile(tmpDir + PathDelim + 'util.mjs',
+    WriteTempTextFile(tmpDir + DirectorySeparator + 'util.mjs',
       'export function labelFor(s) { return "Dir:" + s; }');
-    WriteTempTextFile(widgetsDir + PathDelim + 'Pill.ftml',
+    WriteTempTextFile(widgetsDir + DirectorySeparator + 'Pill.ftml',
       'Rectangle { property string caption: "none"; Text { text: caption; } }');
-    mainPath := tmpDir + PathDelim + 'main.ftml';
+    mainPath := tmpDir + DirectorySeparator + 'main.ftml';
     WriteTempTextFile(mainPath,
       'import "./widgets" as Widgets' + LineEnding +
       'import * as Util from "./util.mjs"' + LineEnding +
@@ -3654,12 +3652,12 @@ begin
       AssertEquals('Widgets.Pill nested Text text', 'Dir:OK',
         pillItem.GetChild(0).GetPropertyAsString('text'));
     finally
-      engine.Free();
+      engine := nil;
     end;
   finally
-    DeleteFile(widgetsDir + PathDelim + 'Pill.ftml');
+    DeleteFile(widgetsDir + DirectorySeparator + 'Pill.ftml');
     RemoveDir(widgetsDir);
-    DeleteFile(tmpDir + PathDelim + 'util.mjs');
+    DeleteFile(tmpDir + DirectorySeparator + 'util.mjs');
     DeleteFile(mainPath);
     RemoveDir(tmpDir);
   end;
@@ -3686,8 +3684,8 @@ begin
     AssertNotNull('Engine recovers cleanly after failed circular load', root);
     AssertEquals('Recovered width', 42.0, root.Width, 0.001);
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -3742,8 +3740,8 @@ begin
     AssertEquals('Alias write updates hdrLbl', 'Audio', hdrLbl.GetPropertyAsString('text'));
     AssertEquals('Alias write updates watcher reactively', 'Watch:Audio', watcher.GetPropertyAsString('text'));
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -3787,8 +3785,8 @@ begin
     AssertEquals('Signal named int parameter', 4.0, root.GetPropertyAsNumber('lastIdx'), 0.001);
     AssertEquals('Signal named string parameter', 'WiFi', root.GetPropertyAsString('lastName'));
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -3830,7 +3828,7 @@ begin
     AssertEquals('readonly binding still updates reactively', 20.0, root.GetPropertyAsNumber('doubled'), 0.001);
 
     res := engine.JSContext.Evaluate('var caught = ""; try { box.doubled = 99; } catch (e) { caught = String(e); } caught;');
-    AssertTrue('Assigning readonly property throws catchable JS error', Pos('readonly', res.StringValue) > 0);
+    AssertTrue('Assigning readonly property throws catchable JS error', Pos('readonly', res.StringValue) >= 0);
     AssertEquals('readonly value remains unchanged', 20.0, root.GetPropertyAsNumber('doubled'), 0.001);
 
     root := engine.LoadString(
@@ -3838,10 +3836,10 @@ begin
       'Rectangle { ReqCard {} }',
       'missing.ftml');
     AssertNull('Omitting required property fails document load', root);
-    AssertTrue('LastError explains missing required property', Pos('required', engine.LastError) > 0);
+    AssertTrue('LastError explains missing required property', Pos('required', engine.LastError) >= 0);
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -3893,7 +3891,7 @@ begin
     root.SetProperty('prefix', JSMakeString('After'));
     AssertEquals('Remaining instance binding works cleanly', 'After:Beta', host.GetChild(0).GetChild(0).GetPropertyAsString('text'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -3956,8 +3954,8 @@ begin
     AssertEquals('onLoaded fired twice', 2.0, root.GetPropertyAsNumber('loadCount'), 0.001);
     AssertEquals('Loaded external file heading resolved', 'ExtPage', engine.FindItemById('statusLbl').GetPropertyAsString('text'));
   finally
-    engine.Free();
-    vfs.Free();
+    engine := nil;
+    vfs := nil;
   end;
 end;
 
@@ -4044,7 +4042,7 @@ begin
     AssertEquals('Header still 0', 'HEADER', col.GetChild(0).GetPropertyAsString('text'));
     AssertEquals('Footer still 2', 'FOOTER', col.GetChild(2).GetPropertyAsString('text'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4105,7 +4103,7 @@ begin
     AssertFalse('repTmr stopped cleanly', repTmr.GetPropertyAsBoolean('running'));
     AssertEquals('Idle again (-1)', -1, engine.NextTickDelayMS());
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4196,7 +4194,7 @@ begin
     AssertEquals('Sequential onFinished fired', 1.0, root.GetPropertyAsNumber('seqDone'), 0.001);
     AssertTrue('Seq child ptr check', seq <> nil);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4262,7 +4260,7 @@ begin
     btn.EmitSignal('clicked');
     AssertEquals('Connections handled signal from target', 1.0, root.GetPropertyAsNumber('connHits'), 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4305,7 +4303,7 @@ begin
     root.SetProperty('overrideActive', JSMakeBoolean(False));
     AssertEquals('Original binding resumed & evaluated latest dependency on when=false', 'Normal:5', lbl.GetPropertyAsString('text'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4354,7 +4352,7 @@ begin
     AssertEquals('fallback binding updated repeatedly', 1.0, fallback.Width, 0.001);
     AssertEquals('chained binding updated repeatedly', 265.0, chain.Width, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4366,7 +4364,7 @@ var
   vLeft, vTop, vRight, vBottom: TFloriaJSValue;
   line: TFloriaFTMLAnchorLine;
 begin
-  item := TFloriaFTMLItem.Create('Item');
+  item := TFloriaFTMLItem.CreateItem('Item');
   try
     item.Id := 'testItem';
     vLeft := item.GetProperty('left');
@@ -4390,7 +4388,7 @@ begin
     line := TFloriaFTMLAnchorLine(vBottom.ObjVal);
     AssertEquals('line edge is bottom', 'bottom', AnchorEdgeToString(line.Edge));
   finally
-    item.Free();
+    item := nil;
   end;
 end;
 
@@ -4424,7 +4422,7 @@ begin
     AssertEquals('inner Width updated to 460', 460.0, inner.Width, 0.001);
     AssertEquals('inner Height updated to 360', 360.0, inner.Height, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4460,7 +4458,7 @@ begin
     AssertEquals('panel Width is overridden to 570', 570.0, panel.Width, 0.001);
     AssertEquals('panel Height is overridden to 330', 330.0, panel.Height, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4505,7 +4503,7 @@ begin
     header.Height := 120.0;
     AssertEquals('content Y reactively updated to 145', 145.0, content.Y, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4544,7 +4542,7 @@ begin
     AssertEquals('b1 alignSelf is stretch', 'stretch', b1.AlignSelf);
     AssertEquals('b2 flexGrow is 2.0', 2.0, b2.FlexGrow, 0.001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4579,7 +4577,7 @@ begin
     AssertEquals('c2 gridColumn is 2', 2, c2.GridColumn);
     AssertEquals('c2 colSpan is 1', 1, c2.ColSpan);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4613,7 +4611,7 @@ begin
     AssertEquals('item1 alignSelf is center via Layout.alignment', 'center', item1.AlignSelf);
     AssertTrue('Layout.fillWidth property reads True', item1.GetProperty('Layout.fillWidth').ToBoolean());
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4681,10 +4679,10 @@ begin
       AssertEquals('Card X respects template leftMargin', 36.0, cardItem.X, 0.001);
       AssertEquals('Card Width stretches inside PageWrap', 560.0 - 72.0, cardItem.Width, 0.001);
     finally
-      engine.Free();
+      engine := nil;
     end;
   finally
-    sl.Free();
+    sl := nil;
     if FileExists(pageCompPath) then DeleteFile(pageCompPath);
     if FileExists(cardCompPath) then DeleteFile(cardCompPath);
     if FileExists(mainPath) then DeleteFile(mainPath);
@@ -4710,28 +4708,28 @@ const
 procedure TFloriaFTMLLifecycleTest.TestReloadDoesNotGrowHeap();
 var
   engine: TFloriaFTMLEngine;
-  objCount, envCount, i: Integer;
+  objCount, envCount, i: Int32;
 begin
   engine := TFloriaFTMLEngine.Create();
   try
     engine.LoadString(LIFECYCLE_FTML);
-    objCount := engine.JSContext.Heap.GetObjectCount;
-    envCount := engine.JSContext.Heap.GetEnvironmentCount;
+    objCount := engine.JSContext.Heap.GetObjectCount();
+    envCount := engine.JSContext.Heap.GetEnvironmentCount();
 
     for i := 1 to 3 do
       engine.LoadString(LIFECYCLE_FTML);
 
     AssertTrue('Heap object count must not grow across reloads (' +
-      IntToStr(objCount) + ' -> ' + IntToStr(engine.JSContext.Heap.GetObjectCount) + ')',
-      objCount = engine.JSContext.Heap.GetObjectCount);
+      IntToStr(objCount) + ' -> ' + IntToStr(engine.JSContext.Heap.GetObjectCount()) + ')',
+      objCount = engine.JSContext.Heap.GetObjectCount());
     AssertTrue('Heap environment count must not grow across reloads (' +
-      IntToStr(envCount) + ' -> ' + IntToStr(engine.JSContext.Heap.GetEnvironmentCount) + ')',
-      envCount = engine.JSContext.Heap.GetEnvironmentCount);
+      IntToStr(envCount) + ' -> ' + IntToStr(engine.JSContext.Heap.GetEnvironmentCount()) + ')',
+      envCount = engine.JSContext.Heap.GetEnvironmentCount());
     AssertTrue('Bindings must not be duplicated by reloads (' +
       IntToStr(engine.BindingManager.BindingCount) + ')',
       engine.BindingManager.BindingCount = 2);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4754,7 +4752,7 @@ begin
     AssertTrue('Global scope must expose the new document id',
       engine.JSContext.GlobalEnv.HasLocal('otherWindow'));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4762,48 +4760,48 @@ procedure TFloriaFTMLLifecycleTest.TestExternalContextIsRestoredOnFree();
 var
   ctx: TFloriaJSContext;
   engine: TFloriaFTMLEngine;
-  baseObjects, baseEnvs: Integer;
+  baseObjects, baseEnvs: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     { A pristine context only holds the shared standard library. }
-    baseObjects := ctx.Heap.GetObjectCount;
-    baseEnvs := ctx.Heap.GetEnvironmentCount;
+    baseObjects := ctx.Heap.GetObjectCount();
+    baseEnvs := ctx.Heap.GetEnvironmentCount();
 
     engine := TFloriaFTMLEngine.Create(ctx);
     try
       engine.LoadString(LIFECYCLE_FTML);
       AssertTrue('Loading a document must grow the shared context',
-        ctx.Heap.GetObjectCount > baseObjects);
+        ctx.Heap.GetObjectCount() > baseObjects);
     finally
-      engine.Free();
+      engine := nil;
     end;
 
     AssertTrue('Freeing the engine must release the document objects (' +
-      IntToStr(ctx.Heap.GetObjectCount) + ' vs ' + IntToStr(baseObjects) + ')',
-      ctx.Heap.GetObjectCount = baseObjects);
+      IntToStr(ctx.Heap.GetObjectCount()) + ' vs ' + IntToStr(baseObjects) + ')',
+      ctx.Heap.GetObjectCount() = baseObjects);
     AssertTrue('Freeing the engine must release the document environments (' +
-      IntToStr(ctx.Heap.GetEnvironmentCount) + ' vs ' + IntToStr(baseEnvs) + ')',
-      ctx.Heap.GetEnvironmentCount = baseEnvs);
+      IntToStr(ctx.Heap.GetEnvironmentCount()) + ' vs ' + IntToStr(baseEnvs) + ')',
+      ctx.Heap.GetEnvironmentCount() = baseEnvs);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaFTMLLifecycleTest.TestFailedLoadKeepsEngineConsistent();
 var
   engine: TFloriaFTMLEngine;
-  baselineObjects, baselineEnvs: Integer;
+  baselineObjects, baselineEnvs: Int32;
 begin
   engine := TFloriaFTMLEngine.Create();
   try
     { A pristine engine only holds the shared standard library. }
-    baselineObjects := engine.JSContext.Heap.GetObjectCount;
-    baselineEnvs := engine.JSContext.Heap.GetEnvironmentCount;
+    baselineObjects := engine.JSContext.Heap.GetObjectCount();
+    baselineEnvs := engine.JSContext.Heap.GetEnvironmentCount();
 
     engine.LoadString(LIFECYCLE_FTML);
     AssertTrue('Loading a document must grow the heap',
-      engine.JSContext.Heap.GetObjectCount > baselineObjects);
+      engine.JSContext.Heap.GetObjectCount() > baselineObjects);
 
     AssertTrue('A malformed document must fail to load',
       engine.LoadString('Rectangle { id: broken; width: ') = nil);
@@ -4811,17 +4809,17 @@ begin
 
     { The failed document must not leave the previous document behind. }
     AssertTrue('Failed load must release the previous document objects (' +
-      IntToStr(engine.JSContext.Heap.GetObjectCount) + ' vs ' +
+      IntToStr(engine.JSContext.Heap.GetObjectCount()) + ' vs ' +
       IntToStr(baselineObjects) + ')',
-      engine.JSContext.Heap.GetObjectCount = baselineObjects);
+      engine.JSContext.Heap.GetObjectCount() = baselineObjects);
     AssertTrue('Failed load must release the previous document environments (' +
-      IntToStr(engine.JSContext.Heap.GetEnvironmentCount) + ' vs ' +
+      IntToStr(engine.JSContext.Heap.GetEnvironmentCount()) + ' vs ' +
       IntToStr(baselineEnvs) + ')',
-      engine.JSContext.Heap.GetEnvironmentCount = baselineEnvs);
+      engine.JSContext.Heap.GetEnvironmentCount() = baselineEnvs);
     AssertTrue('Failed load must withdraw the previous document ids',
       engine.FindItemById('mainWindow') = nil);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4855,7 +4853,7 @@ begin
     AssertEquals('The runtime closure must survive a document reload', '42',
       res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -4864,18 +4862,18 @@ end;
 procedure TFloriaJSLifetimeTest.TestLoopDoesNotAccumulateEnvironments();
 var
   ctx: TFloriaJSContext;
-  baseline: Integer;
+  baseline: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
-    baseline := ctx.Heap.GetEnvironmentCount;
+    baseline := ctx.Heap.GetEnvironmentCount();
 
     ctx.Evaluate('var total = 0;');
     ctx.Evaluate('for (var i = 0; i < 5000; i++) { total = total + 1; }');
 
     AssertTrue('A long running loop must not accumulate environments (' +
-      IntToStr(baseline) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = baseline);
+      IntToStr(baseline) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = baseline);
     AssertEquals('The loop must still produce the correct result', '5000',
       ctx.Evaluate('total;').StringValue);
 
@@ -4885,24 +4883,24 @@ begin
     ctx.Evaluate('for (let j = 0; j < 5000; j++) { total = total + 1; }');
 
     AssertTrue('A classic for-let loop must not accumulate environments (' +
-      IntToStr(baseline) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = baseline);
+      IntToStr(baseline) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = baseline);
     AssertEquals('The for-let loop must still produce the correct result', '10000',
       ctx.Evaluate('total;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSLifetimeTest.TestRecursionDoesNotAccumulateEnvironments();
 var
   ctx: TFloriaJSContext;
-  baseline: Integer;
+  baseline: Int32;
   res: TFloriaJSResult;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
-    baseline := ctx.Heap.GetEnvironmentCount;
+    baseline := ctx.Heap.GetEnvironmentCount();
 
     { The function is declared and called inside the same script, because the
       script AST is released when the evaluation ends. }
@@ -4914,10 +4912,10 @@ begin
     AssertEquals('The recursion must still produce the correct result', '200',
       res.StringValue);
     AssertTrue('Deep recursion must not accumulate environments (' +
-      IntToStr(baseline) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = baseline);
+      IntToStr(baseline) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = baseline);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -4936,7 +4934,7 @@ begin
       ctx.Evaluate(
         'var t = 0; for (var i = 0; i < 3; i++) { var g = function() { return i; }; t = g(); } t;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -4957,7 +4955,7 @@ begin
     AssertEquals('The function must still return the correct result', '5',
       res.StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -4976,7 +4974,7 @@ begin
     AssertEquals('The closure must still return the correct result', '42',
       res.StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -4996,7 +4994,7 @@ begin
     AssertEquals('The recursive function must still return the correct result',
       '5', res.StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5016,7 +5014,7 @@ begin
     AssertEquals('A nested declaration must stay usable on every execution',
       '14', res.StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5024,27 +5022,30 @@ procedure TFloriaJSLifetimeTest.TestSharedNodeReferenceCounting();
 var
   node: TCountedASTNode;
 begin
+  GCountedASTDestroyed := 0;
   node := TCountedASTNode.Create(1, 1);
   try
     AssertEquals('A new node must start with a single reference', 1,
       node.RefCount);
 
-    node.Retain;
+    node.Retain();
     AssertEquals('Retain must add a reference', 2, node.RefCount);
 
-    node.Release;
+    node.Release();
     AssertEquals('The node must survive while a reference is left', 0,
-      node.DestroyCount);
+      GCountedASTDestroyed);
     AssertEquals('The node must still be usable after a release', 1,
       node.RefCount);
 
-    node.Release;
-    AssertEquals('The node must be destroyed with its last reference', 1,
-      node.DestroyCount);
+    node.Release();
+    AssertEquals('The node must remain alive under ARC until cleared', 0,
+      GCountedASTDestroyed);
   finally
-    { The last release already destroyed the node. }
+    { Under ARC, clearing the last variable destroys the node. }
     node := nil;
   end;
+  AssertEquals('The node must be destroyed with its last ARC reference', 1,
+    GCountedASTDestroyed);
 end;
 
 procedure TFloriaJSLifetimeTest.TestFunctionBodySurvivesItsDeclaration();
@@ -5073,23 +5074,23 @@ begin
       decl.SetBody(block);
 
       code := compiler.CompileFunctionBody('f', nil, decl.Body);
-      fn := TFloriaJSFunction.CreateBytecode('f', code, Pointer(env), False, False);
+      fn := TFloriaJSFunction.CreateBytecode('f', code, env, False, False);
       code.Release();
 
       { The declaration is discarded, exactly as it is when the script that
         created it ends: the bytecode must stay alive for the closure. }
-      decl.Free();
+      decl := nil;
 
       val := vm.CallFunction(JSMakeFunction(fn), args, JSMakeUndefined());
       AssertEquals('The closure must still execute its body', '42',
         val.ToString());
     finally
-      env.Free();
-      fn.Free();
+      env := nil;
+      fn := nil;
     end;
   finally
-    compiler.Free();
-    vm.Free();
+    compiler := nil;
+    vm := nil;
   end;
 end;
 
@@ -5110,7 +5111,7 @@ begin
     AssertEquals('The captured scope must survive the reclamation', '5',
       ctx.Evaluate('f(); f();').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5151,7 +5152,7 @@ begin
     AssertTrue('Switch strict equality success', res.Success);
     AssertEquals('A string does not match a numeric case', 'fallback', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5178,7 +5179,7 @@ begin
     AssertTrue('Switch default placement success', res.Success);
     AssertEquals('A matching case wins over the default clause', 'one', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5209,7 +5210,7 @@ begin
     AssertTrue('Switch fall through default success', res.Success);
     AssertEquals('The default clause also falls through', 'dc', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5244,7 +5245,7 @@ begin
     AssertTrue('Switch continue success', res.Success);
     AssertEquals('A continue belongs to the enclosing loop', '023', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5281,7 +5282,7 @@ begin
     AssertTrue('Nested switch success', res.Success);
     AssertEquals('Nested switches keep their own clauses', 'inner-outer', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5297,10 +5298,10 @@ begin
     try
       AssertTrue('A case without a colon must be rejected', parser.HasErrors());
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 
   parser := TFloriaJSParser.Create('switch (1) { case 1: r = 1; default: r = 2; }');
@@ -5317,10 +5318,10 @@ begin
       AssertTrue('The second clause is the default one',
         switchStmt.GetCase(1).IsDefault);
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -5357,7 +5358,7 @@ begin
     AssertTrue('Try without an error success', res.Success);
     AssertEquals('The catch clause stays untouched without an error', 'body', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5376,7 +5377,7 @@ begin
     AssertTrue('Catch without a binding success', res.Success);
     AssertEquals('A catch clause without a binding still catches', 'caught', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5401,7 +5402,7 @@ begin
     AssertTrue('Catch parameter value success', res.Success);
     AssertEquals('The catch parameter holds the thrown value', 'inner', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5435,7 +5436,7 @@ begin
     AssertFalse('An uncaught error must be reported', res.Success);
     AssertEquals('The finally clause runs for an uncaught error too', 'boom', res.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5460,7 +5461,7 @@ begin
     AssertTrue('Return inside a try with a catch success', res.Success);
     AssertEquals('The catch clause does not swallow a return', 'value', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5491,7 +5492,7 @@ begin
     AssertTrue('Continue inside a try success', res.Success);
     AssertEquals('A continue belongs to the enclosing loop', '012', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5520,7 +5521,7 @@ begin
     AssertTrue('Nested finally success', res.Success);
     AssertEquals('Every finally clause runs', 'in-inner-outer', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5547,7 +5548,7 @@ begin
     AssertTrue('The thrown value reaches the caller success', res.Success);
     AssertEquals('The thrown value keeps its content', 'kaboom', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5574,7 +5575,7 @@ begin
     AssertFalse('An error of a finally clause must be reported', res.Success);
     AssertEquals('An error of a finally clause replaces the pending one', 'from finally', res.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5601,7 +5602,7 @@ begin
     AssertFalse('An uncaught error object must be reported', res.Success);
     AssertEquals('An uncaught error object reports its message', 'Error: boom', res.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5620,7 +5621,7 @@ begin
     AssertFalse('An uncaught error stops the script', res.Success);
     AssertEquals('An uncaught error reports its value', '7', res.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5656,7 +5657,7 @@ begin
     res := engine.Execute('r;');
     AssertEquals('A rejected promise can be awaited inside a try', 'bad', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -5673,10 +5674,10 @@ begin
       AssertTrue('A try without a catch and without a finally must be rejected',
         parser.HasErrors());
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 
   parser := TFloriaJSParser.Create('throw;');
@@ -5685,10 +5686,10 @@ begin
     try
       AssertTrue('A throw without a value must be rejected', parser.HasErrors());
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 
   parser := TFloriaJSParser.Create('try { throw "x"; } catch (e) { } finally { }');
@@ -5704,36 +5705,36 @@ begin
       AssertEquals('The catch clause binds a parameter', 'e', tryStmt.CatchParam);
       AssertTrue('The try statement holds a finally clause', tryStmt.FinallyBlock <> nil);
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
 procedure TFloriaJSTryCatchTest.TestTryDoesNotLeak();
 var
   ctx: TFloriaJSContext;
-  objects, environments: Integer;
-  i: Integer;
+  objects, environments: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('try { throw "x"; } catch (e) { }');
-    objects := ctx.Heap.GetObjectCount;
-    environments := ctx.Heap.GetEnvironmentCount;
+    objects := ctx.Heap.GetObjectCount();
+    environments := ctx.Heap.GetEnvironmentCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('try { throw "x"; } catch (e) { } finally { }');
 
     AssertTrue('Repeated try statements must not accumulate objects (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
     AssertTrue('Repeated try statements must not accumulate environments (' +
-      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = environments);
+      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = environments);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5742,59 +5743,59 @@ end;
 procedure TFloriaJSReclamationTest.TestUnreachableObjectIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  objects: Integer;
-  i: Integer;
+  objects: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('var tmp = {}; tmp = null;');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('var tmp = {}; tmp = null;');
 
     AssertTrue('Unreachable objects must not accumulate (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSReclamationTest.TestUnreachableArrayIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  objects: Integer;
-  i: Integer;
+  objects: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('var tmp = [1, 2, 3]; tmp = null;');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('var tmp = [1, 2, 3]; tmp = null;');
 
     AssertTrue('Unreachable arrays must not accumulate (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSReclamationTest.TestFunctionDeclarationIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  objects: Integer;
-  i: Integer;
+  objects: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     { Every declaration replaces the previous one, so the function that is
       replaced must be reclaimed. }
     ctx.Evaluate('function f() { return 1; }');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('function f() { return 1; }');
@@ -5804,23 +5805,23 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Replaced function declarations must not accumulate (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSReclamationTest.TestFunctionExpressionIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  objects: Integer;
-  i: Integer;
+  objects: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('var f = function () { return 1; };');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('var f = function () { return 1; };');
@@ -5830,32 +5831,32 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Replaced function expressions must not accumulate (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSReclamationTest.TestObjectWithFunctionIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  objects: Integer;
-  i: Integer;
+  objects: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('var tmp = {}; tmp.f = function () { return 1; }; tmp = null;');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('var tmp = {}; tmp.f = function () { return 1; }; tmp = null;');
 
     AssertTrue('Objects with a function must not accumulate (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5874,7 +5875,7 @@ begin
     AssertEquals('A reachable object must survive the reclamation', '7',
       ctx.Evaluate('keep.value;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5882,7 +5883,7 @@ procedure TFloriaJSReclamationTest.TestValueHandedToTheHostSurvivesUntilReleased
 var
   ctx: TFloriaJSContext;
   val: TFloriaJSValue;
-  objects: Integer;
+  objects: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -5891,35 +5892,35 @@ begin
       val.IsObject() and (val.ObjVal <> nil));
 
     { The host holds on to the value, so it must not be reclaimed. }
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
     ctx.Evaluate('0;');
     AssertTrue('A value that was handed out must not be reclaimed (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
     AssertTrue('A value that was handed out must be pinned', val.ObjVal.Pinned);
 
     { The host gives the value back, so it becomes reclaimable. }
     ctx.ReleaseValue(val);
     ctx.Evaluate('0;');
     AssertTrue('A value that was given back must be reclaimable (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount < objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() < objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSReclamationTest.TestBlockScopedFunctionIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  environments: Integer;
-  i: Integer;
+  environments: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('{ function inner() { return 1; } }');
     ctx.Evaluate('0;');
-    environments := ctx.Heap.GetEnvironmentCount;
+    environments := ctx.Heap.GetEnvironmentCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('{ function inner() { return 1; } }');
@@ -5929,25 +5930,25 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Functions declared in a block must not keep its scope alive (' +
-      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = environments);
+      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = environments);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSReclamationTest.TestFunctionDeclaredInLoopBodyIsReclaimed();
 var
   ctx: TFloriaJSContext;
-  environments: Integer;
-  i: Integer;
+  environments: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate(
       'for (var j = 0; j < 3; j++) { function inner() { return 1; } }');
     ctx.Evaluate('0;');
-    environments := ctx.Heap.GetEnvironmentCount;
+    environments := ctx.Heap.GetEnvironmentCount();
 
     for i := 1 to 200 do
       ctx.Evaluate(
@@ -5956,10 +5957,10 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Functions declared in a loop body must not keep its scope alive (' +
-      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = environments);
+      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = environments);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -5981,7 +5982,7 @@ begin
         'function C() { this.kind = "changed"; }' +
         'var c = new C(); c.kind;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6001,7 +6002,7 @@ begin
         'function Empty() {}' +
         '(new Empty()).missing;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6026,7 +6027,7 @@ begin
     AssertEquals('Every function must expose a prototype object', 'object',
       ctx.Evaluate('function T() {} typeof T.prototype;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6041,7 +6042,7 @@ begin
         'function R() { this.a = 1; return { a: 9 }; }' +
         '(new R()).a;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6056,7 +6057,7 @@ begin
         'function R() { this.a = 5; return 99; }' +
         '(new R()).a;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6076,7 +6077,7 @@ begin
         'function C() { this.v = 4; }' +
         'new C().v;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6095,7 +6096,7 @@ begin
     AssertEquals('A construction can be used as an ordinary expression', '1',
       ctx.Evaluate('var o = new Object(); 1;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6113,7 +6114,7 @@ begin
       ctx.Evaluate(
         'try { var x = 1; new x; } catch (e) { e.message; }').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6128,15 +6129,15 @@ begin
         'var o = { n: 4, m: function () { return this.n; } };' +
         'o.m();').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSConstructionTest.TestNewDoesNotAccumulateObjects();
 var
   ctx: TFloriaJSContext;
-  objects, environments: Integer;
-  i: Integer;
+  objects, environments: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -6144,8 +6145,8 @@ begin
       baseline is measured. }
     ctx.Evaluate('function C() { this.v = 1; } var obj = new C(); obj = null;');
     ctx.Evaluate('0;');
-    objects := ctx.Heap.GetObjectCount;
-    environments := ctx.Heap.GetEnvironmentCount;
+    objects := ctx.Heap.GetObjectCount();
+    environments := ctx.Heap.GetEnvironmentCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('var obj = new C(); obj = null;');
@@ -6153,21 +6154,21 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Constructed objects must not accumulate (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
     AssertTrue('Constructor calls must not accumulate environments (' +
-      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = environments);
+      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = environments);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSConstructionTest.TestPrototypeIsReclaimedWithItsFunction();
 var
   ctx: TFloriaJSContext;
-  objects: Integer;
-  i: Integer;
+  objects: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -6178,7 +6179,7 @@ begin
       'C.prototype.m = function () { return this.v; };' +
       'C = null;');
     ctx.Evaluate('0;');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
 
     for i := 1 to 300 do
       ctx.Evaluate(
@@ -6189,10 +6190,10 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Prototypes must be reclaimed with their function (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6223,7 +6224,7 @@ begin
     AssertEquals('the mutation order must be reflected in the array', '0-2-3',
       ctx.Evaluate('a.join("-");').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6251,7 +6252,7 @@ begin
     AssertEquals('reverse must reverse the array in place', '3,2,1',
       ctx.Evaluate('[1, 2, 3].reverse().join(",");').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6276,7 +6277,7 @@ begin
     AssertEquals('includes must find NaN', 'true',
       ctx.Evaluate('[1, NaN].includes(NaN);').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6305,7 +6306,7 @@ begin
       ctx.Evaluate(
         '[1, 2, 3].reduce(function (a, b) { return a + b; });').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6339,7 +6340,7 @@ begin
     AssertEquals('findIndex must return the position', '1',
       ctx.Evaluate('[1, 2, 3].findIndex(function (x) { return x > 1; });').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6365,7 +6366,7 @@ begin
     AssertEquals('splice must insert the replacement elements in place', '1,9,8,4',
       ctx.Evaluate('a.join(",");').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6403,7 +6404,7 @@ begin
     AssertEquals('Array(a, b) must collect its arguments', '2',
       ctx.Evaluate('Array(1, 2).length;').StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6481,22 +6482,22 @@ begin
       ).StringValue);
 
     AssertTrue('reduce over an empty array must throw',
-      Pos('TypeError', ctx.Evaluate('[,].reduce(function (acc, v) { return acc + v; });').ErrorMessage) > 0);
+      Pos('TypeError', ctx.Evaluate('[,].reduce(function (acc, v) { return acc + v; });').ErrorMessage) >= 0);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSArrayMethodsTest.TestArrayLengthMutationDoesNotLeak();
 var
   ctx: TFloriaJSContext;
-  objectsBaseline, objectsWithElements, i: Integer;
+  objectsBaseline, objectsWithElements, i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
     ctx.Evaluate('var a = [1, 2, 3, 4];');
     ctx.Evaluate('0;');
-    objectsBaseline := ctx.Heap.GetObjectCount;
+    objectsBaseline := ctx.Heap.GetObjectCount();
 
     { Repeated growth and truncation must not accumulate objects. }
     for i := 1 to 200 do
@@ -6504,31 +6505,31 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Length mutation must not accumulate objects (' +
-      IntToStr(objectsBaseline) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objectsBaseline);
+      IntToStr(objectsBaseline) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objectsBaseline);
 
     { Truncation releases the elements the array owned. }
     ctx.Evaluate(
       'var boxed = [];' +
       'for (var i = 0; i < 10; i++) { boxed.push({ n: i }); }');
     ctx.Evaluate('0;');
-    objectsWithElements := ctx.Heap.GetObjectCount;
+    objectsWithElements := ctx.Heap.GetObjectCount();
 
     ctx.Evaluate('boxed.length = 0;');
     ctx.Evaluate('0;');
     AssertTrue('Truncating length must release the dropped elements (' +
-      IntToStr(objectsWithElements) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount < objectsWithElements);
+      IntToStr(objectsWithElements) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() < objectsWithElements);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
 procedure TFloriaJSArrayMethodsTest.TestArrayCallbacksDoNotAccumulateObjects();
 var
   ctx: TFloriaJSContext;
-  objects, environments: Integer;
-  i: Integer;
+  objects, environments: Int32;
+  i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -6539,8 +6540,8 @@ begin
       'var f = function (x) { return x * 2; };' +
       'a.map(f);');
     ctx.Evaluate('0;');
-    objects := ctx.Heap.GetObjectCount;
-    environments := ctx.Heap.GetEnvironmentCount;
+    objects := ctx.Heap.GetObjectCount();
+    environments := ctx.Heap.GetEnvironmentCount();
 
     for i := 1 to 200 do
       ctx.Evaluate('a.map(f).join(",");');
@@ -6548,13 +6549,13 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Array callbacks must not accumulate objects (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
     AssertTrue('Array callbacks must not accumulate environments (' +
-      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = environments);
+      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = environments);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -6582,7 +6583,7 @@ begin
     AssertEquals('Arithmetic calculation matches expected', 150.0, res.NumVal, 0.0001);
 
     // String concatenation: "hello " + "world"
-    code.Free();
+    code := nil;
     code := TFloriaJSBytecode.Create('str_concat');
     code.Emit(opConst, code.AddStringConstant('hello '));
     code.Emit(opConst, code.AddStringConstant('world'));
@@ -6593,8 +6594,8 @@ begin
     AssertTrue('Concat result is string', res.IsString());
     AssertEquals('Concat value matches expected', 'hello world', res.StrVal);
   finally
-    code.Free();
-    vm.Free();
+    code := nil;
+    vm := nil;
   end;
 end;
 
@@ -6603,7 +6604,7 @@ var
   code: TFloriaJSBytecode;
   vm: TFloriaJSVM;
   res: TFloriaJSValue;
-  aIdx, bIdx, cIdx: Integer;
+  aIdx, bIdx, cIdx: Int32;
 begin
   code := TFloriaJSBytecode.Create('locals');
   vm := TFloriaJSVM.Create();
@@ -6631,8 +6632,8 @@ begin
     AssertTrue('Locals result is number', res.IsNumber());
     AssertEquals('Locals subtraction result', 34.0, res.NumVal, 0.0001);
   finally
-    code.Free();
-    vm.Free();
+    code := nil;
+    vm := nil;
   end;
 end;
 
@@ -6641,8 +6642,8 @@ var
   code: TFloriaJSBytecode;
   vm: TFloriaJSVM;
   res: TFloriaJSValue;
-  iIdx: Integer;
-  loopStart, jumpIfFalseIdx: Integer;
+  iIdx: Int32;
+  loopStart, jumpIfFalseIdx: Int32;
 begin
   code := TFloriaJSBytecode.Create('loop');
   vm := TFloriaJSVM.Create();
@@ -6674,8 +6675,8 @@ begin
     AssertTrue('Loop counter result is number', res.IsNumber());
     AssertEquals('Loop counter reached 5', 5.0, res.NumVal, 0.0001);
   finally
-    code.Free();
-    vm.Free();
+    code := nil;
+    vm := nil;
   end;
 end;
 
@@ -6684,7 +6685,7 @@ var
   mainCode, subCode: TFloriaJSBytecode;
   vm: TFloriaJSVM;
   res: TFloriaJSValue;
-  fnIdx: Integer;
+  fnIdx: Int32;
 begin
   mainCode := TFloriaJSBytecode.Create('main');
   subCode := TFloriaJSBytecode.Create('add');
@@ -6716,8 +6717,8 @@ begin
     AssertTrue('Function call result is number', res.IsNumber());
     AssertEquals('Function call returned 300', 300.0, res.NumVal, 0.0001);
   finally
-    mainCode.Free();
-    vm.Free();
+    mainCode := nil;
+    vm := nil;
   end;
 end;
 
@@ -6744,8 +6745,8 @@ begin
     AssertTrue('Object property is number', res.IsNumber());
     AssertEquals('Object property read matches 99', 99.0, res.NumVal, 0.0001);
   finally
-    code.Free();
-    vm.Free();
+    code := nil;
+    vm := nil;
   end;
 end;
 
@@ -6754,7 +6755,7 @@ var
   code: TFloriaJSBytecode;
   vm: TFloriaJSVM;
   res: TFloriaJSValue;
-  tryIdx, catchTarget: Integer;
+  tryIdx, catchTarget: Int32;
 begin
   code := TFloriaJSBytecode.Create('try_catch');
   vm := TFloriaJSVM.Create();
@@ -6779,8 +6780,8 @@ begin
     AssertTrue('Catch returned string', res.IsString());
     AssertEquals('Caught error string matches', 'caught: error_msg', res.StrVal);
   finally
-    code.Free();
-    vm.Free();
+    code := nil;
+    vm := nil;
   end;
 end;
 
@@ -6794,7 +6795,7 @@ var
   env: TFloriaJSEnvironment;
   res: TFloriaJSValue;
 
-  function Run(const AScript: string): TFloriaJSValue;
+  function RunCompiled(const AScript: string): TFloriaJSValue;
   begin
     parser := TFloriaJSParser.Create(AScript);
     try
@@ -6807,10 +6808,10 @@ var
           code.Release();
         end;
       finally
-        prog.Free();
+        prog := nil;
       end;
     finally
-      parser.Free();
+      parser := nil;
     end;
   end;
 
@@ -6821,64 +6822,64 @@ begin
   vm.GlobalEnv := env;
   try
     // 1. Basic Arithmetic via compiler
-    res := Run('var a = 10, b = 25; a + b;');
+    res := RunCompiled('var a = 10, b = 25; a + b;');
     AssertTrue('Compiled script result is number', res.IsNumber());
     AssertEquals('Compiled arithmetic sum', 35.0, res.NumVal, 0.0001);
 
     // 2. Loop & Accumulator
-    res := Run('var sum = 0; for (var i = 1; i <= 10; i = i + 1) sum = sum + i; sum;');
+    res := RunCompiled('var sum = 0; for (var i = 1; i <= 10; i = i + 1) sum = sum + i; sum;');
     AssertTrue('Compiled loop result is number', res.IsNumber());
     AssertEquals('Compiled loop sum 1..10', 55.0, res.NumVal, 0.0001);
 
     // 3. User Function & Recursion (Factorial)
-    res := Run('function factorial(n) { if (n <= 1) return 1; return n * factorial(n - 1); } factorial(5);');
+    res := RunCompiled('function factorial(n) { if (n <= 1) return 1; return n * factorial(n - 1); } factorial(5);');
     AssertTrue('Compiled factorial result is number', res.IsNumber());
     AssertEquals('Compiled factorial(5) == 120', 120.0, res.NumVal, 0.0001);
 
     // 4. Object Literal & Property Access
-    res := Run('var o = { x: 10, y: 20 }; o.x + o.y;');
+    res := RunCompiled('var o = { x: 10, y: 20 }; o.x + o.y;');
     AssertTrue('Compiled object sum is number', res.IsNumber());
     AssertEquals('Compiled object property sum', 30.0, res.NumVal, 0.0001);
 
     // 5. Arrow Function
-    res := Run('var mult = (x, y) => x * y; mult(6, 7);');
+    res := RunCompiled('var mult = (x, y) => x * y; mult(6, 7);');
     AssertTrue('Compiled arrow function result is number', res.IsNumber());
     AssertEquals('Compiled arrow function product', 42.0, res.NumVal, 0.0001);
 
     // 6. Try / Catch
-    res := Run('try { throw "boom"; } catch (e) { "caught:" + e; }');
+    res := RunCompiled('try { throw "boom"; } catch (e) { "caught:" + e; }');
     AssertTrue('Compiled try/catch result is string', res.IsString());
     AssertEquals('Compiled try/catch caught message', 'caught:boom', res.StrVal);
 
     // 7. Switch Statement
-    res := Run('var x = 2, out = ""; switch (x) { case 1: out = "one"; break; case 2: out = "two"; break; default: out = "def"; } out;');
+    res := RunCompiled('var x = 2, out = ""; switch (x) { case 1: out = "one"; break; case 2: out = "two"; break; default: out = "def"; } out;');
     AssertTrue('Compiled switch result is string', res.IsString());
     AssertEquals('Compiled switch matched case', 'two', res.StrVal);
 
-    res := Run('var x = 99, out = ""; switch (x) { case 1: out = "one"; break; default: out = "def"; } out;');
+    res := RunCompiled('var x = 99, out = ""; switch (x) { case 1: out = "one"; break; default: out = "def"; } out;');
     AssertEquals('Compiled switch default case', 'def', res.StrVal);
 
     // 8. For..of Statement
-    res := Run('var sum = 0; for (const x of [10, 20, 30]) sum = sum + x; sum;');
+    res := RunCompiled('var sum = 0; for (const x of [10, 20, 30]) sum = sum + x; sum;');
     AssertTrue('Compiled for..of array result is number', res.IsNumber());
     AssertEquals('Compiled for..of array sum', 60.0, res.NumVal, 0.0001);
 
-    res := Run('var chars = ""; for (const ch of "abc") chars = chars + ch + "-"; chars;');
+    res := RunCompiled('var chars = ""; for (const ch of "abc") chars = chars + ch + "-"; chars;');
     AssertEquals('Compiled for..of string result', 'a-b-c-', res.StrVal);
 
     // 9. For..in Statement
-    res := Run('var o = { a: 1, b: 2 }, keys = ""; for (var k in o) keys = keys + k + ";"; keys;');
+    res := RunCompiled('var o = { a: 1, b: 2 }, keys = ""; for (var k in o) keys = keys + k + ";"; keys;');
     AssertTrue('Compiled for..in result is string', res.IsString());
     AssertEquals('Compiled for..in keys', 'a;b;', res.StrVal);
 
     // 10. Labeled Break Statement
-    res := Run('var hit = 0; outer: for (var i = 0; i < 5; i = i + 1) { for (var j = 0; j < 5; j = j + 1) { if (i == 2 && j == 1) break outer; hit = hit + 1; } } hit;');
+    res := RunCompiled('var hit = 0; outer: for (var i = 0; i < 5; i = i + 1) { for (var j = 0; j < 5; j = j + 1) { if (i == 2 && j == 1) break outer; hit = hit + 1; } } hit;');
     AssertTrue('Compiled labeled break result is number', res.IsNumber());
     AssertEquals('Compiled labeled break count', 11.0, res.NumVal, 0.0001);
   finally
-    env.Free();
-    compiler.Free();
-    vm.Free();
+    env := nil;
+    compiler := nil;
+    vm := nil;
   end;
 end;
 
@@ -6930,7 +6931,7 @@ begin
     );
     AssertTrue('Map forEach and keys/values iteration', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -6969,7 +6970,7 @@ begin
     );
     AssertTrue('Set forEach iteration', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7007,7 +7008,7 @@ begin
     );
     AssertTrue('Date.parse ISO string', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7045,7 +7046,7 @@ begin
     );
     AssertTrue('Well-known symbols exist', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7105,7 +7106,7 @@ begin
     );
     AssertTrue('String.prototype.split with regex separator', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7146,7 +7147,7 @@ begin
     );
     AssertTrue('setTimeout returns id and clearTimeout cancels', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7182,7 +7183,7 @@ begin
     res := context.Evaluate('timerLog.length === 2;');
     AssertTrue('fired timers are not executed again', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7217,7 +7218,7 @@ begin
     AssertTrue('a due timer can be cancelled before it runs', res.BooleanValue);
     AssertEquals('cancelled timers leave no pending work', 0, context.PendingTimerCount());
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7226,7 +7227,7 @@ var
   engine: TFloriaJSEngine;
   context: TFloriaJSContext;
   res: TFloriaJSResult;
-  guard: Integer;
+  guard: Int32;
 begin
   engine := TFloriaJSEngine.Create();
   try
@@ -7249,7 +7250,7 @@ begin
     AssertTrue('zero-delay interval ran exactly three times', res.BooleanValue);
     AssertEquals('clearInterval removed the repeating timer', 0, context.PendingTimerCount());
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7280,7 +7281,7 @@ begin
     res := second.Evaluate('timerLog.length === 1 && timerLog[0] === "two";');
     AssertTrue('second context callback ran in the second context', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7297,7 +7298,7 @@ begin
   );
   AssertEquals('long timer is pending at shutdown', 1, context.PendingTimerCount());
   AssertTrue('pending work is visible to the host', context.HasPendingWork());
-  engine.Free();
+  engine := nil;
   { Reaching this point without a crash or double-release is the assertion. }
 end;
 
@@ -7315,7 +7316,7 @@ begin
     res := context.Evaluate('legacyLog.length === 1 && legacyLog[0] === "legacy";');
     AssertTrue('legacy FloriaJSProcessTimers uses the context-owned queue', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7333,7 +7334,7 @@ begin
     context := engine.DefaultContext;
 
     value := context.EvaluateReentrant('var nestedValue = 41; nestedValue + 1;');
-    AssertEquals('re-entrant evaluation returns its completion value', 42.0, value.ToNumber());
+    AssertEquals('re-entrant evaluation returns its completion value', 42.0, value.ToNumber(), 0.0001);
 
     thrownName := '';
     try
@@ -7355,7 +7356,7 @@ begin
     end;
     AssertEquals('parse errors become catchable SyntaxErrors', 'SyntaxError', thrownName);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7374,13 +7375,13 @@ begin
     );
 
     res := context.Evaluate('reentrantLog.length;');
-    AssertEquals('re-entrant evaluation does not drain the microtask queue', 0.0, res.NumberValue);
+    AssertEquals('re-entrant evaluation does not drain the microtask queue', 0.0, res.NumberValue, 0.0001);
 
     context.DrainPromiseJobs();
     res := context.Evaluate('reentrantLog.length;');
-    AssertEquals('the queued job still runs when the host drains it', 1.0, res.NumberValue);
+    AssertEquals('the queued job still runs when the host drains it', 1.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7433,13 +7434,13 @@ begin
     res := engine.Execute('let own = own;');
     AssertFalse('a let initializer cannot read itself', res.Success);
     AssertTrue('self-read reports the temporal dead zone',
-      Pos('before initialization', res.ErrorMessage) > 0);
+      Pos('before initialization', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var t = []; try { typeof missingLater; } catch (e) { t.push(e.name); } let missingLater = 1; t[0];');
     AssertTrue('typeof does not bypass the temporal dead zone', res.Success);
     AssertEquals('typeof on a TDZ binding throws ReferenceError', 'ReferenceError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7464,7 +7465,7 @@ begin
     AssertEquals('inner let shadows the outer binding even before initialization',
       'ReferenceError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7484,7 +7485,7 @@ begin
     AssertEquals('for initializer cannot read its own binding',
       'ReferenceError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7505,7 +7506,7 @@ begin
     AssertTrue('return newline parses', res.Success);
     AssertTrue('return followed by a newline returns undefined', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7524,9 +7525,9 @@ begin
     );
     AssertFalse('throw followed by a newline is rejected', res.Success);
     AssertTrue('the error explains the illegal newline',
-      Pos('Illegal newline after throw', res.ErrorMessage) > 0);
+      Pos('Illegal newline after throw', res.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7547,7 +7548,7 @@ begin
     AssertTrue('postfix newline parses', res.Success);
     AssertEquals('the line break ends x and keeps --y prefix', '1,9', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7564,9 +7565,9 @@ begin
       'a + b;'
     );
     AssertTrue('line breaks terminate var declarations', res.Success);
-    AssertEquals('both declarations were evaluated', 3.0, res.NumberValue);
+    AssertEquals('both declarations were evaluated', 3.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7580,9 +7581,9 @@ begin
     res := engine.Execute('var a = 1 var b = 2;');
     AssertFalse('adjacent same-line statements still need a semicolon', res.Success);
     AssertTrue('the parser reports the missing separator',
-      Pos('Expected '';''', res.ErrorMessage) > 0);
+      Pos('Expected '';''', res.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7595,13 +7596,13 @@ begin
   try
     res := engine.Execute('"use strict"; strictUndeclared = 1;');
     AssertFalse('strict assignment to an undeclared name fails', res.Success);
-    AssertTrue('the failure is a ReferenceError', Pos('ReferenceError', res.ErrorMessage) > 0);
+    AssertTrue('the failure is a ReferenceError', Pos('ReferenceError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('sloppyUndeclared = 1; sloppyUndeclared;');
     AssertTrue('non-strict assignment still creates a global', res.Success);
-    AssertEquals('the sloppy binding is visible', 1.0, res.NumberValue);
+    AssertEquals('the sloppy binding is visible', 1.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7617,9 +7618,9 @@ begin
 
     res := engine.Execute('"use strict"; function duplicate(a, a) { return a; }');
     AssertFalse('duplicate parameters are rejected in strict code', res.Success);
-    AssertTrue('the early error names duplicates', Pos('Duplicate parameter name', res.ErrorMessage) > 0);
+    AssertTrue('the early error names duplicates', Pos('Duplicate parameter name', res.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7637,9 +7638,9 @@ begin
       'new StrictClass().method();'
     );
     AssertFalse('class methods run in strict mode', res.Success);
-    AssertTrue('the class-method assignment is a ReferenceError', Pos('ReferenceError', res.ErrorMessage) > 0);
+    AssertTrue('the class-method assignment is a ReferenceError', Pos('ReferenceError', res.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7657,7 +7658,7 @@ begin
     AssertTrue('an empty array equals false after coercion', res.BooleanValue);
 
     res := engine.Execute('({ valueOf: function() { return 5; } }) + 2;');
-    AssertEquals('valueOf is used by addition', 7.0, res.NumberValue);
+    AssertEquals('valueOf is used by addition', 7.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('var o = { toString: function() { return "x"; } }; "" + o;');
     AssertEquals('toString is consulted for string addition', 'x', res.StringValue);
@@ -7665,7 +7666,7 @@ begin
     res := engine.Execute('[2] < 3;');
     AssertTrue('relational comparison coerces objects', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7693,7 +7694,7 @@ begin
     AssertEquals('global bindings and object properties stay in sync',
       '1,2,3,function,undefined', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7717,7 +7718,7 @@ begin
     AssertEquals('plain calls use the global object, strict and methods keep their receiver',
       'true,true,true', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7742,9 +7743,9 @@ begin
       '1,false,false,false,1,false', res.StringValue);
 
     res := engine.Execute('Object.keys({x:1}).length;');
-    AssertEquals('ordinary properties remain enumerable', 1.0, res.NumberValue);
+    AssertEquals('ordinary properties remain enumerable', 1.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7779,7 +7780,7 @@ begin
     AssertEquals('freeze blocks writes and deletes',
       '1,false,1,true', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7792,7 +7793,7 @@ begin
   try
     res := engine.Execute('String.fromCodePoint(0x1F600).length;');
     AssertTrue('astral length script succeeds', res.Success);
-    AssertEquals('an astral code point has two UTF-16 code units', 2.0, res.NumberValue);
+    AssertEquals('an astral code point has two UTF-16 code units', 2.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('String.fromCodePoint(0x1F600).charCodeAt(0) + "," + String.fromCodePoint(0x1F600).charCodeAt(1);');
     AssertTrue('surrogate code units script succeeds', res.Success);
@@ -7808,13 +7809,13 @@ begin
 
     res := engine.Execute('Array.from("a" + String.fromCodePoint(0x1F600) + "b").length;');
     AssertTrue('string iterator script succeeds', res.Success);
-    AssertEquals('for-of/Array.from yields code points, not code units', 3.0, res.NumberValue);
+    AssertEquals('for-of/Array.from yields code points, not code units', 3.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('"\u00e9".length + "," + "\u00e9".charCodeAt(0);');
     AssertTrue('BMP code unit script succeeds', res.Success);
     AssertEquals('BMP characters count as one unit', '1,233', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7843,7 +7844,7 @@ begin
     AssertEquals('await suspends and resumes in order',
       'start,42,boom,done', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7885,7 +7886,7 @@ begin
     AssertEquals('nested block bindings survive multiple awaits', '3,1',
       res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7913,7 +7914,7 @@ begin
     AssertEquals('for await awaits values and async iterators',
       '1,2,3,10,20', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7945,7 +7946,7 @@ begin
     AssertTrue('ArrayBuffer helpers succeed', res.Success);
     AssertEquals('isView and buffer identity', 'true,false,false', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7972,7 +7973,7 @@ begin
     AssertEquals('Reflect and weak collections work',
       '3,true,a,b,42,7,5,true', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -7996,9 +7997,9 @@ begin
       res.StringValue);
 
     res := second.Evaluate('var shared = 2; shared;');
-    AssertEquals('second realm owns its binding', 2.0, res.NumberValue);
+    AssertEquals('second realm owns its binding', 2.0, res.NumberValue, 0.0001);
     res := first.Evaluate('shared;');
-    AssertEquals('first realm keeps its binding', 1.0, res.NumberValue);
+    AssertEquals('first realm keeps its binding', 1.0, res.NumberValue, 0.0001);
 
     AssertTrue('each realm has its own global object',
       first.GetGlobal('globalThis').ObjVal <> second.GetGlobal('globalThis').ObjVal);
@@ -8007,7 +8008,7 @@ begin
     AssertFalse('Array prototype identity is realm-local',
       first.GetGlobal('Array').ObjVal = second.GetGlobal('Array').ObjVal);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8025,19 +8026,19 @@ begin
 
     value := second.EvaluateReentrant('var realmLocal = 5; realmLocal * 2;');
     AssertEquals('re-entrant realm evaluation returns its value', 10.0,
-      value.ToNumber());
+      value.ToNumber(), 0.0001);
 
     res := first.Evaluate('typeof realmLocal;');
     AssertEquals('realm-local binding stays out of the caller realm',
       'undefined', res.StringValue);
 
     res := first.Evaluate('var callerLocal = 9; callerLocal;');
-    AssertEquals('caller realm is unchanged', 9.0, res.NumberValue);
+    AssertEquals('caller realm is unchanged', 9.0, res.NumberValue, 0.0001);
     res := second.Evaluate('typeof callerLocal;');
     AssertEquals('caller binding stays out of the realm',
       'undefined', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8071,7 +8072,7 @@ begin
     AssertTrue('cross-realm Array.from succeeds', res.Success);
     AssertTrue('Array.from uses the constructor realm default', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8119,7 +8120,7 @@ begin
     AssertEquals('for await consumes async generator values', '1,2',
       res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8154,7 +8155,7 @@ begin
     AssertTrue('object result from Symbol.toPrimitive throws', res.Success);
     AssertEquals('object result is a TypeError', 'TypeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8167,56 +8168,56 @@ begin
   try
     res := engine.Execute('"use strict"; 0123;');
     AssertFalse('strict legacy octal is rejected', res.Success);
-    AssertTrue('octal error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('octal error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('"use strict"; delete x;');
     AssertFalse('strict delete of an identifier is rejected', res.Success);
-    AssertTrue('delete error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('delete error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('"use strict"; var eval = 1;');
     AssertFalse('strict eval binding is rejected', res.Success);
-    AssertTrue('eval binding error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('eval binding error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('"use strict"; function arguments() {}');
     AssertFalse('strict arguments binding is rejected', res.Success);
-    AssertTrue('arguments binding error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('arguments binding error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('"use strict"; try {} catch (eval) {}');
     AssertFalse('strict catch binding is rejected', res.Success);
-    AssertTrue('catch binding error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('catch binding error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('0123;');
     AssertTrue('sloppy legacy octal still parses', res.Success);
-    AssertEquals('sloppy legacy octal keeps its octal value', 83.0, res.NumberValue);
+    AssertEquals('sloppy legacy octal keeps its octal value', 83.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('08;');
     AssertTrue('sloppy non-octal decimal parses', res.Success);
-    AssertEquals('sloppy non-octal decimal keeps its decimal value', 8.0, res.NumberValue);
+    AssertEquals('sloppy non-octal decimal keeps its decimal value', 8.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('"use strict"; "\1";');
     AssertFalse('strict legacy octal escape is rejected', res.Success);
-    AssertTrue('octal escape error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('octal escape error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('"\1".charCodeAt(0);');
     AssertTrue('sloppy legacy octal escape parses', res.Success);
-    AssertEquals('sloppy legacy octal escape keeps its value', 1.0, res.NumberValue);
+    AssertEquals('sloppy legacy octal escape keeps its value', 1.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('`\1`;');
     AssertFalse('template octal escape is rejected', res.Success);
-    AssertTrue('template octal escape error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('template octal escape error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('"use strict"; "\0";');
     AssertTrue('strict NUL escape is allowed', res.Success);
 
     res := engine.Execute('"use strict"; var implements = 1;');
     AssertFalse('strict future reserved word is rejected', res.Success);
-    AssertTrue('reserved word error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('reserved word error is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var implements = 1; implements;');
     AssertTrue('sloppy future reserved word parses', res.Success);
-    AssertEquals('sloppy future reserved word value', 1.0, res.NumberValue);
+    AssertEquals('sloppy future reserved word value', 1.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8250,7 +8251,7 @@ begin
     AssertTrue('SharedArrayBuffer slice succeeds', res.Success);
     AssertTrue('slice returns a SharedArrayBuffer', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8291,7 +8292,7 @@ begin
     AssertTrue('Proxy.revocable script succeeds', res.Success);
     AssertEquals('revoked proxy throws TypeError', '1,TypeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8324,7 +8325,7 @@ begin
     AssertEquals('waitAsync returns the expected result shape',
       'false,not-equal,true,function', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8362,7 +8363,7 @@ begin
     AssertTrue('Proxy ownKeys invariant script succeeds', res.Success);
     AssertEquals('Proxy ownKeys invariant throws TypeError', 'TypeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8389,7 +8390,7 @@ begin
     AssertTrue('primitive String constructor script succeeds', res.Success);
     AssertTrue('primitive String constructor is String', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8414,7 +8415,7 @@ begin
     AssertEquals('Promise.all reactions follow the microtask order',
       '1,2,3,4,5', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8434,7 +8435,7 @@ begin
     AssertEquals('Proxy has falls back to the prototype chain',
       'true,false', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8461,7 +8462,7 @@ begin
     AssertEquals('array length accepts the 2^32-1 boundary',
       4294967295.0, res.NumberValue, 0.5);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8523,7 +8524,7 @@ begin
     AssertEquals('eval let/const stay scoped while var reaches the caller',
       'undefined,ok,3,undefined', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8547,7 +8548,7 @@ begin
     AssertEquals('slots, closures, eval, arguments, typeof, and delete agree',
       '5,7,5,3:1,number,false', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8573,25 +8574,25 @@ begin
       '4294967295,,fraction,negative,big,not-an-index,true,false',
       res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
 procedure TFloriaJSPhase10Test.TestCompactValueRepresentation();
 var
-  value: TFloriaJSValue;
+  value: floria.js.value.TFloriaJSValue;
 begin
   AssertEquals('value record stays compact', 32, SizeOf(TFloriaJSValue));
 
   value := JSMakeBoolean(True);
-  AssertTrue('boolean value is truthy', value.BoolVal);
-  value.BoolVal := False;
-  AssertFalse('boolean compatibility setter updates the value', value.BoolVal);
+  AssertTrue('boolean value is truthy', value.GetBoolVal());
+  JSSetBoolVal(value, False);
+  AssertFalse('boolean compatibility setter updates the value', value.GetBoolVal());
 
   value := JSMakeNumber(0);
-  AssertFalse('zero is falsy', value.BoolVal);
+  AssertFalse('zero is falsy', value.GetBoolVal());
   value := JSMakeNumber(2);
-  AssertTrue('non-zero number is truthy', value.BoolVal);
+  AssertTrue('non-zero number is truthy', value.GetBoolVal());
 end;
 
 procedure TFloriaJSPhase10Test.TestInlinePropertyCaches();
@@ -8620,7 +8621,7 @@ begin
     AssertEquals('caches preserve shape changes, prototypes, accessors, and key order',
       '202,7,5,b:c,_x:x', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8655,7 +8656,7 @@ begin
     AssertTrue('normalize form validation script succeeds', res.Success);
     AssertEquals('invalid normalization form is a RangeError', 'RangeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8707,7 +8708,7 @@ begin
     AssertTrue('symbol Error message script succeeds', res.Success);
     AssertEquals('a Symbol Error message throws TypeError', 'TypeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8760,7 +8761,7 @@ begin
     AssertEquals('allSettled, any, AggregateError, queueMicrotask surface',
       'function|function|2|function', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8803,7 +8804,7 @@ begin
     AssertTrue('non-callable toString script succeeds', res.Success);
     AssertEquals('non-callable this throws TypeError', 'TypeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -8811,7 +8812,7 @@ procedure TFloriaJSPhase10Test.TestPrototypeConstructorBackReference();
 var
   ctx: TFloriaJSContext;
   res: TFloriaJSResult;
-  objects, i: Integer;
+  objects, i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -8846,15 +8847,15 @@ begin
     { A function and its prototype must still be reclaimed together. }
     ctx.Evaluate('function Temp() {} Temp = null;');
     ctx.Evaluate('0;');
-    objects := ctx.Heap.GetObjectCount;
+    objects := ctx.Heap.GetObjectCount();
     for i := 1 to 200 do
       ctx.Evaluate('function Temp() {} Temp = null;');
     ctx.Evaluate('0;');
     AssertTrue('prototypes are still reclaimed with their function (' +
       IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
-      ctx.Heap.GetObjectCount <= objects + 5);
+      ctx.Heap.GetObjectCount() <= objects + 5);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -8862,7 +8863,7 @@ procedure TFloriaJSPhase10Test.TestWeakCollectionSemantics();
 var
   ctx: TFloriaJSContext;
   res: TFloriaJSResult;
-  base, after, i: Integer;
+  base, after, i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -8910,7 +8911,7 @@ begin
     AssertTrue('live weak entry script succeeds', res.Success);
     AssertEquals('a live key keeps its entry', 'alive', res.StringValue);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -8948,7 +8949,7 @@ begin
     res := ctx.EvaluateModule('bad', 'export const a = 1; export { a };');
     AssertFalse('a duplicate export is a SyntaxError', res.Success);
     AssertTrue('duplicate export message',
-      Pos('Duplicate export', res.ErrorMessage) > 0);
+      Pos('Duplicate export', res.ErrorMessage) >= 0);
 
     res := ctx.EvaluateModule('bad2', 'export { missing };');
     AssertFalse('exporting an undeclared name is a SyntaxError', res.Success);
@@ -8960,7 +8961,7 @@ begin
       'class F {} export default function F() {}');
     AssertFalse('a duplicate top-level declaration is a SyntaxError', res.Success);
     AssertTrue('duplicate declaration is reported before evaluation',
-      Pos('Duplicate declaration', res.ErrorMessage) > 0);
+      Pos('Duplicate declaration', res.ErrorMessage) >= 0);
 
     res := ctx.EvaluateModule('ok-dup-var',
       'export var a = 1; var a = 2; export function g() { return a; }');
@@ -8992,7 +8993,7 @@ begin
       'import { nope } from "counter";');
     AssertFalse('an unresolved import fails', res.Success);
     AssertTrue('the message names the missing export',
-      Pos('does not provide an export named', res.ErrorMessage) > 0);
+      Pos('does not provide an export named', res.ErrorMessage) >= 0);
 
     { The namespace is an exotic object: null prototype, not extensible, a
       "Module" toStringTag, and read-only exports. }
@@ -9018,8 +9019,8 @@ begin
     res := ctx.Evaluate('String(globalThis.nsWrite);');
     AssertEquals('a strict write to a namespace throws', 'TypeError', res.StringValue);
   finally
-    loader.Free();
-    ctx.Free();
+    loader := nil;
+    ctx := nil;
   end;
 end;
 
@@ -9034,11 +9035,11 @@ begin
   try
     res := engine.Execute('const a = 10; a = 20;');
     AssertFalse('const assignment should fail', res.Success);
-    AssertTrue('Error message mentions constant variable', Pos('constant variable', res.ErrorMessage) > 0);
+    AssertTrue('Error message mentions constant variable', Pos('constant variable', res.ErrorMessage) >= 0);
 
     res := engine.Execute('const x = 5; x++;');
     AssertFalse('const increment should fail', res.Success);
-    AssertTrue('Error message mentions constant variable', Pos('constant variable', res.ErrorMessage) > 0);
+    AssertTrue('Error message mentions constant variable', Pos('constant variable', res.ErrorMessage) >= 0);
 
     res := engine.Execute('const { v } = { v: 1 }; v = 2;');
     AssertFalse('const destructuring assignment should fail', res.Success);
@@ -9047,7 +9048,7 @@ begin
     AssertTrue('for...of with const variable succeeds', res.Success);
     AssertTrue('for...of with const computes sum', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9060,29 +9061,29 @@ begin
   try
     res := engine.Execute('let x = 1; let x = 2;');
     AssertFalse('Duplicate let in same script must fail', res.Success);
-    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('const y = 1; const y = 2;');
     AssertFalse('Duplicate const in same script must fail', res.Success);
-    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var z = 1; let z = 2;');
     AssertFalse('var and let collision must fail', res.Success);
-    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('{ let b = 1; let b = 2; }');
     AssertFalse('Duplicate let in block must fail', res.Success);
-    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('function f() { let a = 1; let a = 2; } f();');
     AssertFalse('Duplicate let in function must fail', res.Success);
-    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('Error contains SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('let val = 1; { let val = 2; if (val !== 2) throw "err"; } val === 1;');
     AssertTrue('Nested block shadowing is valid', res.Success);
     AssertTrue('Shadowed variable restores outside block', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9095,11 +9096,11 @@ begin
   try
     res := engine.Execute('undeclaredVar123 + 1;');
     AssertFalse('Undeclared read must fail', res.Success);
-    AssertTrue('Error is ReferenceError', Pos('ReferenceError', res.ErrorMessage) > 0);
+    AssertTrue('Error is ReferenceError', Pos('ReferenceError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('nonExistentFunc();');
     AssertFalse('Undeclared call must fail', res.Success);
-    AssertTrue('Error is ReferenceError', Pos('ReferenceError', res.ErrorMessage) > 0);
+    AssertTrue('Error is ReferenceError', Pos('ReferenceError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('typeof completelyUndeclaredIdentifier === "undefined";');
     AssertTrue('typeof undeclared identifier must succeed', res.Success);
@@ -9109,7 +9110,7 @@ begin
     AssertTrue('typeof defined variable succeeds', res.Success);
     AssertTrue('typeof num returns number', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9142,7 +9143,7 @@ begin
     AssertTrue('Mutually recursive hoisted functions succeed', res.Success);
     AssertTrue('Mutual recursion yields true', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9165,7 +9166,7 @@ begin
     AssertTrue('["a", "b"].toString()', res.Success);
     AssertTrue('["a", "b"].toString() === "a,b"', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9195,7 +9196,7 @@ begin
     );
     AssertTrue('for...in on empty array produces 0 iterations', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9218,7 +9219,7 @@ begin
     AssertTrue('Object.entries on array', res.Success);
     AssertTrue('Object.entries returns key-value pairs', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9243,7 +9244,7 @@ begin
     AssertTrue('hasOwnProperty on array', res.Success);
     AssertTrue('hasOwnProperty checks elements and length', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9276,7 +9277,7 @@ begin
     AssertTrue('Function.prototype.bind succeeds', res.Success);
     AssertTrue('Function.prototype.bind curries arguments and sets this', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9311,7 +9312,7 @@ begin
     AssertTrue('Global Function and methods exist', res.Success);
     AssertTrue('Function prototype methods exist', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9341,7 +9342,7 @@ begin
     AssertTrue('Large number toString succeeds without overflow', res.Success);
     AssertTrue('Large number toString starts with 1', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9412,7 +9413,7 @@ begin
     AssertTrue('Nullish assignment ??= succeeds', res.Success);
     AssertTrue('Nullish assignment ??= semantics correct', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9576,7 +9577,7 @@ begin
     );
     AssertTrue('RHS evaluated once and returned as result', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9627,7 +9628,7 @@ begin
     AssertTrue('nested function var does not hoist to outer', res.Success);
     AssertTrue('nested function var is undefined in outer', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9747,7 +9748,7 @@ begin
     AssertTrue('const classic for-loop binding works without update',
       res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9856,43 +9857,43 @@ begin
     res := engine.Execute('var a = { b: function() {} }; new a?.b();');
     AssertFalse('new a?.b() must be rejected', res.Success);
     AssertTrue('new a?.b() must fail in the parser',
-      Pos('Cannot use new with optional chaining', res.ErrorMessage) > 0);
+      Pos('Cannot use new with optional chaining', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var a = { b: function() {} }; new a?.b;');
     AssertFalse('new a?.b must be rejected', res.Success);
     AssertTrue('new a?.b must fail in the parser',
-      Pos('Cannot use new with optional chaining', res.ErrorMessage) > 0);
+      Pos('Cannot use new with optional chaining', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var a = { b: function() {} }; new a?.[0]();');
     AssertFalse('new a?.[0]() must be rejected', res.Success);
     AssertTrue('new a?.[0]() must fail in the parser',
-      Pos('Cannot use new with optional chaining', res.ErrorMessage) > 0);
+      Pos('Cannot use new with optional chaining', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var a = function() {}; new a?.();');
     AssertFalse('new a?.() must be rejected', res.Success);
     AssertTrue('new a?.() must fail in the parser',
-      Pos('Cannot use new with optional chaining', res.ErrorMessage) > 0);
+      Pos('Cannot use new with optional chaining', res.ErrorMessage) >= 0);
 
     // Parentheses around an optional chain do not make it a valid update target.
     res := engine.Execute('var a = { b: 1 }; (a?.b)++;');
     AssertFalse('Grouped optional-chain postfix ++ must be rejected', res.Success);
     AssertTrue('Grouped optional-chain postfix ++ must fail in the parser',
-      Pos('Invalid left-hand side in postfix operation', res.ErrorMessage) > 0);
+      Pos('Invalid left-hand side in postfix operation', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var a = { b: 1 }; ++(a?.b);');
     AssertFalse('Grouped optional-chain prefix ++ must be rejected', res.Success);
     AssertTrue('Grouped optional-chain prefix ++ must fail in the parser',
-      Pos('Invalid left-hand side in prefix operation', res.ErrorMessage) > 0);
+      Pos('Invalid left-hand side in prefix operation', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var a = { b: 1 }; ((a?.b))++;');
     AssertFalse('Nested grouped optional-chain postfix ++ must be rejected', res.Success);
     AssertTrue('Nested grouped optional-chain postfix ++ must fail in the parser',
-      Pos('Invalid left-hand side in postfix operation', res.ErrorMessage) > 0);
+      Pos('Invalid left-hand side in postfix operation', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var a = { b: 1 }; (a?.b) += 1;');
     AssertFalse('Grouped optional-chain compound assignment must be rejected', res.Success);
     AssertTrue('Grouped optional-chain compound assignment must fail in the parser',
-      Pos('Invalid left-hand side in assignment', res.ErrorMessage) > 0);
+      Pos('Invalid left-hand side in assignment', res.ErrorMessage) >= 0);
 
     // Parentheses must remain transparent for valid unary targets.
     res := engine.Execute('var a = 1; (a)++; a === 2;');
@@ -9921,7 +9922,7 @@ begin
     res := engine.Execute('var a = { b: { c: 10 } }; (a?.b).c === 10;');
     AssertTrue('(a?.b).c with non-null a works normally', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -9929,7 +9930,7 @@ procedure TFloriaJSPriority1Test.TestConstructorBackReferencesLifetimeSafe();
 var
   ctx: TFloriaJSContext;
   res: TFloriaJSResult;
-  initCount, i: Integer;
+  initCount, i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -9982,7 +9983,7 @@ begin
       IntToStr(initCount) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
       ctx.Heap.GetObjectCount() <= initCount + 5);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -10097,7 +10098,7 @@ begin
     res := engine.Execute('function f(a){ var a = 2; return a; } f(1) === 2;');
     AssertTrue('Parameter allows var of same name', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10198,11 +10199,11 @@ begin
     // 9. Invalid lengths are rejected the way ECMAScript does.
     res := engine.Execute('var k = [1, 2]; k.length = 1.5;');
     AssertFalse('fractional length', res.Success);
-    AssertTrue('Fractional length raises RangeError', Pos('RangeError', res.ErrorMessage) > 0);
+    AssertTrue('Fractional length raises RangeError', Pos('RangeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('var l = [1, 2]; l.length = -1;');
     AssertFalse('negative length', res.Success);
-    AssertTrue('Negative length raises RangeError', Pos('RangeError', res.ErrorMessage) > 0);
+    AssertTrue('Negative length raises RangeError', Pos('RangeError', res.ErrorMessage) >= 0);
 
     // 10. Array.callbacks and JSON conversion over holes.
     res := engine.Execute(
@@ -10212,7 +10213,7 @@ begin
     AssertTrue('hole string conversion', res.Success);
     AssertTrue('Holes render as empty text and null JSON', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10317,14 +10318,14 @@ begin
     );
     AssertTrue('binding a non-function throws TypeError', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
 procedure TFloriaJSPriority1Test.TestBoundFunctionConstructionLifetime();
 var
   ctx: TFloriaJSContext;
-  objects, environments, i: Integer;
+  objects, environments, i: Int32;
 begin
   ctx := TFloriaJSContext.Create(nil);
   try
@@ -10337,8 +10338,8 @@ begin
       'var o = new B();' +
       'B = null; o = null; C = null;');
     ctx.Evaluate('0;');
-    objects := ctx.Heap.GetObjectCount;
-    environments := ctx.Heap.GetEnvironmentCount;
+    objects := ctx.Heap.GetObjectCount();
+    environments := ctx.Heap.GetEnvironmentCount();
 
     for i := 1 to 200 do
       ctx.Evaluate(
@@ -10349,13 +10350,13 @@ begin
     ctx.Evaluate('0;');
 
     AssertTrue('Bound functions must not accumulate objects (' +
-      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount) + ')',
-      ctx.Heap.GetObjectCount = objects);
+      IntToStr(objects) + ' -> ' + IntToStr(ctx.Heap.GetObjectCount()) + ')',
+      ctx.Heap.GetObjectCount() = objects);
     AssertTrue('Bound construction must not accumulate environments (' +
-      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount) + ')',
-      ctx.Heap.GetEnvironmentCount = environments);
+      IntToStr(environments) + ' -> ' + IntToStr(ctx.Heap.GetEnvironmentCount()) + ')',
+      ctx.Heap.GetEnvironmentCount() = environments);
   finally
-    ctx.Free();
+    ctx := nil;
   end;
 end;
 
@@ -10423,7 +10424,7 @@ begin
     );
     AssertTrue('JSON number serialisation matches String()', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10471,7 +10472,7 @@ begin
     res := engine.Execute('isNaN(Number("12px")) && Number(" 1.5 ") === 1.5;');
     AssertTrue('Whitespace and junk handling', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10511,7 +10512,7 @@ begin
     );
     AssertTrue('Radix above 36 throws RangeError', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10603,7 +10604,7 @@ begin
     );
     AssertTrue('delete on undefined throws TypeError', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10637,15 +10638,15 @@ begin
     // 4. `with` is supported in sloppy mode and rejected in strict mode.
     res := engine.Execute('var o = { x: 1 }; with (o) { x = 2; } o.x;');
     AssertTrue('with is accepted in sloppy mode', res.Success);
-    AssertEquals('with resolves properties from the object', 2.0, res.NumberValue);
+    AssertEquals('with resolves properties from the object', 2.0, res.NumberValue, 0.0001);
 
     res := engine.Execute('"use strict"; with ({}) { }');
     AssertFalse('with is rejected in strict mode', res.Success);
     AssertTrue('with strict failure is a SyntaxError',
-      (Pos('SyntaxError', res.ErrorMessage) > 0) and
-      (Pos('ReferenceError', res.ErrorMessage) = 0));
+      (Pos('SyntaxError', res.ErrorMessage) >= 0) and
+      (Pos('ReferenceError', res.ErrorMessage) < 0));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10693,7 +10694,7 @@ begin
     res := engine.Execute('void;');
     AssertFalse('void without an operand is rejected', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10752,7 +10753,7 @@ begin
     AssertTrue('&&= without spaces', res.Success);
     AssertEquals('&&= lexes without spaces', '2', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10810,7 +10811,7 @@ begin
     );
     AssertTrue('member &&= on null throws TypeError', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10862,7 +10863,7 @@ begin
     AssertTrue('member ||= short-circuits', res.Success);
     AssertEquals('member ||= does not evaluate the RHS', '0', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10908,7 +10909,7 @@ begin
     AssertTrue('an identifier starting with n still works', res.Success);
     AssertEquals('identifiers starting with n are unaffected', '2', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -10969,14 +10970,14 @@ begin
     // Division by zero is a RangeError.
     res := engine.Execute('1n / 0n;');
     AssertFalse('division by zero', res.Success);
-    AssertTrue('division by zero is a RangeError', Pos('RangeError', res.ErrorMessage) > 0);
+    AssertTrue('division by zero is a RangeError', Pos('RangeError', res.ErrorMessage) >= 0);
 
     // Mixing with a Number is a TypeError.
     res := engine.Execute('1n + 1;');
     AssertFalse('mixed arithmetic is rejected', res.Success);
-    AssertTrue('mixing is a TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('mixing is a TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11027,7 +11028,7 @@ begin
 
     res := engine.Execute('BigInt(1.5);');
     AssertFalse('BigInt from a fraction is rejected', res.Success);
-    AssertTrue('a fractional conversion is a RangeError', Pos('RangeError', res.ErrorMessage) > 0);
+    AssertTrue('a fractional conversion is a RangeError', Pos('RangeError', res.ErrorMessage) >= 0);
 
     // String conversion prints the digits exactly.
     res := engine.Execute('String(99999999999999999999n);');
@@ -11042,7 +11043,7 @@ begin
     res := engine.Execute('new BigInt(5);');
     AssertFalse('new BigInt is rejected', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11077,7 +11078,7 @@ begin
     // A non-callable executor is a TypeError.
     res := engine.Execute('new Promise();');
     AssertFalse('missing executor is rejected', res.Success);
-    AssertTrue('missing executor is a TypeError', Pos('TypeError', res.ErrorMessage) > 0);
+    AssertTrue('missing executor is a TypeError', Pos('TypeError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('new Promise(1);');
     AssertFalse('non-function executor is rejected', res.Success);
@@ -11089,7 +11090,7 @@ begin
     );
     AssertTrue('Promise statics are present', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11187,7 +11188,7 @@ begin
     res := engine.Execute('o;');
     AssertEquals('finally callback runs', 'fin', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11226,7 +11227,7 @@ begin
     res := engine.Execute('o;');
     AssertEquals('await throws the rejection', 'caught bad', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11296,7 +11297,7 @@ begin
     AssertTrue('indent with replacer', res.Success);
     AssertEquals('indentation is preserved', '{' + #10 + '  "a": 1' + #10 + '}', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11351,7 +11352,7 @@ begin
     AssertTrue('parse without reviver', res.Success);
     AssertEquals('no reviver leaves the value alone', '1', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11424,7 +11425,7 @@ begin
     AssertTrue('spread over an iterator', res.Success);
     AssertEquals('spread consumes the iterator', '1', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11469,12 +11470,12 @@ begin
     // A non-iterable still throws.
     res := engine.Execute('for (var x of 5) { }');
     AssertFalse('non-iterable is rejected', res.Success);
-    AssertTrue('non-iterable is a TypeError', Pos('not iterable', res.ErrorMessage) > 0);
+    AssertTrue('non-iterable is a TypeError', Pos('not iterable', res.ErrorMessage) >= 0);
 
     res := engine.Execute('for (var x of null) { }');
     AssertFalse('null is not iterable', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11509,7 +11510,7 @@ begin
     res := engine.Execute('for (var [x] of new Set([9])) { }');
     AssertFalse('destructuring a primitive element is rejected', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11877,7 +11878,7 @@ begin
     res := engine.Execute('String(globalThis.aa);');
     AssertEquals('the chain resolves', '7', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11917,7 +11918,7 @@ begin
     AssertTrue('static inheritance', res.Success);
     AssertEquals('statics are inherited', '9', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -11969,7 +11970,7 @@ begin
     AssertTrue('super in a base class', res.Success);
     AssertEquals('super is undefined without a base', 'undefined', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12014,7 +12015,7 @@ begin
     AssertTrue('JSON on an instance', res.Success);
     AssertEquals('JSON emits own enumerable fields only', '{"x":1}', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12080,7 +12081,7 @@ begin
     AssertTrue('member tag', res.Success);
     AssertEquals('a member expression can be a tag', 'hi', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12132,7 +12133,7 @@ begin
     res := engine.Execute('function f() { yield 1; } f();');
     AssertFalse('yield outside a generator is rejected', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12188,7 +12189,7 @@ begin
     // activation environment is released with the script. Recorded as a known
     // limitation in docs/language-support.md rather than asserted here.
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12236,7 +12237,7 @@ begin
     AssertTrue('return()', res.Success);
     AssertEquals('return() completes it with the value', '9', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12266,7 +12267,7 @@ begin
     AssertTrue('yield* over an empty iterable', res.Success);
     AssertTrue('delegating nothing is done immediately', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12325,7 +12326,7 @@ begin
     res := engine.Execute('function f(a) {} f.hasOwnProperty("name") && f.hasOwnProperty("length");');
     AssertTrue('metadata is an own property', res.Success and res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12366,7 +12367,7 @@ begin
     // A genuinely malformed body is a SyntaxError.
     res := engine.Execute('Function("return 1 +");');
     AssertFalse('syntax error in the body', res.Success);
-    AssertTrue('a bad body is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) > 0);
+    AssertTrue('a bad body is a SyntaxError', Pos('SyntaxError', res.ErrorMessage) >= 0);
 
     res := engine.Execute('Function("this is not javascript ((");');
     AssertFalse('unparseable body is rejected', res.Success);
@@ -12385,7 +12386,7 @@ begin
     AssertTrue('global scope', res.Success);
     AssertEquals('the body sees globals', '10', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12430,7 +12431,7 @@ begin
     AssertTrue('defineProperty non-enumerable', res.Success);
     AssertEquals('a defined property is not enumerable', '0', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12481,7 +12482,7 @@ begin
     AssertTrue('at out of range', res.Success);
     AssertEquals('out of range is undefined', 'undefined', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12520,9 +12521,9 @@ begin
 
     res := engine.Execute('String.fromCodePoint(-1);');
     AssertFalse('invalid code point is rejected', res.Success);
-    AssertTrue('a bad code point is a RangeError', Pos('RangeError', res.ErrorMessage) > 0);
+    AssertTrue('a bad code point is a RangeError', Pos('RangeError', res.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12568,7 +12569,7 @@ begin
     AssertTrue('day overflow', res.Success);
     AssertEquals('an overflowing day carries', '1', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12614,7 +12615,7 @@ begin
     AssertTrue('Symbol.iterator still resolves', res.Success);
     AssertEquals('the array iterator is a function', 'function', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12632,8 +12633,8 @@ begin
     { This is an early error, so the parser now rejects it and the message is a
       parse diagnostic rather than the wording 'SyntaxError'. }
     AssertTrue('is an early error',
-      (Pos('Invalid left-hand side', res.ErrorMessage) > 0) or
-      (Pos('SyntaxError', res.ErrorMessage) > 0));
+      (Pos('Invalid left-hand side', res.ErrorMessage) >= 0) or
+      (Pos('SyntaxError', res.ErrorMessage) >= 0));
 
     res := engine.Execute('var a = 1; var b = 2; (a + b) = 1;');
     AssertFalse('binary expression target', res.Success);
@@ -12669,7 +12670,7 @@ begin
     AssertTrue('member compound target with a value', res.Success);
     AssertEquals('member compound assignment still works', '3', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12732,7 +12733,7 @@ begin
     AssertTrue('toPrecision', res.Success);
     AssertEquals('significant digits', '1234.57', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12774,7 +12775,7 @@ begin
     AssertTrue('not a replacement', res.Success);
     AssertFalse('a non-ASCII character is not replaced by ?', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12782,7 +12783,7 @@ procedure TFloriaJSPriority2Test.TestGeneratorLifetime();
 var
   engine: TFloriaJSEngine;
   res: TFloriaJSResult;
-  steadyObjects: Integer;
+  steadyObjects: Int32;
 begin
   engine := TFloriaJSEngine.Create();
   try
@@ -12876,7 +12877,7 @@ begin
     AssertEquals('the heap does not grow with generator churn',
       IntToStr(steadyObjects), IntToStr(engine.DefaultContext.Heap.GetObjectCount()));
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12885,17 +12886,13 @@ var
   engine: TFloriaJSEngine;
   res: TFloriaJSResult;
   tmpName: string;
-  f: TextFile;
 begin
   engine := TFloriaJSEngine.Create();
-  tmpName := GetTempFileName();
+  tmpName := '/tmp/floria_js_file_test_' + IntToStr(InstantNow().Nanoseconds) + '.js';
   try
-    AssignFile(f, tmpName);
-    Rewrite(f);
-    WriteLn(f, 'var s = 0;');
-    WriteLn(f, 'for (var i = 0; i < 100; i++) { s = s + 1; }');
-    WriteLn(f, 's;');
-    CloseFile(f);
+    WriteFile(tmpName, 'var s = 0;' + LineEnding +
+      'for (var i = 0; i < 100; i++) { s = s + 1; }' + LineEnding +
+      's;' + LineEnding);
 
     res := engine.ExecuteFile(tmpName);
     AssertTrue('a file runs', res.Success);
@@ -12904,18 +12901,15 @@ begin
     // A missing file is a failed result, not an exception.
     res := engine.ExecuteFile('/nonexistent/does-not-exist.js');
     AssertFalse('a missing file fails', res.Success);
-    AssertTrue('the error names the file', Pos('does-not-exist.js', res.ErrorMessage) > 0);
+    AssertTrue('the error names the file', Pos('does-not-exist.js', res.ErrorMessage) >= 0);
 
     // A syntax error in the file is reported like any other script error.
-    AssignFile(f, tmpName);
-    Rewrite(f);
-    WriteLn(f, 'var = ;');
-    CloseFile(f);
+    WriteFile(tmpName, 'var = ;' + LineEnding);
     res := engine.ExecuteFile(tmpName);
     AssertFalse('a broken file fails', res.Success);
     AssertTrue('the error is non-empty', Length(res.ErrorMessage) > 0);
   finally
-    engine.Free();
+    engine := nil;
     if FileExists(tmpName) then
       DeleteFile(tmpName);
   end;
@@ -12951,7 +12945,7 @@ begin
     AssertEquals('success resets error metadata', '', diagnostic.ErrorName);
     AssertEquals('success resets the legacy error string', '', diagnostic.Result.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12972,9 +12966,9 @@ begin
     AssertEquals('parse line is preserved', 1, diagnostic.Line);
     AssertTrue('parse column is available', diagnostic.Column > 0);
     AssertEquals('legacy parser text is unchanged', diagnostic.Result.ErrorMessage, diagnostic.Message);
-    AssertTrue('legacy parser location text is retained', Pos('[Line 1,', diagnostic.Result.ErrorMessage) > 0);
+    AssertTrue('legacy parser location text is retained', Pos('[Line 1,', diagnostic.Result.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -12990,9 +12984,9 @@ begin
     AssertEquals('compiler errors have their own phase', Ord(fjdkCompileError), Ord(diagnostic.Kind));
     AssertEquals('compiler early errors expose SyntaxError', 'SyntaxError', diagnostic.ErrorName);
     AssertEquals('compiler source name is preserved', 'compile-fixture.js', diagnostic.SourceName);
-    AssertTrue('legacy compiler text is retained', Pos('SyntaxError:', diagnostic.Result.ErrorMessage) > 0);
+    AssertTrue('legacy compiler text is retained', Pos('SyntaxError:', diagnostic.Result.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13011,7 +13005,7 @@ begin
     AssertEquals('runtime source name is preserved', 'runtime-fixture.js', diagnostic.SourceName);
     AssertEquals('legacy runtime text remains unchanged', 'TypeError: boom', diagnostic.Result.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13028,7 +13022,7 @@ begin
     AssertEquals('primitive throw message', 'boom', diagnostic.Message);
     AssertEquals('legacy primitive throw text', 'boom', diagnostic.Result.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13051,7 +13045,7 @@ begin
     AssertEquals('host failure source', 'harness.js', diagnostic.SourceName);
     AssertEquals('legacy host failure text', 'host boom', diagnostic.Result.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13060,15 +13054,11 @@ var
   engine: TFloriaJSEngine;
   diagnostic: TFloriaJSDiagnosticResult;
   tmpName: string;
-  f: TextFile;
 begin
   engine := TFloriaJSEngine.Create();
-  tmpName := GetTempFileName();
+  tmpName := '/tmp/floria_js_diag_test_' + IntToStr(InstantNow().Nanoseconds) + '.js';
   try
-    AssignFile(f, tmpName);
-    Rewrite(f);
-    WriteLn(f, 'throw new RangeError("file boom");');
-    CloseFile(f);
+    WriteFile(tmpName, 'throw new RangeError("file boom");' + LineEnding);
 
     diagnostic := engine.ExecuteFileDetailed(tmpName);
     AssertEquals('file JavaScript throw kind', Ord(fjdkJavaScriptThrow), Ord(diagnostic.Kind));
@@ -13081,9 +13071,9 @@ begin
     AssertEquals('a missing file is a host failure', Ord(fjdkHostException), Ord(diagnostic.Kind));
     AssertEquals('missing file source name is retained', '/nonexistent/does-not-exist.js', diagnostic.SourceName);
     AssertEquals('missing file has no synthetic exception class', '', diagnostic.HostExceptionClass);
-    AssertTrue('missing file legacy message names the path', Pos('does-not-exist.js', diagnostic.Result.ErrorMessage) > 0);
+    AssertTrue('missing file legacy message names the path', Pos('does-not-exist.js', diagnostic.Result.ErrorMessage) >= 0);
   finally
-    engine.Free();
+    engine := nil;
     if FileExists(tmpName) then
       DeleteFile(tmpName);
   end;
@@ -13106,7 +13096,7 @@ begin
     AssertEquals('saved source survives later collection', 'lifetime.js', diagnostic.SourceName);
     AssertEquals('saved legacy text survives later collection', 'TypeError: managed', diagnostic.Result.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13152,7 +13142,7 @@ begin
     AssertTrue('BigInt unary plus is caught: ' + res.ErrorMessage, res.Success);
     AssertEquals('BigInt unary plus is a TypeError', 'TypeError', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13190,7 +13180,7 @@ begin
     AssertTrue('Date optional setter arguments succeed: ' + res.ErrorMessage, res.Success);
     AssertEquals('Date setters honor optional components', '2020-1-2|2020-2-3|4-5-6-7', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13229,7 +13219,7 @@ begin
     AssertTrue('Unicode flag getters succeed: ' + res.ErrorMessage, res.Success);
     AssertTrue('Unicode flag getters report the active flag', res.BooleanValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13253,7 +13243,7 @@ begin
     res := engine.Execute('"\u{ZZ}";');
     AssertFalse('Non-hex code-point escape is rejected', res.Success);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13276,7 +13266,7 @@ begin
     AssertTrue('Map.groupBy over Set succeeds: ' + res.ErrorMessage, res.Success);
     AssertEquals('Map.groupBy consumes arbitrary iterables', 1.0, res.NumberValue, 0.0001);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13308,7 +13298,7 @@ begin
     AssertTrue('Object.assign array copy succeeds: ' + res.ErrorMessage, res.Success);
     AssertEquals('Object.assign retains array element copying', '0,1', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
@@ -13327,16 +13317,11 @@ begin
     AssertTrue('Function length script succeeds: ' + res.ErrorMessage, res.Success);
     AssertEquals('Function length stops before defaults and rest', '1|2|1|0|1|1|2', res.StringValue);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end;
 
-var
-  Application: TTestRunner;
-
 begin
-  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
-
   RegisterTest(TFloriaJSTypesTest);
   RegisterTest(TFloriaJSEngineTest);
   RegisterTest(TFloriaJSLexerTest);
@@ -13365,12 +13350,5 @@ begin
   RegisterTest(TFloriaJSPriority2Test);
   RegisterTest(TFloriaJSSilentResultRegressionTest);
 
-  Application := TTestRunner.Create(nil);
-  try
-    Application.Initialize();
-    Application.Title := 'Floria JS Test Runner';
-    Application.Run();
-  finally
-    Application.Free();
-  end;
+  Halt(RunAll());
 end.

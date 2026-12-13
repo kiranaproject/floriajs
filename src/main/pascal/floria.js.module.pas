@@ -13,12 +13,11 @@
 
 unit floria.js.module;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, floria.js.types, floria.js.value, floria.js.env,
+  Classes, SysUtils, Generics.Collections, floria.js.types, floria.js.value, floria.js.env,
   floria.js.bytecode;
 
 type
@@ -28,8 +27,8 @@ type
   { One entry of [[ImportEntries]]. }
   TFloriaJSImportEntry = record
     ModuleRequest: string;
-    { The `with { ... }` attribute keys, comma separated. Empty when the import
-      had no attribute clause. }
+    // The `with { ... }` attribute keys, comma separated. Empty when the import
+    // had no attribute clause.
     Attributes: string;
     { The name in the exporting module: 'default', a name, or '*' for a
       namespace import. }
@@ -79,7 +78,7 @@ type
   TFloriaJSModuleRecord = class
   public
     Identifier: string;
-    Registry: TFloriaJSModuleRegistry;
+    [Unretained] Registry: TFloriaJSModuleRegistry;
     { [[Realm]] — the environment the module body runs in, created at link. }
     Environment: TFloriaJSEnvironment;
     { The module namespace object, built once at link. }
@@ -102,7 +101,7 @@ type
     Meta: TFloriaJSValue;
     { The request list, parallel to the resolved dependencies. }
     RequestedModules: TStringList;
-    Dependencies: TFPList;
+    Dependencies: TList<TFloriaJSModuleRecord>;
 
     ImportEntries: array of TFloriaJSImportEntry;
     LocalExportEntries: array of TFloriaJSLocalExportEntry;
@@ -126,7 +125,7 @@ type
     function DependencyFor(const AModuleRequest: string): TFloriaJSModuleRecord;
     { The names this module exports, including star re-exports. AStarSet
       guards against a circular `export *`. }
-    procedure CollectExportedNames(AInto: TStrings; AStarSet: TStrings = nil);
+    procedure CollectExportedNames(AInto: TStringList; AStarSet: TStringList = nil);
   end;
 
   { The module records of one realm plus the loader used to resolve
@@ -134,6 +133,7 @@ type
   TFloriaJSModuleRegistry = class
   private
     FModules: TStringList;
+    FRecords: TList<TFloriaJSModuleRecord>;
     FLoader: TFloriaJSModuleLoader;
   public
     constructor Create();
@@ -147,14 +147,14 @@ type
     function Load(const AIdentifier, AReferrer: string): TFloriaJSModuleRecord;
     procedure Add(AModule: TFloriaJSModuleRecord);
     function Find(const AIdentifier: string): TFloriaJSModuleRecord;
-    function Count(): Integer;
-    function ByIndex(AIndex: Integer): TFloriaJSModuleRecord;
+    function Count(): Int32;
+    function ByIndex(AIndex: Int32): TFloriaJSModuleRecord;
   end;
 
 { ResolveExport(exportName) over the module graph. AResolveSet guards against
   cycles of star exports. }
 function FloriaJSResolveExport(AModule: TFloriaJSModuleRecord;
-  const AExportName: string; AResolveSet: TStrings;
+  const AExportName: string; AResolveSet: TStringList;
   out ABinding: TFloriaJSResolvedBinding): TFloriaJSResolveResult;
 
 implementation
@@ -179,7 +179,7 @@ begin
   Meta := JSMakeUndefined();
   RequestedModules := TStringList.Create();
   RequestedModules.CaseSensitive := True;
-  Dependencies := TFPList.Create();
+  Dependencies := TList<TFloriaJSModuleRecord>.Create();
 end;
 
 destructor TFloriaJSModuleRecord.Destroy();
@@ -187,8 +187,10 @@ begin
   { The compiled chunk is reference counted; the record holds one reference. }
   if Chunk <> nil then
     TFloriaJSBytecode(Chunk).Release();
-  FreeAndNil(Dependencies);
-  FreeAndNil(RequestedModules);
+  Chunk := nil;
+  Body := nil;
+  Dependencies := nil;
+  RequestedModules := nil;
   SetLength(ImportEntries, 0);
   SetLength(LocalExportEntries, 0);
   SetLength(IndirectExportEntries, 0);
@@ -199,7 +201,7 @@ end;
 procedure TFloriaJSModuleRecord.AddImport(const AModuleRequest, AImportName,
   ALocalName: string);
 var
-  n: Integer;
+  n: Int32;
 begin
   n := Length(ImportEntries);
   SetLength(ImportEntries, n + 1);
@@ -212,7 +214,7 @@ end;
 procedure TFloriaJSModuleRecord.SetImportAttributes(const AModuleRequest,
   AAttributes: string);
 var
-  i: Integer;
+  i, subIdx: Int32;
 begin
   for i := 0 to High(ImportEntries) do
     if ImportEntries[i].ModuleRequest = AModuleRequest then
@@ -222,7 +224,7 @@ end;
 procedure TFloriaJSModuleRecord.AddLocalExport(const ALocalName,
   AExportName: string);
 var
-  n: Integer;
+  n: Int32;
 begin
   n := Length(LocalExportEntries);
   SetLength(LocalExportEntries, n + 1);
@@ -233,7 +235,7 @@ end;
 procedure TFloriaJSModuleRecord.AddIndirectExport(const AModuleRequest,
   AImportName, AExportName: string);
 var
-  n: Integer;
+  n: Int32;
 begin
   n := Length(IndirectExportEntries);
   SetLength(IndirectExportEntries, n + 1);
@@ -244,7 +246,7 @@ end;
 
 procedure TFloriaJSModuleRecord.AddStarExport(const AModuleRequest: string);
 var
-  n: Integer;
+  n: Int32;
 begin
   n := Length(StarExportEntries);
   SetLength(StarExportEntries, n + 1);
@@ -255,21 +257,25 @@ end;
 procedure TFloriaJSModuleRecord.AddDependency(const AModuleRequest: string;
   ADependency: TFloriaJSModuleRecord);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := RequestedModules.IndexOf(AModuleRequest);
   if idx < 0 then
   begin
     RequestedModules.AddObject(AModuleRequest, ADependency);
+    if (ADependency <> nil) and (Dependencies <> nil) then
+      Dependencies.Add(ADependency);
     Exit;
   end;
   RequestedModules.Objects[idx] := ADependency;
+  if (ADependency <> nil) and (Dependencies <> nil) and (Dependencies.IndexOf(ADependency) < 0) then
+    Dependencies.Add(ADependency);
 end;
 
 function TFloriaJSModuleRecord.DependencyFor(
   const AModuleRequest: string): TFloriaJSModuleRecord;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   Result := nil;
   idx := RequestedModules.IndexOf(AModuleRequest);
@@ -277,10 +283,10 @@ begin
     Result := TFloriaJSModuleRecord(RequestedModules.Objects[idx]);
 end;
 
-procedure TFloriaJSModuleRecord.CollectExportedNames(AInto: TStrings;
-  AStarSet: TStrings);
+procedure TFloriaJSModuleRecord.CollectExportedNames(AInto: TStringList;
+  AStarSet: TStringList);
 var
-  i: Integer;
+  i, subIdx: Int32;
   dep: TFloriaJSModuleRecord;
   sub: TStringList;
   binding: TFloriaJSResolvedBinding;
@@ -311,7 +317,7 @@ begin
   if AStarSet.IndexOf(Identifier) >= 0 then
   begin
     if ownStarSet then
-      FreeAndNil(AStarSet);
+      AStarSet := nil;
     Exit;
   end;
   AStarSet.Add(Identifier);
@@ -339,9 +345,9 @@ begin
     end;
   finally
     if ownStarSet then
-      FreeAndNil(AStarSet);
-    resolveSet.Free();
-    sub.Free();
+      AStarSet := nil;
+    resolveSet := nil;
+    sub := nil;
   end;
 end;
 
@@ -356,26 +362,44 @@ begin
     list is small, so a linear lookup is both simpler and order-independent. }
   FModules.Sorted := False;
   FModules.Duplicates := dupIgnore;
+  FRecords := TList<TFloriaJSModuleRecord>.Create();
   FLoader := nil;
 end;
 
 destructor TFloriaJSModuleRegistry.Destroy();
 var
-  i: Integer;
+  i, subIdx: Int32;
+  rec: TFloriaJSModuleRecord;
 begin
-  if FModules <> nil then
+  if FRecords <> nil then
   begin
-    for i := 0 to FModules.Count - 1 do
-      TFloriaJSModuleRecord(FModules.Objects[i]).Free();
-    FreeAndNil(FModules);
+    for i := 0 to FRecords.Count - 1 do
+    begin
+      rec := FRecords[i];
+      if rec <> nil then
+      begin
+        if rec.Dependencies <> nil then
+          rec.Dependencies.Clear();
+        rec.Environment := nil;
+        rec.Namespace := JSMakeUndefined();
+        rec.EvaluationError := JSMakeUndefined();
+        rec.Meta := JSMakeUndefined();
+        rec.Body := nil;
+        rec.Chunk := nil;
+      end;
+    end;
+    FRecords.Clear();
+    FRecords := nil;
   end;
+  FModules := nil;
+  FLoader := nil;
   inherited Destroy();
 end;
 
 function TFloriaJSModuleRegistry.Find(
   const AIdentifier: string): TFloriaJSModuleRecord;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   Result := nil;
   if (FModules = nil) or (AIdentifier = '') then Exit;
@@ -390,7 +414,11 @@ begin
   { The caller keeps ownership, so a duplicate is never freed here; the
     registry simply keeps the record it already had. }
   if FModules.IndexOf(AModule.Identifier) < 0 then
+  begin
     FModules.AddObject(AModule.Identifier, AModule);
+    if FRecords <> nil then
+      FRecords.Add(AModule);
+  end;
 end;
 
 function TFloriaJSModuleRegistry.Load(const AIdentifier,
@@ -417,9 +445,11 @@ begin
   Result := TFloriaJSModuleRecord.Create(resolved, Self);
   Result.SourceText := source;
   FModules.AddObject(resolved, Result);
+  if FRecords <> nil then
+    FRecords.Add(Result);
 end;
 
-function TFloriaJSModuleRegistry.Count(): Integer;
+function TFloriaJSModuleRegistry.Count(): Int32;
 begin
   if FModules <> nil then
     Result := FModules.Count
@@ -427,7 +457,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSModuleRegistry.ByIndex(AIndex: Integer): TFloriaJSModuleRecord;
+function TFloriaJSModuleRegistry.ByIndex(AIndex: Int32): TFloriaJSModuleRecord;
 begin
   if (FModules <> nil) and (AIndex >= 0) and (AIndex < FModules.Count) then
     Result := TFloriaJSModuleRecord(FModules.Objects[AIndex])
@@ -437,10 +467,10 @@ end;
 
 { ResolveExport as specified in 16.2.1.5.3.1. }
 function FloriaJSResolveExport(AModule: TFloriaJSModuleRecord;
-  const AExportName: string; AResolveSet: TStrings;
+  const AExportName: string; AResolveSet: TStringList;
   out ABinding: TFloriaJSResolvedBinding): TFloriaJSResolveResult;
 var
-  i: Integer;
+  i, subIdx: Int32;
   marker: string;
   starModule, indirectModule: TFloriaJSModuleRecord;
   sub: TFloriaJSResolveResult;
@@ -504,7 +534,8 @@ begin
   preSet := TStringList.Create();
   try
     if AResolveSet <> nil then
-      preSet.Assign(AResolveSet);
+      for i := 0 to AResolveSet.Count - 1 do
+        preSet.Add(AResolveSet[i]);
     preSet.CaseSensitive := True;
 
   resolution := rrNotFound;
@@ -518,10 +549,12 @@ begin
       Continue;
     subSet := TStringList.Create();
     try
-      subSet.Assign(preSet);
+      subSet.CaseSensitive := True;
+      for subIdx := 0 to preSet.Count - 1 do
+        subSet.Add(preSet[subIdx]);
       sub := FloriaJSResolveExport(starModule, AExportName, subSet, subBinding);
     finally
-      subSet.Free();
+      subSet := nil;
     end;
     if sub = rrAmbiguous then
       Exit(rrAmbiguous);
@@ -538,7 +571,7 @@ begin
     end;
   end;
   finally
-    preSet.Free();
+    preSet := nil;
   end;
 
   if AResolveSet <> nil then

@@ -12,7 +12,6 @@
 
 unit floria.js.uri;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -24,12 +23,12 @@ procedure FloriaJSRegisterURI(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);
 
 implementation
 
-function HexVal(C: Char): Integer;
+function HexVal(C: Byte): Int32;
 begin
   case C of
-    '0'..'9': Result := Ord(C) - Ord('0');
-    'a'..'f': Result := Ord(C) - Ord('a') + 10;
-    'A'..'F': Result := Ord(C) - Ord('A') + 10;
+    Ord('0')..Ord('9'): Result := C - Ord('0');
+    Ord('a')..Ord('f'): Result := C - Ord('a') + 10;
+    Ord('A')..Ord('F'): Result := C - Ord('A') + 10;
   else
     Result := -1;
   end;
@@ -46,28 +45,35 @@ begin
 end;
 
 { The characters encodeURIComponent leaves unescaped. }
-function IsUnreserved(C: Char): Boolean;
+function IsUnreserved(C: Byte): Boolean;
 begin
-  Result := (C in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '!', '~', '*',
-    '''', '(', ')']);
+  Result := ((C >= Ord('A')) and (C <= Ord('Z'))) or
+            ((C >= Ord('a')) and (C <= Ord('z'))) or
+            ((C >= Ord('0')) and (C <= Ord('9'))) or
+            (C = Ord('-')) or (C = Ord('_')) or (C = Ord('.')) or
+            (C = Ord('!')) or (C = Ord('~')) or (C = Ord('*')) or
+            (C = Ord('''')) or (C = Ord('(')) or (C = Ord(')'));
 end;
 
 { The extra characters encodeURI leaves unescaped. }
-function IsReserved(C: Char): Boolean;
+function IsReserved(C: Byte): Boolean;
 begin
-  Result := C in [';', ',', '/', '?', ':', '@', '&', '=', '+', '$', '#'];
+  Result := (C = Ord(';')) or (C = Ord(',')) or (C = Ord('/')) or
+            (C = Ord('?')) or (C = Ord(':')) or (C = Ord('@')) or
+            (C = Ord('&')) or (C = Ord('=')) or (C = Ord('+')) or
+            (C = Ord('$')) or (C = Ord('#'));
 end;
 
 procedure AppendPercentByte(var ARes: string; AB: Byte);
 begin
-  ARes := ARes + '%' + HexStr(AB, 2);
+  ARes := ARes + '%' + IntToHex(AB, 2);
 end;
 
 { Appends the UTF-8 encoding of ACP as %XX escapes. }
-procedure AppendEncodedCodePoint(var ARes: string; ACP: LongWord);
+procedure AppendEncodedCodePoint(var ARes: string; ACP: UInt32);
 var
   b: array[0..3] of Byte;
-  n, i: Integer;
+  n, i: Int32;
 begin
   if ACP < $80 then
   begin
@@ -100,12 +106,12 @@ begin
 end;
 
 { Validates a complete UTF-8 byte sequence and returns its code point. }
-function DecodeBytes(const ABytes: array of Byte; ACount: Integer;
-  out ACP: LongWord): Boolean;
+function DecodeBytes(const ABytes: array of Byte; ACount: Int32;
+  out ACP: UInt32): Boolean;
 var
-  i, need: Integer;
+  i, need: Int32;
   b: Byte;
-  minCP: LongWord;
+  minCP: UInt32;
 begin
   Result := False;
   if ACount = 0 then
@@ -159,49 +165,49 @@ end;
 { Shared encoder. AEncodeURI selects the larger unescaped set. }
 function EncodeURIValue(const AValue: TFloriaJSValue; AEncodeURI: Boolean): string;
 var
-  src: string;
-  text16: UnicodeString;
-  res: string;
-  i: Integer;
-  ch: WideChar;
-  cp: LongWord;
-  c: Char;
+  src, res: string;
+  i, len: Int32;
+  ch, ch2: Int32;
+  cp: UInt32;
 begin
   src := JSToString(AValue);
-  text16 := UTF8Decode(src);
   res := '';
-  i := 1;
-  while i <= Length(text16) do
+  i := 0;
+  len := JSUTF16Length(src);
+  while i < len do
   begin
-    ch := text16[i];
-    if (ch >= #$D800) and (ch <= #$DBFF) then
+    ch := JSUTF16CharCodeAt(src, i);
+    if (ch >= $D800) and (ch <= $DBFF) then
     begin
       { A high surrogate must be followed by a low surrogate. }
-      if (i < Length(text16)) and (text16[i + 1] >= #$DC00) and
-         (text16[i + 1] <= #$DFFF) then
+      if i + 1 < len then
       begin
-        cp := $10000 + ((Ord(ch) - $D800) shl 10) +
-          (Ord(text16[i + 1]) - $DC00);
-        Inc(i, 2);
+        ch2 := JSUTF16CharCodeAt(src, i + 1);
+        if (ch2 >= $DC00) and (ch2 <= $DFFF) then
+        begin
+          cp := $10000 + ((UInt32(ch) - $D800) shl 10) + (UInt32(ch2) - $DC00);
+          Inc(i, 2);
+        end
+        else
+          RaiseURIError();
       end
       else
         RaiseURIError();
     end
-    else if (ch >= #$DC00) and (ch <= #$DFFF) then
+    else if (ch >= $DC00) and (ch <= $DFFF) then
       RaiseURIError()
     else
     begin
-      cp := Ord(ch);
+      cp := UInt32(ch);
       Inc(i);
     end;
 
     if cp < $80 then
     begin
-      c := Char(cp);
-      if IsUnreserved(c) or (AEncodeURI and IsReserved(c)) then
-        res := res + c
+      if IsUnreserved(Byte(cp)) or (AEncodeURI and IsReserved(Byte(cp))) then
+        res := res + Chr(Byte(cp))
       else
-        AppendPercentByte(res, cp);
+        AppendPercentByte(res, Byte(cp));
     end
     else
       AppendEncodedCodePoint(res, cp);
@@ -213,19 +219,20 @@ end;
 function DecodeURIValue(const AValue: TFloriaJSValue; ADecodeURI: Boolean): string;
 var
   src, res: string;
-  i, k, n, h1, h2: Integer;
+  i, k, n, h1, h2, len: Int32;
   b0: Byte;
   bytes: array[0..3] of Byte;
-  cp: LongWord;
+  cp: UInt32;
 begin
   src := JSToString(AValue);
   res := '';
-  i := 1;
-  while i <= Length(src) do
+  i := 0;
+  len := Length(src);
+  while i < len do
   begin
-    if src[i] = '%' then
+    if src[i] = Ord('%') then
     begin
-      if i + 2 > Length(src) then
+      if i + 2 >= len then
         RaiseURIError();
       h1 := HexVal(src[i + 1]);
       h2 := HexVal(src[i + 2]);
@@ -248,7 +255,7 @@ begin
       { Read the continuation bytes, each written as its own %XX escape. }
       for k := 1 to n - 1 do
       begin
-        if (i + 3 * k + 2 > Length(src)) or (src[i + 3 * k] <> '%') then
+        if (i + 3 * k + 2 >= len) or (src[i + 3 * k] <> Ord('%')) then
           RaiseURIError();
         h1 := HexVal(src[i + 3 * k + 1]);
         h2 := HexVal(src[i + 3 * k + 2]);
@@ -260,7 +267,7 @@ begin
       if not DecodeBytes(bytes, n, cp) then
         RaiseURIError();
 
-      if ADecodeURI and (cp < $80) and IsReserved(Char(cp)) then
+      if ADecodeURI and (cp < $80) and IsReserved(Byte(cp)) then
         { decodeURI leaves reserved characters escaped, preserving the exact
           source spelling (`%3b` stays lowercase). }
         res := res + Copy(src, i, 3 * n)
@@ -271,7 +278,7 @@ begin
     end
     else
     begin
-      res := res + src[i];
+      res := res + Chr(src[i]);
       Inc(i);
     end;
   end;

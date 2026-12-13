@@ -12,13 +12,11 @@
 
 unit floria.js.value;
 
-{$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
 
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.types, floria.js.number;
+  Classes, SysUtils, StrUtils, Math, Generics.Collections, floria.js.types, floria.js.number;
 
 type
   { Forward Declarations }
@@ -35,7 +33,7 @@ type
   { Dynamic JavaScript Runtime Value }
   TFloriaJSValue = record
     Kind: TFloriaJSType;
-    NumVal: Double;
+    NumVal: Float64;
     StrVal: string;
     ObjVal: TFloriaJSObject;
 
@@ -59,7 +57,7 @@ type
     function IsTruthy(): Boolean;
 
     function ToBoolean(): Boolean;
-    function ToNumber(): Double;
+    function ToNumber(): Float64;
     function ToString(): string;
 
     function AsObject(): TFloriaJSObject;
@@ -109,8 +107,8 @@ type
   private
     FPrototype: TFloriaJSObject;
     FProperties: array of TFloriaJSPropertyPair;
-    FPropCount: Integer;
-    FRefCount: Integer;
+    FPropCount: Int32;
+    FRefCount: Int32;
     { `Object.freeze`/`seal` marking. This runtime has no per-property
       attributes, so the flags record the call and are observable through
       `Object.isFrozen`/`isSealed`. }
@@ -122,15 +120,15 @@ type
       classes may each have a `#x` without colliding. }
     FPrivateNames: TStringList;
     FPrivateValues: array of TFloriaJSValue;
-    FPrivateCount: Integer;
-    FHeap: TFloriaJSHeap;
+    FPrivateCount: Int32;
+    [Unretained] FHeap: TFloriaJSHeap;
     FHeapOwned: Boolean;
     FPinned: Boolean;
     { Monotonic shape token: changes whenever the own-property key sequence
       changes. Inline caches use it to validate a property index. }
     FShapeId: Int64;
-    function FindPropertyIndex(const AName: string): Integer;
-    function FindWellKnownSymbolIndex(const AName: string): Integer;
+    function FindPropertyIndex(const AName: string): Int32;
+    function FindWellKnownSymbolIndex(const AName: string): Int32;
     procedure SetPrototype(AProto: TFloriaJSObject);
   public
     constructor Create(AProto: TFloriaJSObject = nil);
@@ -141,6 +139,7 @@ type
       owner gives up its reference. }
     procedure Retain();
     procedure Release();
+    procedure BreakReferences(); virtual;
     procedure Pin();
     procedure Unpin();
 
@@ -151,8 +150,8 @@ type
     procedure SetEnumerable(const AName: string; AEnumerable: Boolean);
     function  IsEnumerable(const AName: string): Boolean;
     { Accessors used when a setter lives on a prototype. }
-    function  PropHasSetter(AIndex: Integer): Boolean;
-    function  PropSetter(AIndex: Integer): TFloriaJSValue;
+    function  PropHasSetter(AIndex: Int32): Boolean;
+    function  PropSetter(AIndex: Int32): TFloriaJSValue;
     procedure DefineGetter(const AName: string; const AGetter: TFloriaJSValue); virtual;
     procedure DefineSetter(const AName: string; const ASetter: TFloriaJSValue); virtual;
     function  HasProperty(const AName: string): Boolean; virtual;
@@ -202,25 +201,25 @@ type
     function  PropertySetter(const AName: string): TFloriaJSValue; virtual;
     procedure FreezeProperties();
     procedure SealProperties();
-    function  GetPropertyCount(): Integer; virtual;
+    function  GetPropertyCount(): Int32; virtual;
     { A weak collection drops the entries whose key/value the collector has
       reclaimed. Returns True when something was removed. }
     function  PruneWeakEntries(): Boolean; virtual;
     { Shape and own-property helpers used by the VM's inline caches. }
     function  ShapeId(): Int64; inline;
-    function  IndexOfOwnProperty(const AName: string): Integer; inline;
-    function  OwnPropertyHasGetter(AIndex: Integer): Boolean; inline;
-    function  OwnPropertyIsWritable(AIndex: Integer): Boolean; inline;
-    function  OwnPropertyValue(AIndex: Integer): TFloriaJSValue; inline;
-    procedure SetOwnPropertyValue(AIndex: Integer; const AValue: TFloriaJSValue); inline;
-    function  GetEnumerablePropertyCount(): Integer; virtual;
-    function  GetEnumerablePropertyKey(AIndex: Integer): string; virtual;
-    function  GetPropertyKey(AIndex: Integer): string; virtual;
-    function  GetPropertyValue(AIndex: Integer): TFloriaJSValue; virtual;
-    procedure GetKeys(AOutKeys: TStrings); virtual;
+    function  IndexOfOwnProperty(const AName: string): Int32; inline;
+    function  OwnPropertyHasGetter(AIndex: Int32): Boolean; inline;
+    function  OwnPropertyIsWritable(AIndex: Int32): Boolean; inline;
+    function  OwnPropertyValue(AIndex: Int32): TFloriaJSValue; inline;
+    procedure SetOwnPropertyValue(AIndex: Int32; const AValue: TFloriaJSValue); inline;
+    function  GetEnumerablePropertyCount(): Int32; virtual;
+    function  GetEnumerablePropertyKey(AIndex: Int32): string; virtual;
+    function  GetPropertyKey(AIndex: Int32): string; virtual;
+    function  GetPropertyValue(AIndex: Int32): TFloriaJSValue; virtual;
+    procedure GetKeys(AOutKeys: TStringList); virtual;
 
     property Prototype: TFloriaJSObject read FPrototype write SetPrototype;
-    property RefCount: Integer read FRefCount;
+    property RefCount: Int32 read FRefCount;
     property Pinned: Boolean read FPinned;
     property Heap: TFloriaJSHeap read FHeap write FHeap;
     property HeapOwned: Boolean read FHeapOwned write FHeapOwned;
@@ -247,17 +246,18 @@ type
     function  DeleteProperty(const AName: string): Boolean; override;
     function  HasOwnProperty(const AName: string): Boolean; override;
     function  GetOwnProperty(const AName: string): TFloriaJSValue; override;
-    function  GetPropertyCount(): Integer; override;
-    function  GetEnumerablePropertyCount(): Integer; override;
-    function  GetEnumerablePropertyKey(AIndex: Integer): string; override;
-    function  GetPropertyKey(AIndex: Integer): string; override;
-    function  GetPropertyValue(AIndex: Integer): TFloriaJSValue; override;
-    procedure GetKeys(AOutKeys: TStrings); override;
+    function  GetPropertyCount(): Int32; override;
+    function  GetEnumerablePropertyCount(): Int32; override;
+    function  GetEnumerablePropertyKey(AIndex: Int32): string; override;
+    function  GetPropertyKey(AIndex: Int32): string; override;
+    function  GetPropertyValue(AIndex: Int32): TFloriaJSValue; override;
+    procedure GetKeys(AOutKeys: TStringList); override;
 
     property Target: TFloriaJSValue read FTarget;
     property Handler: TFloriaJSValue read FHandler;
     property Revoked: Boolean read FRevoked write FRevoked;
     property Callable: Boolean read FCallable;
+    procedure BreakReferences(); override;
     function  Call(const AArgs: array of TFloriaJSValue; const AThis: TFloriaJSValue): TFloriaJSValue;
     function  Construct(const AArgs: array of TFloriaJSValue): TFloriaJSValue;
     function  SetPrototypeOf(const AProto: TFloriaJSValue): Boolean;
@@ -274,16 +274,16 @@ type
   private
     FElements: array of TFloriaJSValue;
     FPresent: array of Boolean;
-    FCount: Integer;
+    FCount: Int32;
     { Logical length can exceed the dense range because ECMAScript array
       indices go up to 2^32 - 2. Elements at or above DENSE_LIMIT live in the
       overflow list instead of forcing a multi-gigabyte allocation. }
     FLogicalLength: Int64;
     FOverflowIndex: array of Int64;
     FOverflowValue: array of TFloriaJSValue;
-    FOverflowCount: Integer;
-    procedure GrowCapacity(AMinCapacity: Integer);
-    function  FindOverflowIndex(AIndex: Int64): Integer;
+    FOverflowCount: Int32;
+    procedure GrowCapacity(AMinCapacity: Int32);
+    function  FindOverflowIndex(AIndex: Int64): Int32;
     procedure SetOverflowElement(AIndex: Int64; const AValue: TFloriaJSValue);
     function  GetOverflowElement(AIndex: Int64): TFloriaJSValue;
     function  HasOverflowElement(AIndex: Int64): Boolean;
@@ -294,26 +294,26 @@ type
     constructor Create();
     destructor Destroy(); override;
 
-    function  GetElement(AIndex: Integer): TFloriaJSValue;
-    procedure SetElement(AIndex: Integer; const AValue: TFloriaJSValue);
+    function  GetElement(AIndex: Int32): TFloriaJSValue;
+    procedure SetElement(AIndex: Int32; const AValue: TFloriaJSValue);
     { Direct Int64 index paths used by the VM's numeric-key fast path. They
       cover both the dense range and the sparse overflow list. }
     function  GetElementByIndex(const AIndex: Int64): TFloriaJSValue;
     procedure SetElementByIndex(const AIndex: Int64; const AValue: TFloriaJSValue);
-    function  HasElement(AIndex: Integer): Boolean;
+    function  HasElement(AIndex: Int32): Boolean;
     procedure Push(const AValue: TFloriaJSValue);
     procedure PushHole();
     function  Pop(): TFloriaJSValue;
     function  Shift(): TFloriaJSValue;
     procedure Unshift(const AValue: TFloriaJSValue);
-    procedure InsertAt(AIndex: Integer; const AValue: TFloriaJSValue);
-    procedure RemoveAt(AIndex: Integer);
-    procedure MarkHole(AIndex: Integer);
-    function  DeleteElement(AIndex: Integer): Boolean;
-    procedure SetLengthTo(ANewLength: Integer);
-    procedure SwapElements(AIndex, BIndex: Integer);
+    procedure InsertAt(AIndex: Int32; const AValue: TFloriaJSValue);
+    procedure RemoveAt(AIndex: Int32);
+    procedure MarkHole(AIndex: Int32);
+    function  DeleteElement(AIndex: Int32): Boolean;
+    procedure SetLengthTo(ANewLength: Int32);
+    procedure SwapElements(AIndex, BIndex: Int32);
     function  Join(const ASeparator: string = ','): string;
-    function  Length(): Integer;
+    function  Length(): Int32;
     function  LogicalLength(): Int64;
 
     function  GetProperty(const AName: string): TFloriaJSValue; override;
@@ -322,6 +322,7 @@ type
     function  DeleteProperty(const AName: string): Boolean; override;
     function  HasProperty(const AName: string): Boolean; override;
     function  HasOwnProperty(const AName: string): Boolean; override;
+    procedure BreakReferences(); override;
   end;
 
   { A boxed String object created by `new String(value)`. The primitive value
@@ -339,10 +340,10 @@ type
     instance has no primitive value and valueOf/toString recurse. }
   TFloriaJSNumberObject = class(TFloriaJSObject)
   private
-    FValue: Double;
+    FValue: Float64;
   public
-    constructor Create(AProto: TFloriaJSObject; AValue: Double);
-    property Value: Double read FValue;
+    constructor Create(AProto: TFloriaJSObject; AValue: Float64);
+    property Value: Float64 read FValue;
   end;
 
   { A boxed Boolean, the object `new Boolean(x)` produces. }
@@ -378,7 +379,7 @@ type
     FNativeProc: TFloriaJSNativeProc;
     FNativeMethod: TFloriaJSNativeMethod;
     FBytecode: TObject;
-    FClosureEnv: Pointer; // Lexical environment TFloriaJSEnvironment
+    FClosureEnv: TObject; // Lexical environment TFloriaJSEnvironment
     FIsAsync: Boolean;
     FIsAsyncGenerator: Boolean;
     FIsNamedExpression: Boolean;
@@ -388,7 +389,7 @@ type
     FArrowNewTarget: TFloriaJSValue;
     FSuppressPrototype: Boolean;
     FNotConstructable: Boolean;
-    FLengthOverride: Integer;
+    FLengthOverride: Int32;
     FIntrinsicName: string;
     FSourceText: string;
     FNameDeleted: Boolean;
@@ -396,14 +397,15 @@ type
     { Prototypes this function owns a `constructor` back-reference from. The
       property stores the function without retaining it, so the function's
       destruction must clear it. }
-    FPrototypes: TFPList;
+    FPrototypes: TList<TFloriaJSObject>;
     procedure RegisterPrototype(AProto: TFloriaJSObject);
     procedure UnregisterPrototype(AProto: TFloriaJSObject);
   public
     constructor CreateNative(const AName: string; AProc: TFloriaJSNativeProc);
     constructor CreateNativeMethod(const AName: string; AMethod: TFloriaJSNativeMethod);
-    constructor CreateBytecode(const AName: string; ABytecode: TObject; AClosure: Pointer; AIsArrow: Boolean = False; AIsAsync: Boolean = False);
+    constructor CreateBytecode(const AName: string; ABytecode: TObject; AClosure: TObject; AIsArrow: Boolean = False; AIsAsync: Boolean = False);
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     function GetProperty(const AName: string): TFloriaJSValue; override;
     function GetPropertyWithReceiver(const AName: string; AReceiver: TFloriaJSObject): TFloriaJSValue; override;
@@ -426,7 +428,7 @@ type
       `new`, which ECMAScript specifies explicitly. }
     property NotConstructable: Boolean read FNotConstructable write FNotConstructable;
     { Explicit `length` for native functions; -1 uses the default. }
-    property LengthOverride: Integer read FLengthOverride write FLengthOverride;
+    property LengthOverride: Int32 read FLengthOverride write FLengthOverride;
     { The intrinsic constructor this native function represents, such as
       `Array` or `String`. Construction uses it to select the newTarget
       realm's default prototype. }
@@ -437,7 +439,7 @@ type
     { The exact source spelling for `Function.prototype.toString`; empty for a
       native function. }
     property SourceText: string read FSourceText write FSourceText;
-    property ClosureEnv: Pointer read FClosureEnv;
+    property ClosureEnv: TObject read FClosureEnv;
   end;
 
 
@@ -459,6 +461,7 @@ type
       const ABoundArgs: TFloriaJSValueArray);
     destructor Destroy(); override;
 
+    procedure BreakReferences(); override;
     { Appends the bound arguments in front of the call arguments. }
     function CombineArguments(const AArgs: TFloriaJSValueArray): TFloriaJSValueArray;
     { The constructor whose prototype an instance must inherit, or nil when the
@@ -512,7 +515,7 @@ type
     FState: TFloriaJSPromiseState;
     FResult: TFloriaJSValue;
     FReactions: array of TFloriaJSPromiseReaction;
-    FReactionCount: Integer;
+    FReactionCount: Int32;
     FThenFn: TFloriaJSFunction;
     FCatchFn: TFloriaJSFunction;
     FFinallyFn: TFloriaJSFunction;
@@ -535,6 +538,8 @@ type
     procedure Attach(const AOnFulfilled, AOnRejected, AOnFinally: TFloriaJSValue; AIsFinally: Boolean; AChild: TFloriaJSPromise);
     function  Chain(const AOnFulfilled, AOnRejected: TFloriaJSValue): TFloriaJSPromise;
     function  ChainFinally(const AOnFinally: TFloriaJSValue): TFloriaJSPromise;
+
+    procedure BreakReferences(); override;
 
     property State: TFloriaJSPromiseState read FState;
     property ResultValue: TFloriaJSValue read FResult;
@@ -569,34 +574,34 @@ type
   { Starts or resumes an async generator and returns the promise for one
     `next()`/`return()` result. Installed by the VM. }
   TFloriaJSAsyncGeneratorNext = function(AGen: TFloriaJSGenerator;
-    const ASent: TFloriaJSValue; AMode: Integer): TFloriaJSPromise of object;
+    const ASent: TFloriaJSValue; AMode: Int32): TFloriaJSPromise of object;
 
   TFloriaJSGeneratorState = (fjgsSuspendedStart, fjgsSuspendedYield,
     fjgsRunning, fjgsCompleted);
 
   TFloriaJSGeneratorTrySnapshot = record
-    CatchIP: Integer;
-    FrameOffset: Integer;
-    StackDepth: Integer;
-    Env: Pointer;
+    CatchIP: Int32;
+    FrameOffset: Int32;
+    StackDepth: Int32;
+    Env: TObject;
   end;
 
   TFloriaJSGenerator = class(TFloriaJSObject)
   private
     FBytecode: TObject;
-    FEnv: Pointer;
-    FCurrentEnv: Pointer;
+    FEnv: TObject;
+    FCurrentEnv: TObject;
     FThisVal: TFloriaJSValue;
     { An async/generator arrow inherits `new.target` from its creation site. }
     FNewTarget: TFloriaJSValue;
     FArgs: TFloriaJSValueArray;
-    FIP: Integer;
-    FBaseBP: Integer;
+    FIP: Int32;
+    FBaseBP: Int32;
     { The frame pointer the generator body runs at, so suspension unwinds only
       this generator's frames and not the caller's. }
-    FFrameFP: Integer;
+    FFrameFP: Int32;
     FStack: TFloriaJSValueArray;
-    FStackCount: Integer;
+    FStackCount: Int32;
     FState: TFloriaJSGeneratorState;
     FReturnValue: TFloriaJSValue;
     FNextFn: TFloriaJSFunction;
@@ -616,7 +621,7 @@ type
     FHasPendingThrow: Boolean;
     FPendingThrow: TFloriaJSValue;
     FTrySnapshots: array of TFloriaJSGeneratorTrySnapshot;
-    FTrySnapshotCount: Integer;
+    FTrySnapshotCount: Int32;
     { The lazily created methods are owned by the generator. `Track` only
       registers an object with the heap; it does not keep it alive, so without
       an explicit reference the method was reclaimed at the next collection and
@@ -626,10 +631,11 @@ type
     procedure SetBytecode(ABytecode: TObject);
     procedure SetArgs(const AArgs: TFloriaJSValueArray);
     procedure SetThisVal(const AValue: TFloriaJSValue);
-    procedure SetCurrentEnv(AEnv: Pointer);
+    procedure SetCurrentEnv(AEnv: TObject);
   public
     constructor Create(AHeap: TFloriaJSHeap);
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     function  GetPropertyWithReceiver(const AName: string;
       AReceiver: TFloriaJSObject): TFloriaJSValue; override;
@@ -648,17 +654,17 @@ type
     property Bytecode: TObject read FBytecode write SetBytecode;
     { Retains the environment: a suspended generator can outlive the call that
       created it, and resuming needs the bindings intact. }
-    procedure SetEnv(AEnv: Pointer);
-    property Env: Pointer read FEnv write SetEnv;
-    property CurrentEnv: Pointer read FCurrentEnv write SetCurrentEnv;
+    procedure SetEnv(AEnv: TObject);
+    property Env: TObject read FEnv write SetEnv;
+    property CurrentEnv: TObject read FCurrentEnv write SetCurrentEnv;
     property ThisVal: TFloriaJSValue read FThisVal write SetThisVal;
     property NewTarget: TFloriaJSValue read FNewTarget write FNewTarget;
     property Args: TFloriaJSValueArray read FArgs write SetArgs;
-    property IP: Integer read FIP write FIP;
-    property BaseBP: Integer read FBaseBP write FBaseBP;
-    property FrameFP: Integer read FFrameFP write FFrameFP;
-    property StackCount: Integer read FStackCount write FStackCount;
-    function  SnapshotValue(AIndex: Integer): TFloriaJSValue;
+    property IP: Int32 read FIP write FIP;
+    property BaseBP: Int32 read FBaseBP write FBaseBP;
+    property FrameFP: Int32 read FFrameFP write FFrameFP;
+    property StackCount: Int32 read FStackCount write FStackCount;
+    function  SnapshotValue(AIndex: Int32): TFloriaJSValue;
     property State: TFloriaJSGeneratorState read FState write FState;
     property ReturnValue: TFloriaJSValue read FReturnValue write FReturnValue;
     property Runner: TFloriaJSGeneratorRunner read FRunner write FRunner;
@@ -683,10 +689,10 @@ type
     function  AsyncThrowFulfilled(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
     function  AsyncThrowRejected(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 
-    procedure PushTrySnapshot(ACatchIP, AFrameOffset, AStackDepth: Integer; AEnv: Pointer);
+    procedure PushTrySnapshot(ACatchIP, AFrameOffset, AStackDepth: Int32; AEnv: TObject);
     procedure ClearTrySnapshots();
-    function  TrySnapshotCount(): Integer;
-    procedure GetTrySnapshot(AIndex: Integer; out ACatchIP, AFrameOffset, AStackDepth: Integer; out AEnv: Pointer);
+    function  TrySnapshotCount(): Int32;
+    procedure GetTrySnapshot(AIndex: Int32; out ACatchIP, AFrameOffset, AStackDepth: Int32; out AEnv: TObject);
   end;
 
   { The resolve/reject pair handed to a `new Promise(executor)` call.
@@ -701,7 +707,7 @@ type
     FSettled: Boolean;
     FResolveFn: TFloriaJSFunction;
     FRejectFn: TFloriaJSFunction;
-    FHeap: TFloriaJSHeap;
+    [Unretained] FHeap: TFloriaJSHeap;
   public
     constructor Create(AHeap: TFloriaJSHeap; APromise: TFloriaJSPromise);
     destructor Destroy(); override;
@@ -719,9 +725,9 @@ type
   { Heap Allocator & Lifetime Tracker }
   TFloriaJSHeap = class
   private
-    FObjects: TFPList;
-    FEnvironments: TFPList;
-    FPromiseJobs: TFPList;
+    FObjects: TList<TFloriaJSObject>;
+    FEnvironments: TList<TObject>;
+    FPromiseJobs: TList<TFloriaJSPromiseJob>;
     FTimerRegistry: TObject;
     FJobRunner: TFloriaJSJobRunner;
     FInvoker: TFloriaJSFunctionInvoker;
@@ -745,10 +751,10 @@ type
     FRealmGlobal: TFloriaJSObject;
     FCurrentNewTarget: TFloriaJSValue;
     FCurrentConstructor: TFloriaJSFunction;
-    FOwnedHelpers: TFPList;
-    FWeakCollections: TFPList;
+    FOwnedHelpers: TList<TObject>;
+    FWeakCollections: TList<TFloriaJSObject>;
     FClearing: Boolean;
-    FId: Integer;
+    FId: Int32;
   public
     constructor Create();
     destructor Destroy(); override;
@@ -759,13 +765,13 @@ type
     function  NewObject(AProto: TFloriaJSObject = nil; ANoProto: Boolean = False): TFloriaJSObject;
     function  NewArray(): TFloriaJSArray;
     function  NewStringObject(AProto: TFloriaJSObject; const AValue: string): TFloriaJSStringObject;
-    function  NewNumberObject(AProto: TFloriaJSObject; AValue: Double): TFloriaJSNumberObject;
+    function  NewNumberObject(AProto: TFloriaJSObject; AValue: Float64): TFloriaJSNumberObject;
     function  NewBooleanObject(AProto: TFloriaJSObject; AValue: Boolean): TFloriaJSBooleanObject;
     function  NewError(const AName, AMessage: string): TFloriaJSError;
     function  NewPromise(): TFloriaJSPromise;
     function  NewNativeFunction(const AName: string; AProc: TFloriaJSNativeProc): TFloriaJSFunction;
     function  NewNativeMethod(const AName: string; AMethod: TFloriaJSNativeMethod): TFloriaJSFunction;
-    function  NewBytecodeFunction(const AName: string; ABytecode: TObject; AClosure: Pointer; AIsArrow: Boolean = False; AIsAsync: Boolean = False): TFloriaJSFunction;
+    function  NewBytecodeFunction(const AName: string; ABytecode: TObject; AClosure: TObject; AIsArrow: Boolean = False; AIsAsync: Boolean = False): TFloriaJSFunction;
     function  NewBoundFunction(const AName: string; const ATarget, ABoundThis: TFloriaJSValue;
       const ABoundArgs: TFloriaJSValueArray): TFloriaJSBoundFunction;
 
@@ -866,19 +872,19 @@ type
     procedure PruneWeakCollections();
 
     procedure Clear();
-    function  GetObjectCount(): Integer;
-    function  GetEnvironmentCount(): Integer;
-    function  GetObject(AIndex: Integer): TFloriaJSObject;
-    function  GetEnvironment(AIndex: Integer): TObject;
+    function  GetObjectCount(): Int32;
+    function  GetEnvironmentCount(): Int32;
+    function  GetObject(AIndex: Int32): TFloriaJSObject;
+    function  GetEnvironment(AIndex: Int32): TObject;
     property IsClearing: Boolean read FClearing;
-    property Id: Integer read FId;
+    property Id: Int32 read FId;
   end;
 
 { Value Factory Helpers }
 function JSMakeUndefined(): TFloriaJSValue;
 function JSMakeNull(): TFloriaJSValue;
 function JSMakeBoolean(ABool: Boolean): TFloriaJSValue;
-function JSMakeNumber(ANum: Double): TFloriaJSValue;
+function JSMakeNumber(ANum: Float64): TFloriaJSValue;
 function JSMakeString(const AStr: string): TFloriaJSValue;
 function JSMakeObject(AObj: TFloriaJSObject): TFloriaJSValue;
 function JSMakeProxy(AProxy: TFloriaJSProxy): TFloriaJSValue;
@@ -887,7 +893,7 @@ function JSMakeFunction(AFunc: TFloriaJSFunction): TFloriaJSValue;
 function JSMakePromise(APromise: TFloriaJSPromise): TFloriaJSValue;
 function JSMakeBigInt(const ADigits: string): TFloriaJSValue;
 
-function JSMakeSymbol(const ADescription: string = ''; AId: Integer = 0): TFloriaJSValue;
+function JSMakeSymbol(const ADescription: string = ''; AId: Int32 = 0): TFloriaJSValue;
 
 { Reference Counting Helpers. A container that stores a value owns a reference
   to the object it points at, so it retains the value when it takes it over
@@ -897,7 +903,7 @@ procedure JSReleaseValue(const AValue: TFloriaJSValue);
 
 { Heap Liveness Helper. Owners that live outside of the heap use it to find
   out whether the values they hold still point at live objects. }
-function JSHeapIsAlive(AHeap: TFloriaJSHeap; AHeapId: Integer): Boolean;
+function JSHeapIsAlive(AHeap: TFloriaJSHeap; AHeapId: Int32): Boolean;
 
 { Binary Operations }
 function JSToPrimitive(const AValue: TFloriaJSValue; const AHint: string = 'default'): TFloriaJSValue;
@@ -955,6 +961,10 @@ procedure JSSetAtomicsYieldHook(AHook: TFloriaJSAtomicsYieldHook);
 procedure JSAtomicsYield();
 function JSIsWellKnownSymbolKey(const AName, ADescription: string): Boolean;
 function JSTypeOf(const AVal: TFloriaJSValue): string;
+function JSEmptyArgs(): TFloriaJSValueArray;
+function JSArgs1(const A0: TFloriaJSValue): TFloriaJSValueArray;
+function JSArgs2(const A0, A1: TFloriaJSValue): TFloriaJSValueArray;
+procedure JSSetBoolVal(var ATarget: TFloriaJSValue; AValue: Boolean);
 
 implementation
 
@@ -962,20 +972,20 @@ uses
   floria.js.env, floria.js.bytecode;
 
 type
-  { Registry Entry of a Heap That Is Alive }
+  { Registry Entry of a Heap That Is Alive (non-owning pointer) }
   TFloriaJSHeapEntry = record
-    Heap: TFloriaJSHeap;
-    Id: Integer;
+    HeapPtr: Pointer;
+    Id: Int32;
   end;
   PFloriaJSHeapEntry = ^TFloriaJSHeapEntry;
 
 var
   { Registry of the heaps that are currently alive. It lets owners outside of
     a heap find out whether the values they hold are still valid. }
-  GLiveHeaps: TFPList = nil;
+  GLiveHeaps: TList<Pointer> = nil;
   { Source of the unique identifiers that tell two heaps apart, even when the
     memory of a dead heap is reused by a new one. }
-  GNextHeapId: Integer = 0;
+  GNextHeapId: Int32 = 0;
   { The heap that owns the shared Number.prototype. Native number methods are
     called with a primitive receiver, which has no object to take a heap from,
     so they raise through this one. }
@@ -986,20 +996,20 @@ var
 procedure JSRetainValue(const AValue: TFloriaJSValue);
 begin
   if AValue.IsObject() and (AValue.ObjVal <> nil) then
-    AValue.ObjVal.Retain;
+    AValue.ObjVal.Retain();
 end;
 
 procedure JSReleaseValue(const AValue: TFloriaJSValue);
 begin
   if AValue.IsObject() and (AValue.ObjVal <> nil) then
-    AValue.ObjVal.Release;
+    AValue.ObjVal.Release();
 end;
 
 { Heap Liveness Helper }
 
-function JSHeapIsAlive(AHeap: TFloriaJSHeap; AHeapId: Integer): Boolean;
+function JSHeapIsAlive(AHeap: TFloriaJSHeap; AHeapId: Int32): Boolean;
 var
-  i: Integer;
+  i: Int32;
   entry: PFloriaJSHeapEntry;
 begin
   Result := False;
@@ -1008,7 +1018,7 @@ begin
   for i := 0 to GLiveHeaps.Count - 1 do
   begin
     entry := PFloriaJSHeapEntry(GLiveHeaps[i]);
-    if (entry^.Heap = AHeap) and (entry^.Id = AHeapId) then
+    if (entry^.HeapPtr = Pointer(AHeap)) and (entry^.Id = AHeapId) then
       Exit(True);
   end;
 end;
@@ -1042,7 +1052,7 @@ begin
   Result.ObjVal := nil;
 end;
 
-function JSMakeNumber(ANum: Double): TFloriaJSValue;
+function JSMakeNumber(ANum: Float64): TFloriaJSValue;
 begin
   Result.Kind := fjstNumber;
   Result.NumVal := ANum;
@@ -1121,7 +1131,7 @@ begin
   Result.ObjVal := nil;
 end;
 
-function JSMakeSymbol(const ADescription: string = ''; AId: Integer = 0): TFloriaJSValue;
+function JSMakeSymbol(const ADescription: string = ''; AId: Int32 = 0): TFloriaJSValue;
 begin
   Result.Kind := fjstSymbol;
   Result.NumVal := AId;
@@ -1130,6 +1140,14 @@ begin
 end;
 
 { TFloriaJSValue Methods }
+
+procedure JSSetBoolVal(var ATarget: TFloriaJSValue; AValue: Boolean);
+begin
+  if AValue then
+    ATarget.NumVal := 1.0
+  else
+    ATarget.NumVal := 0.0;
+end;
 
 function TFloriaJSValue.GetBoolVal(): Boolean;
 begin
@@ -1231,17 +1249,42 @@ begin
   end;
 end;
 
-function TFloriaJSValue.ToNumber(): Double;
+function TryParseIntRadix(const ADigits: string; ARadix: Int32; out AVal: Float64): Boolean;
 var
-  code: Integer;
-  d: Double;
-  trimStr: string;
-  prefix: Char;
-  intVal: Int64;
+  i, d: Int32;
+  b: Byte;
+  acc: Float64;
+begin
+  Result := False;
+  if Length(ADigits) = 0 then Exit;
+  acc := 0.0;
+  for i := 0 to Length(ADigits) - 1 do
+  begin
+    b := ADigits[i];
+    if (b >= Ord('0')) and (b <= Ord('9')) then
+      d := Int32(b) - Ord('0')
+    else if (b >= Ord('a')) and (b <= Ord('f')) then
+      d := Int32(b) - Ord('a') + 10
+    else if (b >= Ord('A')) and (b <= Ord('F')) then
+      d := Int32(b) - Ord('A') + 10
+    else
+      Exit(False);
+    if d >= ARadix then Exit(False);
+    acc := acc * ARadix + d;
+  end;
+  AVal := acc;
+  Result := True;
+end;
+
+function TFloriaJSValue.ToNumber(): Float64;
+var
+  d: Float64;
+  trimStr, rest: string;
+  prefix: Byte;
 begin
   case Kind of
     fjstUndefined:
-      Result := NaN;
+      Result := JSNaN();
     fjstNull:
       Result := 0.0;
     fjstBoolean:
@@ -1254,26 +1297,24 @@ begin
       if trimStr = '' then
         Exit(0.0);
       if (trimStr = 'Infinity') or (trimStr = '+Infinity') then
-        Exit(Infinity);
+        Exit(JSInfinity());
       if trimStr = '-Infinity' then
-        Exit(-Infinity);
-      if (Length(trimStr) >= 3) and (trimStr[1] = '0') then
+        Exit(-JSInfinity());
+      if (Length(trimStr) >= 3) and (trimStr[0] = Ord('0')) then
       begin
-        prefix := UpCase(trimStr[2]);
-        if prefix = 'X' then
+        prefix := trimStr[1];
+        rest := Copy(trimStr, 2, Length(trimStr) - 2);
+        if (prefix = Ord('x')) or (prefix = Ord('X')) then
         begin
-          Val('$' + Copy(trimStr, 3, Length(trimStr)), intVal, code);
-          if code = 0 then Exit(Double(intVal));
+          if TryParseIntRadix(rest, 16, d) then Exit(d);
         end
-        else if prefix = 'B' then
+        else if (prefix = Ord('b')) or (prefix = Ord('B')) then
         begin
-          Val('%' + Copy(trimStr, 3, Length(trimStr)), intVal, code);
-          if code = 0 then Exit(Double(intVal));
+          if TryParseIntRadix(rest, 2, d) then Exit(d);
         end
-        else if prefix = 'O' then
+        else if (prefix = Ord('o')) or (prefix = Ord('O')) then
         begin
-          Val('&' + Copy(trimStr, 3, Length(trimStr)), intVal, code);
-          if code = 0 then Exit(Double(intVal));
+          if TryParseIntRadix(rest, 8, d) then Exit(d);
         end;
       end;
       { Decimal numerals go through the correctly rounded parser; the host
@@ -1281,12 +1322,12 @@ begin
       if JSTryStrToNumber(trimStr, d) then
         Result := d
       else
-        Result := NaN;
+        Result := JSNaN();
     end;
     fjstArray, fjstObject, fjstFunction:
       Result := JSToPrimitive(Self, 'number').ToNumber();
   else
-    Result := NaN;
+    Result := JSNaN();
   end;
 end;
 
@@ -1359,7 +1400,7 @@ begin
 end;
 
 var
-  GShapeTransitions: TStringList;
+  GShapeTransitions: TDictionary<string, Int64> = nil;
   GNextShapeId: Int64 = 0;
   GLastShapeParent: Int64 = -1;
   GLastShapeKey: string = '';
@@ -1374,31 +1415,21 @@ end;
 function ShapeTransition(AParentShape: Int64; const AKey: string): Int64;
 var
   key: string;
-  idx: Integer;
+  foundId: Int64;
 begin
-  { Property keys can contain almost anything; if one contains the separator,
-    fall back to a fresh token rather than mixing up two shapes. }
-  if Pos(#0, AKey) > 0 then
+  if Pos(#0, AKey) >= 0 then
     Exit(AllocateShapeId());
-  { Object literals and repeated constructors add the same key to the same
-    parent shape back to back, so remember the last transition. }
   if (AParentShape = GLastShapeParent) and (AKey = GLastShapeKey) then
     Exit(GLastShapeChild);
   if GShapeTransitions = nil then
-  begin
-    GShapeTransitions := TStringList.Create;
-    GShapeTransitions.Sorted := True;
-    GShapeTransitions.Duplicates := dupIgnore;
-    GShapeTransitions.NameValueSeparator := #0;
-  end;
+    GShapeTransitions := TDictionary<string, Int64>.Create();
   key := IntToStr(AParentShape) + #0 + AKey;
-  idx := GShapeTransitions.IndexOf(key);
-  if idx >= 0 then
-    Result := StrToInt64(GShapeTransitions.ValueFromIndex[idx])
+  if GShapeTransitions.TryGetValue(key, foundId) then
+    Result := foundId
   else
   begin
     Result := AllocateShapeId();
-    GShapeTransitions.Add(key + #0 + IntToStr(Result));
+    GShapeTransitions.Add(key, Result);
   end;
   GLastShapeParent := AParentShape;
   GLastShapeKey := AKey;
@@ -1427,12 +1458,12 @@ begin
   FPrivateCount := 0;
   { The prototype is a reference to another object, so it is owned as well. }
   if FPrototype <> nil then
-    FPrototype.Retain;
+    FPrototype.Retain();
 end;
 
 destructor TFloriaJSObject.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   if FPrivateNames <> nil then
   begin
@@ -1440,7 +1471,7 @@ begin
       JSReleaseValue(FPrivateValues[i]);
     SetLength(FPrivateValues, 0);
     FPrivateCount := 0;
-    FreeAndNil(FPrivateNames);
+    FPrivateNames := nil;
   end;
   { Every property holds a reference to the value it stores, and the prototype
     is a reference to another object. The references are given up before the
@@ -1457,7 +1488,7 @@ begin
         JSReleaseValue(FProperties[i].Setter);
     end;
     if FPrototype <> nil then
-      FPrototype.Release;
+      FPrototype.Release();
   end;
   FPrototype := nil;
   SetLength(FProperties, 0);
@@ -1501,33 +1532,63 @@ begin
   FPinned := False;
 end;
 
+procedure TFloriaJSObject.BreakReferences();
+var
+  i: Int32;
+begin
+  if (FHeap = nil) or (not FHeap.IsClearing) then
+  begin
+    if FPrivateNames <> nil then
+    begin
+      for i := 0 to FPrivateCount - 1 do
+        JSReleaseValue(FPrivateValues[i]);
+    end;
+    for i := 0 to FPropCount - 1 do
+    begin
+      JSReleaseValue(FProperties[i].Value);
+      if FProperties[i].HasGetter then
+        JSReleaseValue(FProperties[i].Getter);
+      if FProperties[i].HasSetter then
+        JSReleaseValue(FProperties[i].Setter);
+    end;
+    if FPrototype <> nil then
+      FPrototype.Release();
+  end;
+  FPrototype := nil;
+  SetLength(FProperties, 0);
+  FPropCount := 0;
+  FPrivateNames := nil;
+  SetLength(FPrivateValues, 0);
+  FPrivateCount := 0;
+end;
+
 procedure TFloriaJSObject.SetPrototype(AProto: TFloriaJSObject);
 begin
   if AProto = FPrototype then Exit;
 
   if FPrototype <> nil then
-    FPrototype.Release;
+    FPrototype.Release();
   FPrototype := AProto;
   if FPrototype <> nil then
-    FPrototype.Retain;
+    FPrototype.Retain();
 end;
 
 { The description part of a canonical `#1sym:<id>:<description>` key. }
 function SymbolDescriptionOf(const AKey: string): string;
 var
   rest: string;
-  p: Integer;
+  p: Int32;
 begin
-  rest := Copy(AKey, 6, MaxInt);
+  rest := Copy(AKey, 5, Length(AKey) - 5);
   p := Pos(':', rest);
-  if p <= 0 then
+  if p < 0 then
     Exit('');
-  Result := Copy(rest, p + 1, MaxInt);
+  Result := Copy(rest, p + 1, Length(rest) - p - 1);
 end;
 
-function TFloriaJSObject.FindPropertyIndex(const AName: string): Integer;
+function TFloriaJSObject.FindPropertyIndex(const AName: string): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FPropCount - 1 do
   begin
@@ -1538,16 +1599,34 @@ begin
     (`Symbol(Symbol.toStringTag)`) while the stored key is canonical. Match by
     description so a descriptor lookup still finds it. }
   for i := 0 to FPropCount - 1 do
-    if (Copy(FProperties[i].Key, 1, 5) = #1'sym:') and
-       (Copy(AName, 1, 12) = 'Symbol(Symbo') and
+    if (Copy(FProperties[i].Key, 0, 5) = #1'sym:') and
+       (Copy(AName, 0, 12) = 'Symbol(Symbo') and
        JSIsWellKnownSymbolKey(AName, SymbolDescriptionOf(FProperties[i].Key)) then
       Exit(i);
   Result := -1;
 end;
 
+function JSEmptyArgs(): TFloriaJSValueArray;
+begin
+  Result := nil;
+end;
+
+function JSArgs1(const A0: TFloriaJSValue): TFloriaJSValueArray;
+begin
+  SetLength(Result, 1);
+  Result[0] := A0;
+end;
+
+function JSArgs2(const A0, A1: TFloriaJSValue): TFloriaJSValueArray;
+begin
+  SetLength(Result, 2);
+  Result[0] := A0;
+  Result[1] := A1;
+end;
+
 function TFloriaJSObject.GetPropertyWithReceiver(const AName: string; AReceiver: TFloriaJSObject): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
   rec: TFloriaJSObject;
 begin
   if AReceiver <> nil then rec := AReceiver else rec := Self;
@@ -1557,13 +1636,13 @@ begin
     { A well-known symbol key carries a per-process id, so a property
       registered under one spelling must still be found under another. Match on
       the description in that case. }
-    if (Length(AName) > 0) and (AName[1] = #1) then
+    if (Length(AName) > 0) and (AName[0] = 1) then
       idx := FindWellKnownSymbolIndex(AName);
   end;
   if idx >= 0 then
   begin
     if FProperties[idx].HasGetter and (FHeap <> nil) then
-      Exit(FHeap.InvokeFunction(FProperties[idx].Getter, [], JSMakeObject(rec)))
+      Exit(FHeap.InvokeFunction(FProperties[idx].Getter, JSEmptyArgs(), JSMakeObject(rec)))
     else
       Exit(FProperties[idx].Value);
   end;
@@ -1578,25 +1657,25 @@ end;
   AName is not a symbol key. }
 function SymbolKeyDescription(const AName: string): string;
 var
-  i, colons: Integer;
+  i, colons: Int32;
 begin
   Result := '';
-  if (Length(AName) = 0) or (AName[1] <> #1) then Exit;
+  if (Length(AName) = 0) or (AName[0] <> 1) then Exit;
   colons := 0;
-  for i := 1 to Length(AName) do
-    if AName[i] = ':' then
+  for i := 0 to Length(AName) - 1 do
+    if AName[i] = Ord(':') then
     begin
       Inc(colons);
       if colons = 2 then
-        Exit(Copy(AName, i + 1, Length(AName) - i));
+        Exit(Copy(AName, i + 1, Length(AName) - i - 1));
     end;
 end;
 
 { Finds a property whose key is a symbol key with the same description as
   AName, ignoring the numeric id. }
-function TFloriaJSObject.FindWellKnownSymbolIndex(const AName: string): Integer;
+function TFloriaJSObject.FindWellKnownSymbolIndex(const AName: string): Int32;
 var
-  i: Integer;
+  i: Int32;
   desc: string;
 begin
   desc := SymbolKeyDescription(AName);
@@ -1621,7 +1700,7 @@ end;
 
 procedure TFloriaJSObject.SetProperty(const AName: string; const AValue: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
   owner: TFloriaJSObject;
 begin
   idx := FindPropertyIndex(AName);
@@ -1629,7 +1708,7 @@ begin
   begin
     if FProperties[idx].HasSetter and (FHeap <> nil) then
     begin
-      FHeap.InvokeFunction(FProperties[idx].Setter, [AValue], JSMakeObject(Self));
+      FHeap.InvokeFunction(FProperties[idx].Setter, JSArgs1(AValue), JSMakeObject(Self));
       Exit;
     end;
     if FProperties[idx].HasGetter or (not FProperties[idx].Writable) or IsFrozen then
@@ -1653,7 +1732,7 @@ begin
     begin
       if owner.PropHasSetter(idx) and (FHeap <> nil) then
       begin
-        FHeap.InvokeFunction(owner.PropSetter(idx), [AValue], JSMakeObject(Self));
+        FHeap.InvokeFunction(owner.PropSetter(idx), JSArgs1(AValue), JSMakeObject(Self));
         Exit;
       end;
       Break;
@@ -1700,19 +1779,19 @@ end;
   alone. Used for class accessors, which are created then marked hidden. }
 procedure TFloriaJSObject.SetEnumerable(const AName: string; AEnumerable: Boolean);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
     FProperties[idx].Enumerable := AEnumerable;
 end;
 
-function TFloriaJSObject.PropHasSetter(AIndex: Integer): Boolean;
+function TFloriaJSObject.PropHasSetter(AIndex: Int32): Boolean;
 begin
   Result := (AIndex >= 0) and (AIndex < FPropCount) and FProperties[AIndex].HasSetter;
 end;
 
-function TFloriaJSObject.PropSetter(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSObject.PropSetter(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex].Setter
@@ -1723,7 +1802,7 @@ end;
 { True when the property exists and is enumerable. }
 function TFloriaJSObject.IsEnumerable(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FProperties[idx].Enumerable;
@@ -1731,7 +1810,7 @@ end;
 
 procedure TFloriaJSObject.DefineGetter(const AName: string; const AGetter: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -1768,7 +1847,7 @@ end;
 
 procedure TFloriaJSObject.DefineSetter(const AName: string; const ASetter: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -1816,7 +1895,7 @@ end;
 
 function TFloriaJSObject.DeleteProperty(const AName: string): Boolean;
 var
-  idx, i: Integer;
+  idx, i: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx < 0 then
@@ -1844,7 +1923,7 @@ end;
 
 function TFloriaJSObject.RejectsWrite(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   { An absent property is rejected when the object is not extensible. }
@@ -1862,7 +1941,7 @@ end;
 
 function TFloriaJSObject.GetPrivateName(const AKey: string): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := -1;
   if FPrivateNames <> nil then
@@ -1876,7 +1955,7 @@ end;
 procedure TFloriaJSObject.SetPrivateName(const AKey: string;
   const AValue: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if FPrivateNames = nil then
     Exit;
@@ -1920,7 +1999,7 @@ end;
 function TFloriaJSObject.DefineDataProperty(const AName: string;
   const AValue: TFloriaJSValue; AWritable, AEnumerable, AConfigurable: Boolean): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx < 0 then
@@ -1961,7 +2040,7 @@ end;
 procedure TFloriaJSObject.DefineNonRetainingProperty(const AName: string;
   const AValue: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx < 0 then
@@ -1973,7 +2052,7 @@ end;
 function TFloriaJSObject.DefineAccessorProperty(const AName: string;
   const AGetter, ASetter: TFloriaJSValue; AEnumerable, AConfigurable: Boolean): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx < 0 then
@@ -2010,7 +2089,7 @@ end;
 
 function TFloriaJSObject.PropertyIsWritable(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FProperties[idx].Writable;
@@ -2018,7 +2097,7 @@ end;
 
 function TFloriaJSObject.PropertyIsConfigurable(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FProperties[idx].Configurable;
@@ -2026,7 +2105,7 @@ end;
 
 procedure TFloriaJSObject.SetPropertyConfigurable(const AName: string; AConfigurable: Boolean);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -2035,7 +2114,7 @@ end;
 
 function TFloriaJSObject.PropertyIsEnumerable(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FProperties[idx].Enumerable;
@@ -2043,7 +2122,7 @@ end;
 
 function TFloriaJSObject.PropertyIsAccessor(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and (FProperties[idx].HasGetter or FProperties[idx].HasSetter);
@@ -2051,7 +2130,7 @@ end;
 
 function TFloriaJSObject.PropertyHasGetter(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FProperties[idx].HasGetter;
@@ -2059,7 +2138,7 @@ end;
 
 function TFloriaJSObject.PropertyHasSetter(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FProperties[idx].HasSetter;
@@ -2067,7 +2146,7 @@ end;
 
 function TFloriaJSObject.PropertyGetter(const AName: string): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -2078,7 +2157,7 @@ end;
 
 function TFloriaJSObject.PropertySetter(const AName: string): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -2089,7 +2168,7 @@ end;
 
 procedure TFloriaJSObject.FreezeProperties();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FPropCount - 1 do
   begin
@@ -2103,7 +2182,7 @@ end;
 
 procedure TFloriaJSObject.SealProperties();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FPropCount - 1 do
     FProperties[i].Configurable := False;
@@ -2113,14 +2192,14 @@ end;
 
 function TFloriaJSObject.GetWellKnownProperty(const ADescription: string): TFloriaJSValue;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FPropCount - 1 do
   begin
     if JSIsWellKnownSymbolKey(FProperties[i].Key, ADescription) then
     begin
       if FProperties[i].HasGetter and (FHeap <> nil) then
-        Exit(FHeap.InvokeFunction(FProperties[i].Getter, [], JSMakeObject(Self)));
+        Exit(FHeap.InvokeFunction(FProperties[i].Getter, JSEmptyArgs(), JSMakeObject(Self)));
       Exit(FProperties[i].Value);
     end;
   end;
@@ -2145,7 +2224,7 @@ end;
 
 function TFloriaJSObject.GetOwnProperty(const AName: string): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -2164,7 +2243,7 @@ begin
   Result := False;
 end;
 
-function TFloriaJSObject.GetPropertyCount(): Integer;
+function TFloriaJSObject.GetPropertyCount(): Int32;
 begin
   Result := FPropCount;
 end;
@@ -2174,17 +2253,17 @@ begin
   Result := FShapeId;
 end;
 
-function TFloriaJSObject.IndexOfOwnProperty(const AName: string): Integer;
+function TFloriaJSObject.IndexOfOwnProperty(const AName: string): Int32;
 begin
   Result := FindPropertyIndex(AName);
 end;
 
-function TFloriaJSObject.OwnPropertyHasGetter(AIndex: Integer): Boolean;
+function TFloriaJSObject.OwnPropertyHasGetter(AIndex: Int32): Boolean;
 begin
   Result := (AIndex >= 0) and (AIndex < FPropCount) and FProperties[AIndex].HasGetter;
 end;
 
-function TFloriaJSObject.OwnPropertyIsWritable(AIndex: Integer): Boolean;
+function TFloriaJSObject.OwnPropertyIsWritable(AIndex: Int32): Boolean;
 begin
   Result := (AIndex >= 0) and (AIndex < FPropCount) and
     (not FProperties[AIndex].HasGetter) and
@@ -2192,7 +2271,7 @@ begin
     FProperties[AIndex].Writable and (not IsFrozen);
 end;
 
-function TFloriaJSObject.OwnPropertyValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSObject.OwnPropertyValue(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex].Value
@@ -2200,7 +2279,7 @@ begin
     Result := JSMakeUndefined();
 end;
 
-procedure TFloriaJSObject.SetOwnPropertyValue(AIndex: Integer;
+procedure TFloriaJSObject.SetOwnPropertyValue(AIndex: Int32;
   const AValue: TFloriaJSValue);
 begin
   if (AIndex < 0) or (AIndex >= FPropCount) then
@@ -2212,9 +2291,9 @@ end;
 
 { The number of enumerable own properties, which is what `Object.keys`,
   `for…in`, and JSON serialisation observe. }
-function TFloriaJSObject.GetEnumerablePropertyCount(): Integer;
+function TFloriaJSObject.GetEnumerablePropertyCount(): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := 0;
   for i := 0 to FPropCount - 1 do
@@ -2223,9 +2302,9 @@ begin
 end;
 
 { The key of the AIndex-th enumerable own property, in insertion order. }
-function TFloriaJSObject.GetEnumerablePropertyKey(AIndex: Integer): string;
+function TFloriaJSObject.GetEnumerablePropertyKey(AIndex: Int32): string;
 var
-  i, seen: Integer;
+  i, seen: Int32;
 begin
   Result := '';
   seen := 0;
@@ -2238,7 +2317,7 @@ begin
     end;
 end;
 
-function TFloriaJSObject.GetPropertyKey(AIndex: Integer): string;
+function TFloriaJSObject.GetPropertyKey(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex].Key
@@ -2246,7 +2325,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSObject.GetPropertyValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSObject.GetPropertyValue(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex].Value
@@ -2254,9 +2333,9 @@ begin
     Result := JSMakeUndefined();
 end;
 
-procedure TFloriaJSObject.GetKeys(AOutKeys: TStrings);
+procedure TFloriaJSObject.GetKeys(AOutKeys: TStringList);
 var
-  i: Integer;
+  i: Int32;
 begin
   if AOutKeys = nil then Exit;
   for i := 0 to FPropCount - 1 do
@@ -2335,7 +2414,7 @@ function TFloriaJSProxy.Call(const AArgs: array of TFloriaJSValue;
 var
   trap, argsArray: TFloriaJSValue;
   args: array[0..2] of TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   arr: TFloriaJSArray;
 begin
   if FRevoked then
@@ -2365,7 +2444,7 @@ var
   trap, argsArray: TFloriaJSValue;
   args: array[0..2] of TFloriaJSValue;
   callArgs: TFloriaJSValueArray;
-  i: Integer;
+  i: Int32;
   arr: TFloriaJSArray;
 begin
   if FRevoked then
@@ -2401,6 +2480,18 @@ begin
   end;
   raise EFloriaJSThrow.Create(JSMakeObject(
     Heap.NewError('TypeError', 'Proxy target is not a constructor')));
+end;
+
+procedure TFloriaJSProxy.BreakReferences();
+begin
+  if (Heap = nil) or (not Heap.IsClearing) then
+  begin
+    JSReleaseValue(FTarget);
+    JSReleaseValue(FHandler);
+  end;
+  FTarget := JSMakeUndefined();
+  FHandler := JSMakeUndefined();
+  inherited BreakReferences();
 end;
 
 function TFloriaJSProxy.SetPrototypeOf(const AProto: TFloriaJSValue): Boolean;
@@ -2489,7 +2580,7 @@ begin
     args[1] := JSMakeString(AName);
     args[2] := AValue;
     args[3] := JSMakeObject(Self);
-    Heap.InvokeFunction(trap, args, FHandler);
+    Self.Heap.InvokeFunction(trap, args, FHandler);
     Exit;
   end;
   if FTarget.IsObject() then
@@ -2604,7 +2695,7 @@ begin
     Result := JSMakeUndefined();
 end;
 
-function TFloriaJSProxy.GetPropertyCount(): Integer;
+function TFloriaJSProxy.GetPropertyCount(): Int32;
 begin
   if FTarget.IsObject() then
     Result := FTarget.AsObject().GetPropertyCount()
@@ -2612,7 +2703,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSProxy.GetEnumerablePropertyCount(): Integer;
+function TFloriaJSProxy.GetEnumerablePropertyCount(): Int32;
 begin
   if FTarget.IsObject() then
     Result := FTarget.AsObject().GetEnumerablePropertyCount()
@@ -2620,7 +2711,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSProxy.GetEnumerablePropertyKey(AIndex: Integer): string;
+function TFloriaJSProxy.GetEnumerablePropertyKey(AIndex: Int32): string;
 begin
   if FTarget.IsObject() then
     Result := FTarget.AsObject().GetEnumerablePropertyKey(AIndex)
@@ -2628,7 +2719,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSProxy.GetPropertyKey(AIndex: Integer): string;
+function TFloriaJSProxy.GetPropertyKey(AIndex: Int32): string;
 begin
   if FTarget.IsObject() then
     Result := FTarget.AsObject().GetPropertyKey(AIndex)
@@ -2636,7 +2727,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSProxy.GetPropertyValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSProxy.GetPropertyValue(AIndex: Int32): TFloriaJSValue;
 begin
   if FTarget.IsObject() then
     Result := FTarget.AsObject().GetPropertyValue(AIndex)
@@ -2644,11 +2735,11 @@ begin
     Result := JSMakeUndefined();
 end;
 
-procedure TFloriaJSProxy.GetKeys(AOutKeys: TStrings);
+procedure TFloriaJSProxy.GetKeys(AOutKeys: TStringList);
 var
   trap, keys: TFloriaJSValue;
   args: array[0..0] of TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   key: string;
 begin
   if AOutKeys = nil then Exit;
@@ -2692,7 +2783,7 @@ begin
   FValue := AValue;
 end;
 
-constructor TFloriaJSNumberObject.Create(AProto: TFloriaJSObject; AValue: Double);
+constructor TFloriaJSNumberObject.Create(AProto: TFloriaJSObject; AValue: Float64);
 begin
   inherited Create(AProto);
   FValue := AValue;
@@ -2718,7 +2809,7 @@ end;
 
 destructor TFloriaJSArray.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   { Every element holds a reference to the value it stores. }
   if (Heap = nil) or (not Heap.IsClearing) then
@@ -2739,7 +2830,7 @@ end;
 
 procedure TFloriaJSArray.RefreshLogicalLength();
 var
-  i: Integer;
+  i: Int32;
 begin
   FLogicalLength := FCount;
   for i := 0 to FOverflowCount - 1 do
@@ -2747,9 +2838,9 @@ begin
       FLogicalLength := FOverflowIndex[i] + 1;
 end;
 
-function TFloriaJSArray.FindOverflowIndex(AIndex: Int64): Integer;
+function TFloriaJSArray.FindOverflowIndex(AIndex: Int64): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FOverflowCount - 1 do
     if FOverflowIndex[i] = AIndex then
@@ -2760,7 +2851,7 @@ end;
 procedure TFloriaJSArray.SetOverflowElement(AIndex: Int64;
   const AValue: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindOverflowIndex(AIndex);
   if idx >= 0 then
@@ -2787,7 +2878,7 @@ end;
 
 function TFloriaJSArray.GetOverflowElement(AIndex: Int64): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindOverflowIndex(AIndex);
   if idx >= 0 then
@@ -2803,7 +2894,7 @@ end;
 
 function TFloriaJSArray.DeleteOverflowElement(AIndex: Int64): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindOverflowIndex(AIndex);
   if idx < 0 then
@@ -2817,7 +2908,7 @@ end;
 
 procedure TFloriaJSArray.TrimOverflow(ANewLength: Int64);
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := FOverflowCount - 1 downto 0 do
     if FOverflowIndex[i] >= ANewLength then
@@ -2829,9 +2920,30 @@ begin
     end;
 end;
 
-procedure TFloriaJSArray.GrowCapacity(AMinCapacity: Integer);
+procedure TFloriaJSArray.BreakReferences();
 var
-  newCap: Integer;
+  i: Int32;
+begin
+  if (Heap = nil) or (not Heap.IsClearing) then
+  begin
+    for i := 0 to FCount - 1 do
+      JSReleaseValue(FElements[i]);
+    for i := 0 to FOverflowCount - 1 do
+      JSReleaseValue(FOverflowValue[i]);
+  end;
+  SetLength(FElements, 0);
+  SetLength(FPresent, 0);
+  FCount := 0;
+  SetLength(FOverflowIndex, 0);
+  SetLength(FOverflowValue, 0);
+  FOverflowCount := 0;
+  FLogicalLength := 0;
+  inherited BreakReferences();
+end;
+
+procedure TFloriaJSArray.GrowCapacity(AMinCapacity: Int32);
+var
+  newCap: Int32;
 begin
   if System.Length(FElements) >= AMinCapacity then
     Exit;
@@ -2848,7 +2960,7 @@ begin
   SetLength(FPresent, newCap);
 end;
 
-function TFloriaJSArray.GetElement(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSArray.GetElement(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FCount) and FPresent[AIndex] then
     Result := FElements[AIndex]
@@ -2871,19 +2983,19 @@ procedure TFloriaJSArray.SetElementByIndex(const AIndex: Int64;
 begin
   if AIndex >= ARRAY_DENSE_LIMIT then
     SetOverflowElement(AIndex, AValue)
-  else if (AIndex >= 0) and (AIndex <= High(Integer)) then
-    SetElement(Integer(AIndex), AValue);
+  else if (AIndex >= 0) and (AIndex <= High(Int32)) then
+    SetElement(Int32(AIndex), AValue);
 end;
 
-function TFloriaJSArray.HasElement(AIndex: Integer): Boolean;
+function TFloriaJSArray.HasElement(AIndex: Int32): Boolean;
 begin
   { A hole reads as undefined, but it is not an own property. }
   Result := (AIndex >= 0) and (AIndex < FCount) and FPresent[AIndex];
 end;
 
-procedure TFloriaJSArray.SetElement(AIndex: Integer; const AValue: TFloriaJSValue);
+procedure TFloriaJSArray.SetElement(AIndex: Int32; const AValue: TFloriaJSValue);
 var
-  i: Integer;
+  i: Int32;
 begin
   if AIndex < 0 then Exit;
 
@@ -2951,7 +3063,7 @@ end;
 
 function TFloriaJSArray.Shift(): TFloriaJSValue;
 var
-  i: Integer;
+  i: Int32;
 begin
   if FCount = 0 then
     Exit(JSMakeUndefined());
@@ -2973,7 +3085,7 @@ end;
 
 procedure TFloriaJSArray.Unshift(const AValue: TFloriaJSValue);
 var
-  i: Integer;
+  i: Int32;
 begin
   GrowCapacity(FCount + 1);
   for i := FCount downto 1 do
@@ -2990,9 +3102,9 @@ begin
     FLogicalLength := FCount;
 end;
 
-procedure TFloriaJSArray.InsertAt(AIndex: Integer; const AValue: TFloriaJSValue);
+procedure TFloriaJSArray.InsertAt(AIndex: Int32; const AValue: TFloriaJSValue);
 var
-  i: Integer;
+  i: Int32;
 begin
   if AIndex < 0 then AIndex := 0;
   if AIndex > FCount then AIndex := FCount;
@@ -3012,9 +3124,9 @@ begin
     FLogicalLength := FCount;
 end;
 
-procedure TFloriaJSArray.RemoveAt(AIndex: Integer);
+procedure TFloriaJSArray.RemoveAt(AIndex: Int32);
 var
-  i: Integer;
+  i: Int32;
 begin
   if (AIndex < 0) or (AIndex >= FCount) then Exit;
 
@@ -3032,7 +3144,7 @@ begin
   RefreshLogicalLength();
 end;
 
-procedure TFloriaJSArray.MarkHole(AIndex: Integer);
+procedure TFloriaJSArray.MarkHole(AIndex: Int32);
 begin
   if (AIndex < 0) or (AIndex >= FCount) then Exit;
   if not FPresent[AIndex] then Exit;
@@ -3043,7 +3155,7 @@ begin
   FPresent[AIndex] := False;
 end;
 
-function TFloriaJSArray.DeleteElement(AIndex: Integer): Boolean;
+function TFloriaJSArray.DeleteElement(AIndex: Int32): Boolean;
 begin
   { Like `delete arr[i]` in ECMAScript: the slot becomes a hole and the array
     length is not changed. Deleting a non-existent index succeeds as well. }
@@ -3051,9 +3163,9 @@ begin
   Result := True;
 end;
 
-procedure TFloriaJSArray.SetLengthTo(ANewLength: Integer);
+procedure TFloriaJSArray.SetLengthTo(ANewLength: Int32);
 var
-  i: Integer;
+  i: Int32;
 begin
   if ANewLength < 0 then ANewLength := 0;
 
@@ -3083,7 +3195,7 @@ begin
   RefreshLogicalLength();
 end;
 
-procedure TFloriaJSArray.SwapElements(AIndex, BIndex: Integer);
+procedure TFloriaJSArray.SwapElements(AIndex, BIndex: Int32);
 var
   tmpValue: TFloriaJSValue;
   tmpPresent: Boolean;
@@ -3103,7 +3215,7 @@ end;
 function TFloriaJSArray.Join(const ASeparator: string): string;
 var
   sb: TStringBuilder;
-  i: Integer;
+  i: Int32;
   elem: TFloriaJSValue;
 begin
   if FCount = 0 then Exit('');
@@ -3130,11 +3242,11 @@ begin
     end;
     Result := sb.ToString();
   finally
-    sb.Free();
+    sb := nil;
   end;
 end;
 
-function TFloriaJSArray.Length(): Integer;
+function TFloriaJSArray.Length(): Int32;
 begin
   Result := FCount;
 end;
@@ -3163,8 +3275,8 @@ begin
       if HasOverflowElement(idx) then
         Exit(GetOverflowElement(idx));
     end
-    else if HasElement(Integer(idx)) then
-      Exit(GetElement(Integer(idx)));
+    else if HasElement(Int32(idx)) then
+      Exit(GetElement(Int32(idx)));
     { A hole is not an own property, so the read continues up the prototype
       chain. `Array.prototype[1] = 1` is visible through a hole. }
     Exit(inherited GetPropertyWithReceiver(AName, AReceiver));
@@ -3176,13 +3288,13 @@ end;
 procedure TFloriaJSArray.SetProperty(const AName: string; const AValue: TFloriaJSValue);
 var
   idx: Int64;
-  d: Double;
+  d: Float64;
 begin
   if AName = 'length' then
   begin
     d := AValue.ToNumber();
     { ECMAScript array lengths are integers in [0, 2^32 - 1]. }
-    if IsNaN(d) or (d < 0) or (d <> Int(d)) or (d > 4294967295.0) then
+    if IsNaN(d) or (d < 0) or (Frac(d) <> 0.0) or (d > 4294967295.0) then
     begin
       if JSActiveRealmHeap() <> nil then
         raise EFloriaJSThrow.Create(JSMakeObject(JSActiveRealmHeap().NewError('RangeError', 'Invalid array length')));
@@ -3205,7 +3317,7 @@ begin
     if idx >= ARRAY_DENSE_LIMIT then
       SetOverflowElement(idx, AValue)
     else
-      SetElement(Integer(idx), AValue);
+      SetElement(Int32(idx), AValue);
     Exit;
   end;
 
@@ -3224,7 +3336,7 @@ begin
   begin
     if idx >= ARRAY_DENSE_LIMIT then
       Exit(DeleteOverflowElement(idx));
-    Exit(DeleteElement(Integer(idx)));
+    Exit(DeleteElement(Int32(idx)));
   end;
 
   Result := inherited DeleteProperty(AName);
@@ -3239,7 +3351,7 @@ begin
   begin
     if idx >= ARRAY_DENSE_LIMIT then
       Exit(HasOverflowElement(idx));
-    Exit(HasElement(Integer(idx)));
+    Exit(HasElement(Int32(idx)));
   end;
 
   Result := inherited HasProperty(AName);
@@ -3254,7 +3366,7 @@ begin
   begin
     if idx >= ARRAY_DENSE_LIMIT then
       Exit(HasOverflowElement(idx));
-    Exit(HasElement(Integer(idx)));
+    Exit(HasElement(Int32(idx)));
   end;
 
   Result := inherited HasOwnProperty(AName);
@@ -3296,7 +3408,7 @@ begin
   FPrototypes := nil;
 end;
 
-constructor TFloriaJSFunction.CreateBytecode(const AName: string; ABytecode: TObject; AClosure: Pointer; AIsArrow: Boolean; AIsAsync: Boolean);
+constructor TFloriaJSFunction.CreateBytecode(const AName: string; ABytecode: TObject; AClosure: TObject; AIsArrow: Boolean; AIsAsync: Boolean);
 begin
   inherited Create(nil);
   FName := AName;
@@ -3322,7 +3434,7 @@ end;
 
 destructor TFloriaJSFunction.Destroy();
 var
-  i: Integer;
+  i: Int32;
   proto: TFloriaJSObject;
 begin
   JSReleaseValue(FArrowNewTarget);
@@ -3340,7 +3452,7 @@ begin
          (proto.FProperties[proto.FindPropertyIndex('constructor')].Value.ObjVal = Self) then
         proto.DeleteProperty('constructor');
     end;
-    FreeAndNil(FPrototypes);
+    FPrototypes := nil;
   end;
 
   if FBytecode <> nil then
@@ -3348,12 +3460,44 @@ begin
     TFloriaJSBytecode(FBytecode).Release();
     FBytecode := nil;
   end;
+  FClosureEnv := nil;
   inherited Destroy();
+end;
+
+procedure TFloriaJSFunction.BreakReferences();
+var
+  i, ctorIdx: Int32;
+  proto: TFloriaJSObject;
+begin
+  if (Heap = nil) or (not Heap.IsClearing) then
+  begin
+    JSReleaseValue(FArrowNewTarget);
+    if FPrototypes <> nil then
+    begin
+      for i := 0 to FPrototypes.Count - 1 do
+      begin
+        proto := TFloriaJSObject(FPrototypes[i]);
+        if proto <> nil then
+        begin
+          ctorIdx := proto.FindPropertyIndex('constructor');
+          if (ctorIdx >= 0) and
+             proto.FProperties[ctorIdx].Value.IsObject() and
+             (proto.FProperties[ctorIdx].Value.ObjVal = Self) then
+            proto.DeleteProperty('constructor');
+        end;
+      end;
+    end;
+  end;
+  FClosureEnv := nil;
+  FBytecode := nil;
+  FArrowNewTarget := JSMakeUndefined();
+  FPrototypes := nil;
+  inherited BreakReferences();
 end;
 
 function JSNumberToFixedMethod(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  digits: Integer;
+  digits: Int32;
 begin
   if not AThis.IsNumber() then Exit(JSMakeString('NaN'));
   digits := 0;
@@ -3364,7 +3508,7 @@ end;
 
 function JSNumberToPrecisionMethod(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  precision: Integer;
+  precision: Int32;
 begin
   if not AThis.IsNumber() then Exit(JSMakeString('NaN'));
   { A missing precision means the default string conversion. }
@@ -3376,7 +3520,7 @@ end;
 
 function JSNumberToExponentialMethod(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  digits: Integer;
+  digits: Int32;
 begin
   if not AThis.IsNumber() then Exit(JSMakeString('NaN'));
   digits := 0;
@@ -3387,8 +3531,8 @@ end;
 
 function JSNumberToString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  radix: Integer;
-  numVal: Double;
+  radix: Int32;
+  numVal: Float64;
   isNumber: Boolean;
 begin
   isNumber := AThis.IsNumber();
@@ -3461,7 +3605,7 @@ begin
   if AThis.IsObject() and (AThis.ObjVal <> nil) and (AThis.ObjVal.Heap <> nil) then
     raise EFloriaJSThrow.Create(JSMakeObject(AThis.ObjVal.Heap.NewError('TypeError',
       'Number.prototype.valueOf requires that this be a Number')));
-  Result := JSMakeNumber(NaN);
+  Result := JSMakeNumber(JSNaN());
 end;
 
 function JSFunctionToString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -3603,15 +3747,21 @@ procedure TFloriaJSFunction.RegisterPrototype(AProto: TFloriaJSObject);
 begin
   if AProto = nil then Exit;
   if FPrototypes = nil then
-    FPrototypes := TFPList.Create();
+    FPrototypes := TList<TFloriaJSObject>.Create();
   if FPrototypes.IndexOf(AProto) < 0 then
     FPrototypes.Add(AProto);
 end;
 
 procedure TFloriaJSFunction.UnregisterPrototype(AProto: TFloriaJSObject);
+var
+  idx: Int32;
 begin
   if (FPrototypes <> nil) and (AProto <> nil) then
-    FPrototypes.Remove(AProto);
+  begin
+    idx := FPrototypes.IndexOf(AProto);
+    if idx >= 0 then
+      FPrototypes.Delete(idx);
+  end;
 end;
 
 function TFloriaJSFunction.DeleteProperty(const AName: string): Boolean;
@@ -3642,7 +3792,7 @@ end;
 constructor TFloriaJSBoundFunction.CreateBound(const AName: string; const ATarget, ABoundThis: TFloriaJSValue;
   const ABoundArgs: TFloriaJSValueArray);
 var
-  i: Integer;
+  i: Int32;
 begin
   { A bound function is a function object of its own: it is callable through the
     target, and it must be rejected by `new` exactly when the target is. It is
@@ -3667,7 +3817,7 @@ end;
 
 destructor TFloriaJSBoundFunction.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   { The heap may be tearing down, in which case every object is released at
     once and the bound values may already be gone. }
@@ -3684,9 +3834,26 @@ begin
   inherited Destroy();
 end;
 
+procedure TFloriaJSBoundFunction.BreakReferences();
+var
+  i: Int32;
+begin
+  if (FHeap = nil) or (not FHeap.IsClearing) then
+  begin
+    JSReleaseValue(FTarget);
+    JSReleaseValue(FBoundThis);
+    for i := 0 to High(FBoundArgs) do
+      JSReleaseValue(FBoundArgs[i]);
+  end;
+  FTarget := JSMakeUndefined();
+  FBoundThis := JSMakeUndefined();
+  SetLength(FBoundArgs, 0);
+  inherited BreakReferences();
+end;
+
 function TFloriaJSBoundFunction.CombineArguments(const AArgs: TFloriaJSValueArray): TFloriaJSValueArray;
 var
-  i, bCount, aCount: Integer;
+  i, bCount, aCount: Int32;
 begin
   bCount := Length(FBoundArgs);
   aCount := Length(AArgs);
@@ -3709,7 +3876,7 @@ var
   fn: TFloriaJSFunction;
   callArgs: array of TFloriaJSValue;
   thisArg: TFloriaJSValue;
-  i, count: Integer;
+  i, count: Int32;
 begin
   if not AThis.IsFunction() then
     raise EFloriaJSThrow.Create(JSMakeObject(AThis.AsObject().Heap.NewError('TypeError', 'Function.prototype.call called on non-function')));
@@ -3742,7 +3909,7 @@ var
   callArgs: array of TFloriaJSValue;
   thisArg, argList: TFloriaJSValue;
   arr: TFloriaJSArray;
-  i, count: Integer;
+  i, count: Int32;
 begin
   if not AThis.IsFunction() then
     raise EFloriaJSThrow.Create(JSMakeObject(AThis.AsObject().Heap.NewError('TypeError', 'Function.prototype.apply called on non-function')));
@@ -3793,7 +3960,7 @@ var
   boundThis: TFloriaJSValue;
   boundArgs: TFloriaJSValueArray;
   boundFn: TFloriaJSFunction;
-  i, count: Integer;
+  i, count: Int32;
 begin
   if not AThis.IsFunction() then
     raise EFloriaJSThrow.Create(JSMakeObject(AThis.AsObject().Heap.NewError('TypeError', 'Function.prototype.bind called on non-function')));
@@ -3912,7 +4079,7 @@ end;
 
 destructor TFloriaJSPromise.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   { The settlement value and every registered reaction hold references. }
   if (FHeap = nil) or (not FHeap.IsClearing) then
@@ -3926,6 +4093,32 @@ begin
   inherited Destroy();
 end;
 
+procedure TFloriaJSPromise.BreakReferences();
+var
+  i: Int32;
+begin
+  if (FHeap = nil) or (not FHeap.IsClearing) then
+  begin
+    JSReleaseValue(FResult);
+    for i := 0 to FReactionCount - 1 do
+      ReleaseReaction(FReactions[i]);
+  end;
+  FResult := JSMakeUndefined();
+  for i := 0 to FReactionCount - 1 do
+  begin
+    FReactions[i].OnFulfilled := JSMakeUndefined();
+    FReactions[i].OnRejected := JSMakeUndefined();
+    FReactions[i].OnFinally := JSMakeUndefined();
+    FReactions[i].Child := nil;
+  end;
+  SetLength(FReactions, 0);
+  FReactionCount := 0;
+  FThenFn := nil;
+  FCatchFn := nil;
+  FFinallyFn := nil;
+  inherited BreakReferences();
+end;
+
 procedure TFloriaJSPromise.AddReaction(const AReaction: TFloriaJSPromiseReaction);
 begin
   if FReactionCount >= Length(FReactions) then
@@ -3936,7 +4129,7 @@ begin
   JSRetainValue(AReaction.OnRejected);
   JSRetainValue(AReaction.OnFinally);
   if AReaction.Child <> nil then
-    AReaction.Child.Retain;
+    AReaction.Child.Retain();
   Inc(FReactionCount);
 end;
 
@@ -3946,7 +4139,7 @@ begin
   JSReleaseValue(AReaction.OnRejected);
   JSReleaseValue(AReaction.OnFinally);
   if AReaction.Child <> nil then
-    AReaction.Child.Release;
+    AReaction.Child.Release();
 end;
 
 procedure TFloriaJSPromise.Attach(const AOnFulfilled, AOnRejected, AOnFinally: TFloriaJSValue; AIsFinally: Boolean; AChild: TFloriaJSPromise);
@@ -3981,7 +4174,7 @@ end;
 
 procedure TFloriaJSPromise.ScheduleReactions();
 var
-  i: Integer;
+  i: Int32;
   reaction: TFloriaJSPromiseReaction;
   job: TFloriaJSPromiseJob;
 begin
@@ -4100,9 +4293,9 @@ var
   entry: PFloriaJSHeapEntry;
 begin
   inherited Create();
-  FObjects := TFPList.Create();
-  FEnvironments := TFPList.Create();
-  FPromiseJobs := TFPList.Create();
+  FObjects := TList<TFloriaJSObject>.Create();
+  FEnvironments := TList<TObject>.Create();
+  FPromiseJobs := TList<TFloriaJSPromiseJob>.Create();
   FTimerRegistry := nil;
   FJobRunner := nil;
   FInvoker := nil;
@@ -4126,7 +4319,7 @@ begin
   FRealmGlobal := nil;
   FCurrentNewTarget := JSMakeUndefined();
   FCurrentConstructor := nil;
-  FOwnedHelpers := TFPList.Create();
+  FOwnedHelpers := TList<TObject>.Create();
   FClearing := False;
   Inc(GNextHeapId);
   FId := GNextHeapId;
@@ -4134,16 +4327,16 @@ begin
   { The heap registers itself, so that owners outside of it can find out
     whether the values they hold are still valid. }
   if GLiveHeaps = nil then
-    GLiveHeaps := TFPList.Create;
+    GLiveHeaps := TList<Pointer>.Create();
   New(entry);
-  entry^.Heap := Self;
+  entry^.HeapPtr := Pointer(Self);
   entry^.Id := FId;
   GLiveHeaps.Add(entry);
 end;
 
 destructor TFloriaJSHeap.Destroy();
 var
-  i: Integer;
+  i: Int32;
   entry: PFloriaJSHeapEntry;
 begin
   if GLiveHeaps <> nil then
@@ -4151,7 +4344,7 @@ begin
     for i := GLiveHeaps.Count - 1 downto 0 do
     begin
       entry := PFloriaJSHeapEntry(GLiveHeaps[i]);
-      if entry^.Heap = Self then
+      if entry^.HeapPtr = Pointer(Self) then
       begin
         GLiveHeaps.Delete(i);
         Dispose(entry);
@@ -4162,12 +4355,8 @@ begin
   Clear();
   if FPromiseJobs <> nil then
   begin
-    while FPromiseJobs.Count > 0 do
-    begin
-      Dispose(PTFloriaJSPromiseJob(FPromiseJobs[FPromiseJobs.Count - 1]));
-      FPromiseJobs.Delete(FPromiseJobs.Count - 1);
-    end;
-    FreeAndNil(FPromiseJobs);
+    FPromiseJobs.Clear();
+    FPromiseJobs := nil;
   end;
   FJobRunner := nil;
   FInvoker := nil;
@@ -4188,9 +4377,9 @@ begin
   FRangeErrorPrototype := nil;
   FReferenceErrorPrototype := nil;
   FSyntaxErrorPrototype := nil;
-  FreeAndNil(FEnvironments);
-  FreeAndNil(FObjects);
-  FreeAndNil(FOwnedHelpers);
+  FEnvironments := nil;
+  FObjects := nil;
+  FOwnedHelpers := nil;
   inherited Destroy();
 end;
 
@@ -4218,14 +4407,14 @@ end;
 
 function TFloriaJSHeap.Untrack(AObj: TObject): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   Result := False;
   if AObj = nil then Exit;
 
-  if FObjects <> nil then
+  if (FObjects <> nil) and (AObj is TFloriaJSObject) then
   begin
-    idx := FObjects.IndexOf(AObj);
+    idx := FObjects.IndexOf(TFloriaJSObject(AObj));
     if idx >= 0 then
     begin
       FObjects.Delete(idx);
@@ -4275,7 +4464,7 @@ begin
 end;
 
 function TFloriaJSHeap.NewNumberObject(AProto: TFloriaJSObject;
-  AValue: Double): TFloriaJSNumberObject;
+  AValue: Float64): TFloriaJSNumberObject;
 begin
   Result := TFloriaJSNumberObject(Track(TFloriaJSNumberObject.Create(AProto, AValue)));
 end;
@@ -4409,8 +4598,8 @@ function TFloriaJSHeap.ArrayCtor(const AArgs: array of TFloriaJSValue; AThis: TF
 var
   arr: TFloriaJSArray;
   proto: TFloriaJSObject;
-  d: Double;
-  i: Integer;
+  d: Float64;
+  i: Int32;
 begin
   { A single numeric argument is the requested length; anything else is an
     element of the new array. The length form creates a sparse array of holes,
@@ -4419,7 +4608,7 @@ begin
   if (Length(AArgs) = 1) and AArgs[0].IsNumber() then
   begin
     d := AArgs[0].ToNumber();
-    if IsNaN(d) or (d < 0) or (d <> Int(d)) or (d > 2147483647.0) then
+    if IsNaN(d) or (d < 0) or (Frac(d) <> 0.0) or (d > 2147483647.0) then
       raise EFloriaJSThrow.Create(JSMakeObject(NewError('RangeError', 'Invalid array length')));
     arr := NewArray();
     arr.SetLengthTo(Trunc(d));
@@ -4477,7 +4666,7 @@ function TFloriaJSHeap.ResolveConstructorTarget(const AFuncVal: TFloriaJSValue):
 var
   fn: TFloriaJSFunction;
   target: TFloriaJSValue;
-  guard: Integer;
+  guard: Int32;
 begin
   Result := nil;
   if not AFuncVal.IsFunction() then Exit;
@@ -4808,22 +4997,18 @@ begin
 end;
 
 procedure TFloriaJSHeap.EnqueuePromiseJob(const AJob: TFloriaJSPromiseJob);
-var
-  job: PTFloriaJSPromiseJob;
 begin
   if FPromiseJobs = nil then Exit;
-  New(job);
-  job^ := AJob;
-  FPromiseJobs.Add(job);
+  FPromiseJobs.Add(AJob);
   { The queue holds the values of the job until the job has been run. }
   JSRetainValue(AJob.OnFulfilled);
   JSRetainValue(AJob.OnRejected);
   JSRetainValue(AJob.OnFinally);
   JSRetainValue(AJob.Value);
   if AJob.Child <> nil then
-    AJob.Child.Retain;
+    AJob.Child.Retain();
   if AJob.Target <> nil then
-    AJob.Target.Retain;
+    AJob.Target.Retain();
 end;
 
 procedure TFloriaJSHeap.EnqueuePromiseSettlement(APromise: TFloriaJSPromise;
@@ -4847,15 +5032,11 @@ begin
 end;
 
 function TFloriaJSHeap.DequeuePromiseJob(out AJob: TFloriaJSPromiseJob): Boolean;
-var
-  job: PTFloriaJSPromiseJob;
 begin
   Result := False;
   if (FPromiseJobs = nil) or (FPromiseJobs.Count = 0) then Exit;
-  job := PTFloriaJSPromiseJob(FPromiseJobs[0]);
-  AJob := job^;
+  AJob := FPromiseJobs[0];
   FPromiseJobs.Delete(0);
-  Dispose(job);
   { The references of the job are handed over to the caller, which gives them
     up again once the job has been run. }
   Result := True;
@@ -4880,9 +5061,9 @@ begin
     JSReleaseValue(job.OnFinally);
     JSReleaseValue(job.Value);
     if job.Child <> nil then
-      job.Child.Release;
+      job.Child.Release();
     if job.Target <> nil then
-      job.Target.Release;
+      job.Target.Release();
   end;
 end;
 
@@ -4924,7 +5105,7 @@ end;
 
 destructor TFloriaJSGenerator.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   { Give up the references this generator holds, so the methods it created can
     be reclaimed once nothing else uses them. }
@@ -4987,6 +5168,52 @@ begin
   inherited Destroy();
 end;
 
+procedure TFloriaJSGenerator.BreakReferences();
+var
+  i: Int32;
+begin
+  if (Heap = nil) or (not Heap.IsClearing) then
+  begin
+    JSReleaseValue(FNewTarget);
+    if FNextFn <> nil then FNextFn.Release();
+    if FReturnFn <> nil then FReturnFn.Release();
+    if FThrowFn <> nil then FThrowFn.Release();
+    if FSelfIteratorFn <> nil then FSelfIteratorFn.Release();
+    for i := 0 to FStackCount - 1 do
+      JSReleaseValue(FStack[i]);
+    for i := 0 to High(FArgs) do
+      JSReleaseValue(FArgs[i]);
+    JSReleaseValue(FThisVal);
+    JSReleaseValue(FReturnValue);
+    JSReleaseValue(FPendingThrow);
+    if FAsyncPromise <> nil then FAsyncPromise.Release();
+    if FBytecode <> nil then TFloriaJSBytecode(FBytecode).Release();
+    if FEnv <> nil then TFloriaJSEnvironment(FEnv).Detach();
+    if FCurrentEnv <> nil then TFloriaJSEnvironment(FCurrentEnv).Unpin();
+  end;
+  FBytecode := nil;
+  FEnv := nil;
+  FCurrentEnv := nil;
+  FThisVal := JSMakeUndefined();
+  FNewTarget := JSMakeUndefined();
+  SetLength(FArgs, 0);
+  SetLength(FStack, 0);
+  FStackCount := 0;
+  FReturnValue := JSMakeUndefined();
+  FNextFn := nil;
+  FReturnFn := nil;
+  FThrowFn := nil;
+  FSelfIteratorFn := nil;
+  FYieldStarIterator := JSMakeUndefined();
+  FAsyncPromise := nil;
+  FPendingThrow := JSMakeUndefined();
+  for i := 0 to FTrySnapshotCount - 1 do
+    FTrySnapshots[i].Env := nil;
+  SetLength(FTrySnapshots, 0);
+  FTrySnapshotCount := 0;
+  inherited BreakReferences();
+end;
+
 procedure TFloriaJSGenerator.OwnMethod(var AField: TFloriaJSFunction;
   const AName: string; AMethod: TFloriaJSNativeMethod);
 begin
@@ -5010,7 +5237,7 @@ end;
 
 procedure TFloriaJSGenerator.SetArgs(const AArgs: TFloriaJSValueArray);
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to High(FArgs) do
     JSReleaseValue(FArgs[i]);
@@ -5030,7 +5257,7 @@ begin
   JSRetainValue(FThisVal);
 end;
 
-procedure TFloriaJSGenerator.SetEnv(AEnv: Pointer);
+procedure TFloriaJSGenerator.SetEnv(AEnv: TObject);
 var
   oldEnv: TFloriaJSEnvironment;
 begin
@@ -5040,7 +5267,7 @@ begin
     TFloriaJSEnvironment(FEnv).MarkCaptured();
 end;
 
-procedure TFloriaJSGenerator.SetCurrentEnv(AEnv: Pointer);
+procedure TFloriaJSGenerator.SetCurrentEnv(AEnv: TObject);
 var
   oldEnv: TFloriaJSEnvironment;
 begin
@@ -5077,14 +5304,14 @@ end;
 
 procedure TFloriaJSGenerator.ClearSnapshot();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FStackCount - 1 do
     JSReleaseValue(FStack[i]);
   FStackCount := 0;
 end;
 
-function TFloriaJSGenerator.SnapshotValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSGenerator.SnapshotValue(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FStackCount) then
     Result := FStack[AIndex]
@@ -5267,7 +5494,7 @@ begin
 end;
 
 procedure TFloriaJSGenerator.PushTrySnapshot(ACatchIP, AFrameOffset,
-  AStackDepth: Integer; AEnv: Pointer);
+  AStackDepth: Int32; AEnv: TObject);
 begin
   if FTrySnapshotCount >= Length(FTrySnapshots) then
   begin
@@ -5289,13 +5516,13 @@ begin
   SetLength(FTrySnapshots, 0);
 end;
 
-function TFloriaJSGenerator.TrySnapshotCount(): Integer;
+function TFloriaJSGenerator.TrySnapshotCount(): Int32;
 begin
   Result := FTrySnapshotCount;
 end;
 
-procedure TFloriaJSGenerator.GetTrySnapshot(AIndex: Integer;
-  out ACatchIP, AFrameOffset, AStackDepth: Integer; out AEnv: Pointer);
+procedure TFloriaJSGenerator.GetTrySnapshot(AIndex: Int32;
+  out ACatchIP, AFrameOffset, AStackDepth: Int32; out AEnv: TObject);
 begin
   if (AIndex < 0) or (AIndex >= FTrySnapshotCount) then
   begin
@@ -5604,7 +5831,7 @@ var
   arr: TFloriaJSArray;
   outArr: TFloriaJSArray;
   values: array of TFloriaJSValue;
-  i, count: Integer;
+  i, count: Int32;
   settled: TFloriaJSValue;
 begin
   p := NewPromise();
@@ -5659,7 +5886,7 @@ var
   p, elem: TFloriaJSPromise;
   arr: TFloriaJSArray;
   v: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
 begin
   p := NewPromise();
   if (Length(AArgs) = 0) or not AArgs[0].IsArray() then
@@ -5705,7 +5932,7 @@ var
   arr: TFloriaJSArray;
   outArr: TFloriaJSArray;
   results: array of TFloriaJSValue;
-  i, count: Integer;
+  i, count: Int32;
   settled: TFloriaJSValue;
   obj: TFloriaJSObject;
 begin
@@ -5759,7 +5986,7 @@ var
   p, elem: TFloriaJSPromise;
   arr: TFloriaJSArray;
   reasons: TFloriaJSArray;
-  i, count: Integer;
+  i, count: Int32;
   v: TFloriaJSValue;
   agg: TFloriaJSError;
 begin
@@ -5818,7 +6045,7 @@ begin
   Result.Prototype := GetFunctionPrototype();
 end;
 
-function TFloriaJSHeap.NewBytecodeFunction(const AName: string; ABytecode: TObject; AClosure: Pointer; AIsArrow: Boolean; AIsAsync: Boolean): TFloriaJSFunction;
+function TFloriaJSHeap.NewBytecodeFunction(const AName: string; ABytecode: TObject; AClosure: TObject; AIsArrow: Boolean; AIsAsync: Boolean): TFloriaJSFunction;
 begin
   Result := TFloriaJSFunction(Track(TFloriaJSFunction.CreateBytecode(AName, ABytecode, AClosure, AIsArrow, AIsAsync)));
   if (ABytecode <> nil) and (ABytecode is TFloriaJSBytecode) then
@@ -5838,11 +6065,11 @@ end;
 
 procedure TFloriaJSHeap.ReclaimOrphanedEnvironments();
 var
-  i, j: Integer;
+  i, j: Int32;
   env: TFloriaJSEnvironment;
   obj: TFloriaJSObject;
   fn: TFloriaJSFunction;
-  kept: TFPList;
+  kept: TList<TObject>;
   hasOrphans, keep: Boolean;
 
   procedure MarkKept(AEnv: TFloriaJSEnvironment);
@@ -5870,7 +6097,7 @@ begin
     end;
   if not hasOrphans then Exit;
 
-  kept := TFPList.Create();
+  kept := TList<TObject>.Create();
   try
     for i := 0 to FEnvironments.Count - 1 do
     begin
@@ -5884,10 +6111,10 @@ begin
       begin
         for j := 0 to FObjects.Count - 1 do
         begin
-          obj := TFloriaJSObject(FObjects[j]);
+          obj := FObjects[j];
           if not (obj is TFloriaJSFunction) then Continue;
           fn := TFloriaJSFunction(obj);
-          if fn.ClosureEnv <> Pointer(env) then Continue;
+          if fn.ClosureEnv <> TObject(env) then Continue;
           if fn.Pinned or (fn.RefCount > env.CountReferences(fn)) then
           begin
             keep := True;
@@ -5905,10 +6132,10 @@ begin
       env := TFloriaJSEnvironment(FEnvironments[i]);
       if (env = nil) or (not env.Detached) or (kept.IndexOf(env) >= 0) then Continue;
       Untrack(env);
-      env.Free();
+      env.ClearReferences();
     end;
   finally
-    kept.Free();
+    kept := nil;
   end;
 end;
 
@@ -5917,7 +6144,7 @@ end;
   well, so the sweep repeats until nothing changes. }
 procedure TFloriaJSHeap.SweepObjects();
 var
-  i: Integer;
+  i: Int32;
   obj: TFloriaJSObject;
   freed: Boolean;
 begin
@@ -5928,7 +6155,7 @@ begin
 
     for i := FObjects.Count - 1 downto 0 do
     begin
-      obj := TFloriaJSObject(FObjects[i]);
+      obj := FObjects[i];
       { Only the objects that belong to the heap are reclaimed. An object that
         is owned by somebody else stays alive until its owner lets it go. A
         pinned object has been handed to the host, which may keep it for as
@@ -5936,7 +6163,7 @@ begin
       if obj.HeapOwned and (obj.RefCount <= 0) and (not obj.Pinned) then
       begin
         FObjects.Delete(i);
-        obj.Free;
+        obj.BreakReferences();
         freed := True;
       end;
     end;
@@ -5947,15 +6174,21 @@ procedure TFloriaJSHeap.RegisterWeakCollection(AObj: TFloriaJSObject);
 begin
   if AObj = nil then Exit;
   if FWeakCollections = nil then
-    FWeakCollections := TFPList.Create();
+    FWeakCollections := TList<TFloriaJSObject>.Create();
   if FWeakCollections.IndexOf(AObj) < 0 then
     FWeakCollections.Add(AObj);
 end;
 
 procedure TFloriaJSHeap.UnregisterWeakCollection(AObj: TFloriaJSObject);
+var
+  idx: Int32;
 begin
   if (FWeakCollections <> nil) and (AObj <> nil) then
-    FWeakCollections.Remove(AObj);
+  begin
+    idx := FWeakCollections.IndexOf(AObj);
+    if idx >= 0 then
+      FWeakCollections.Delete(idx);
+  end;
 end;
 
 function TFloriaJSHeap.IsTrackedObject(AObj: TFloriaJSObject): Boolean;
@@ -5965,7 +6198,7 @@ end;
 
 procedure TFloriaJSHeap.PruneWeakCollections();
 var
-  i: Integer;
+  i: Int32;
   changed: Boolean;
 begin
   if FWeakCollections = nil then
@@ -6001,63 +6234,47 @@ end;
 
 procedure TFloriaJSHeap.Clear();
 var
-  i: Integer;
-  objects, environments: TFPList;
+  i: Int32;
+  objects: TList<TFloriaJSObject>;
+  environments: TList<TObject>;
 begin
   if FPromiseJobs <> nil then
-  begin
-    while FPromiseJobs.Count > 0 do
-    begin
-      Dispose(PTFloriaJSPromiseJob(FPromiseJobs[FPromiseJobs.Count - 1]));
-      FPromiseJobs.Delete(FPromiseJobs.Count - 1);
-    end;
-  end;
+    FPromiseJobs.Clear();
 
-  { Timer callbacks retain values from this heap. Releasing the registry first
-    gives those references up while the objects and environments still exist. }
   if FTimerRegistry <> nil then
-    FreeAndNil(FTimerRegistry);
+    FTimerRegistry := nil;
 
-  { The environments are released first, because every binding of an
-    environment holds a reference to the value it stores. The objects are
-    still alive at that point, so the references can be given up safely. }
-  environments := TFPList.Create();
+  environments := TList<TObject>.Create();
   try
     if FEnvironments <> nil then
       for i := 0 to FEnvironments.Count - 1 do
         environments.Add(FEnvironments[i]);
     if FEnvironments <> nil then
-      FEnvironments.Clear;
+      FEnvironments.Clear();
     for i := 0 to environments.Count - 1 do
-      TObject(environments[i]).Free();
+      TFloriaJSEnvironment(environments[i]).ClearReferences();
   finally
-    environments.Free();
+    environments := nil;
   end;
 
-  { The list is copied before the objects are freed, because freeing an object
-    takes it off the list of the heap. The flag tells the objects that they
-    must not give up their references any more: every object is released at
-    once, so the order in which that happens does not matter. }
   FClearing := True;
-  objects := TFPList.Create();
+  objects := TList<TFloriaJSObject>.Create();
   try
     if FObjects <> nil then
       for i := 0 to FObjects.Count - 1 do
         objects.Add(FObjects[i]);
     if FObjects <> nil then
-      FObjects.Clear;
+      FObjects.Clear();
     for i := 0 to objects.Count - 1 do
-      TFloriaJSObject(objects[i]).Free();
+      objects[i].BreakReferences();
   finally
-    objects.Free();
-    { The shared prototypes were part of the objects list and have just been
-      freed, so the cached pointers must not outlive them. }
+    objects := nil;
     FArrayPrototype := nil;
     FStringPrototype := nil;
     FNumberPrototype := nil;
     FBooleanPrototype := nil;
-  FURIErrorPrototype := nil;
-  FAggregateErrorPrototype := nil;
+    FURIErrorPrototype := nil;
+    FAggregateErrorPrototype := nil;
     FPromisePrototype := nil;
     FAsyncGeneratorPrototype := nil;
     GNumberPrototype := nil;
@@ -6071,17 +6288,19 @@ begin
     FRealmGlobal := nil;
     FCurrentConstructor := nil;
     FCurrentNewTarget := JSMakeUndefined();
+    FJobRunner := nil;
+    FInvoker := nil;
+    FConstructInvoker := nil;
+    FEvalInvoker := nil;
+    if FWeakCollections <> nil then
+      FWeakCollections.Clear();
     if FOwnedHelpers <> nil then
-    begin
-      for i := FOwnedHelpers.Count - 1 downto 0 do
-        TObject(FOwnedHelpers[i]).Free();
       FOwnedHelpers.Clear();
-    end;
     FClearing := False;
   end;
 end;
 
-function TFloriaJSHeap.GetObjectCount(): Integer;
+function TFloriaJSHeap.GetObjectCount(): Int32;
 begin
   if FObjects <> nil then
     Result := FObjects.Count
@@ -6089,7 +6308,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSHeap.GetEnvironmentCount(): Integer;
+function TFloriaJSHeap.GetEnvironmentCount(): Int32;
 begin
   if FEnvironments <> nil then
     Result := FEnvironments.Count
@@ -6097,7 +6316,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSHeap.GetObject(AIndex: Integer): TFloriaJSObject;
+function TFloriaJSHeap.GetObject(AIndex: Int32): TFloriaJSObject;
 begin
   if (FObjects <> nil) and (AIndex >= 0) and (AIndex < FObjects.Count) then
     Result := TFloriaJSObject(FObjects[AIndex])
@@ -6105,7 +6324,7 @@ begin
     Result := nil;
 end;
 
-function TFloriaJSHeap.GetEnvironment(AIndex: Integer): TObject;
+function TFloriaJSHeap.GetEnvironment(AIndex: Int32): TObject;
 begin
   if (FEnvironments <> nil) and (AIndex >= 0) and (AIndex < FEnvironments.Count) then
     Result := TObject(FEnvironments[AIndex])
@@ -6133,7 +6352,7 @@ var
   candidate: TFloriaJSValue;
   fn, symbolCtor, symbolVal: TFloriaJSValue;
   order: array[0..1] of string;
-  i: Integer;
+  i: Int32;
 begin
   if not (AValue.Kind in [fjstObject, fjstArray, fjstFunction]) then
     Exit(AValue);
@@ -6147,7 +6366,7 @@ begin
   fn := obj.GetWellKnownProperty('Symbol.toPrimitive');
   if fn.IsFunction() and (heap <> nil) then
   begin
-    candidate := heap.InvokeFunction(fn, [JSMakeString(AHint)], AValue);
+    candidate := heap.InvokeFunction(fn, JSArgs1(JSMakeString(AHint)), AValue);
     if candidate.Kind in [fjstObject, fjstArray, fjstFunction] then
       raise EFloriaJSThrow.Create(JSMakeObject(
         heap.NewError('TypeError', 'Cannot convert object to primitive value')));
@@ -6174,7 +6393,7 @@ begin
       Continue;
     if heap = nil then
       Continue;
-    candidate := heap.InvokeFunction(fn, [], AValue);
+    candidate := heap.InvokeFunction(fn, JSEmptyArgs(), AValue);
     if not (candidate.Kind in [fjstObject, fjstArray, fjstFunction]) then
       Exit(candidate);
   end;
@@ -6183,28 +6402,52 @@ begin
     obj.Heap.NewError('TypeError', 'Cannot convert object to primitive value')));
 end;
 
-function IsJSWhitespaceChar(C: WideChar): Boolean;
+function IsJSWhitespaceCodePoint(CP: Int32): Boolean;
 begin
-  Result := (C = #$0009) or (C = #$000B) or (C = #$000C) or (C = #$0020) or
-    (C = #$00A0) or (C = #$FEFF) or (C = #$000A) or (C = #$000D) or
-    (C = #$2028) or (C = #$2029) or (C = #$1680) or
-    ((C >= #$2000) and (C <= #$200A)) or (C = #$202F) or (C = #$205F) or
-    (C = #$3000);
+  Result := (CP = $0009) or (CP = $000B) or (CP = $000C) or (CP = $0020) or
+    (CP = $00A0) or (CP = $FEFF) or (CP = $000A) or (CP = $000D) or
+    (CP = $2028) or (CP = $2029) or (CP = $1680) or
+    ((CP >= $2000) and (CP <= $200A)) or (CP = $202F) or (CP = $205F) or
+    (CP = $3000);
 end;
 
 function JSTrimWhitespace(const AText: string): string;
 var
-  u: UnicodeString;
-  lo, hi: Integer;
+  len, lo, hi, cp, sz, posIdx, lastNonWS: Int32;
 begin
-  u := UTF8Decode(AText);
-  lo := 1;
-  hi := Length(u);
-  while (lo <= hi) and IsJSWhitespaceChar(u[lo]) do
-    Inc(lo);
-  while (hi >= lo) and IsJSWhitespaceChar(u[hi]) do
-    Dec(hi);
-  Result := UTF8Encode(Copy(u, lo, hi - lo + 1));
+  len := Length(AText);
+  if len = 0 then Exit('');
+  lo := 0;
+  while lo < len do
+  begin
+    cp := CodePointFromByteIndex(AText, lo);
+    if (cp < 0) or (not IsJSWhitespaceCodePoint(cp)) then
+      Break;
+    sz := CodePointSize(AText[lo]);
+    if sz < 1 then sz := 1;
+    Inc(lo, sz);
+  end;
+  if lo >= len then Exit('');
+
+  posIdx := lo;
+  lastNonWS := lo;
+  while posIdx < len do
+  begin
+    cp := CodePointFromByteIndex(AText, posIdx);
+    if cp < 0 then
+    begin
+      Inc(posIdx);
+      lastNonWS := posIdx;
+      Continue;
+    end;
+    sz := CodePointSize(AText[posIdx]);
+    if sz < 1 then sz := 1;
+    Inc(posIdx, sz);
+    if not IsJSWhitespaceCodePoint(cp) then
+      lastNonWS := posIdx;
+  end;
+  hi := lastNonWS;
+  Result := Copy(AText, lo, hi - lo);
 end;
 
 function JSToString(const AValue: TFloriaJSValue): string;
@@ -6260,17 +6503,20 @@ end;
 
 { True when D is negative zero, read from the sign bit so no division by zero
   is performed. }
-function IsNegativeZeroDouble(D: Double): Boolean;
+function IsNegativeZeroDouble(D: Float64): Boolean;
 var
-  bits: QWord;
+  tmp: Float64;
+  bits: UInt64;
 begin
-  Move(D, bits, SizeOf(bits));
-  Result := bits = QWord($8000000000000000);
+  tmp := D;
+  bits := 0;
+  Move(tmp, bits, 8);
+  Result := bits = UInt64($8000000000000000);
 end;
 
 function JSDivide(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
-  l, r: Double;
+  l, r: Float64;
 begin
   RequireNoMixedBigInt(ALeft, ARight);
   if ALeft.IsBigInt() and ARight.IsBigInt() then
@@ -6285,11 +6531,11 @@ begin
   begin
     { IEEE 754: the sign of a zero divisor decides the infinity's sign. }
     if (l = 0.0) or IsNaN(l) then
-      Result := JSMakeNumber(NaN)
+      Result := JSMakeNumber(JSNaN())
     else if (l < 0.0) <> IsNegativeZeroDouble(r) then
-      Result := JSMakeNumber(-Infinity)
+      Result := JSMakeNumber(-JSInfinity())
     else
-      Result := JSMakeNumber(Infinity);
+      Result := JSMakeNumber(JSInfinity());
   end
   else
     Result := JSMakeNumber(l / r);
@@ -6297,7 +6543,7 @@ end;
 
 function JSModulo(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
-  l, r: Double;
+  l, r: Float64;
 begin
   RequireNoMixedBigInt(ALeft, ARight);
   if ALeft.IsBigInt() and ARight.IsBigInt() then
@@ -6309,15 +6555,15 @@ begin
   l := ALeft.ToNumber();
   r := ARight.ToNumber();
   if (r = 0.0) or IsNaN(l) or IsNaN(r) then
-    Result := JSMakeNumber(NaN)
+    Result := JSMakeNumber(JSNaN())
   else
-    Result := JSMakeNumber(FMod(l, r));
+    Result := JSMakeNumber(l mod r);
 end;
 
 function JSPower(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
   base, exponent, acc: string;
-  e, i: Integer;
+  e, i: Int32;
 begin
   RequireNoMixedBigInt(ALeft, ARight);
   if ALeft.IsBigInt() and ARight.IsBigInt() then
@@ -6520,13 +6766,13 @@ begin
       'TypeError', 'Cannot mix BigInt and other types, use explicit conversions'));
 end;
 
-function BigIntShiftCount(const AValue: TFloriaJSValue): Integer;
+function BigIntShiftCount(const AValue: TFloriaJSValue): Int32;
 var
   digits: string;
 begin
   digits := AValue.StrVal;
   if BigIntIsNegative(digits) then
-    digits := Copy(digits, 2, Length(digits) - 1);
+    digits := Copy(digits, 1, Length(digits) - 1);
   if BigIntCompare(digits, '1000000') > 0 then
     raise EFloriaJSThrow.Create(JSMakeString('RangeError: Maximum BigInt size exceeded'));
   Result := StrToInt(digits);
@@ -6536,26 +6782,26 @@ function JSBitAnd(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 begin
   if RequireBigIntOperands(ALeft, ARight) then
     Exit(JSMakeBigInt(BigIntBitAnd(ALeft.StrVal, ARight.StrVal)));
-  Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) and LongInt(Trunc(ARight.ToNumber())));
+  Result := JSMakeNumber(Int32(Trunc(ALeft.ToNumber())) and Int32(Trunc(ARight.ToNumber())));
 end;
 
 function JSBitOr(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 begin
   if RequireBigIntOperands(ALeft, ARight) then
     Exit(JSMakeBigInt(BigIntBitOr(ALeft.StrVal, ARight.StrVal)));
-  Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) or LongInt(Trunc(ARight.ToNumber())));
+  Result := JSMakeNumber(Int32(Trunc(ALeft.ToNumber())) or Int32(Trunc(ARight.ToNumber())));
 end;
 
 function JSBitXor(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 begin
   if RequireBigIntOperands(ALeft, ARight) then
     Exit(JSMakeBigInt(BigIntBitXor(ALeft.StrVal, ARight.StrVal)));
-  Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) xor LongInt(Trunc(ARight.ToNumber())));
+  Result := JSMakeNumber(Int32(Trunc(ALeft.ToNumber())) xor Int32(Trunc(ARight.ToNumber())));
 end;
 
 function JSShiftLeft(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
-  shift: LongInt;
+  shift: Int32;
 begin
   if RequireBigIntOperands(ALeft, ARight) then
   begin
@@ -6564,27 +6810,27 @@ begin
       Exit(JSMakeBigInt(BigIntShiftRight(ALeft.StrVal, shift)));
     Exit(JSMakeBigInt(BigIntShiftLeft(ALeft.StrVal, shift)));
   end;
-  shift := LongInt(Trunc(ARight.ToNumber())) and 31;
-  Result := JSMakeNumber(LongInt(Trunc(ALeft.ToNumber())) shl shift);
+  shift := Int32(Trunc(ARight.ToNumber())) and 31;
+  Result := JSMakeNumber(Int32(Trunc(ALeft.ToNumber())) shl shift);
 end;
 
 { Arithmetic shift right of a 32-bit value: the sign bit is replicated. }
-function Sar32(AValue: LongInt; AShift: Integer): LongInt;
+function Sar32(AValue: Int32; AShift: Int32): Int32;
 var
-  u: Cardinal;
+  u: UInt32;
 begin
   if AShift = 0 then
     Exit(AValue);
-  u := Cardinal(AValue);
+  u := UInt32(AValue);
   if AValue < 0 then
-    Result := LongInt((u shr AShift) or (Cardinal($FFFFFFFF) shl (32 - AShift)))
+    Result := Int32((u shr AShift) or (UInt32($FFFFFFFF) shl (32 - AShift)))
   else
-    Result := LongInt(u shr AShift);
+    Result := Int32(u shr AShift);
 end;
 
 function JSShiftRight(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
-  shift: LongInt;
+  shift: Int32;
 begin
   if RequireBigIntOperands(ALeft, ARight) then
   begin
@@ -6593,24 +6839,24 @@ begin
       Exit(JSMakeBigInt(BigIntShiftLeft(ALeft.StrVal, shift)));
     Exit(JSMakeBigInt(BigIntShiftRight(ALeft.StrVal, shift)));
   end;
-  shift := LongInt(Trunc(ARight.ToNumber())) and 31;
+  shift := Int32(Trunc(ARight.ToNumber())) and 31;
   { `>>` propagates the sign bit. FPC's `shr` on a signed type is logical and
     would turn -8 >> 1 into a large positive number, so fill the vacated high
     bits explicitly. }
-  Result := JSMakeNumber(Sar32(LongInt(Trunc(ALeft.ToNumber())), shift));
+  Result := JSMakeNumber(Sar32(Int32(Trunc(ALeft.ToNumber())), shift));
 end;
 
 function JSShiftRightUnsigned(const ALeft, ARight: TFloriaJSValue): TFloriaJSValue;
 var
-  val: Cardinal;
-  shift: Cardinal;
+  val: UInt32;
+  shift: UInt32;
 begin
   if ALeft.IsBigInt() or ARight.IsBigInt() then
     raise EFloriaJSThrow.Create(BigIntOperationError(
       'TypeError', 'BigInts have no unsigned right shift, use >> instead'));
-  val := Cardinal(LongInt(Trunc(ALeft.ToNumber())));
-  shift := Cardinal(LongInt(Trunc(ARight.ToNumber()))) and 31;
-  Result := JSMakeNumber(Double(val shr shift));
+  val := UInt32(Int32(Trunc(ALeft.ToNumber())));
+  shift := UInt32(Int32(Trunc(ARight.ToNumber()))) and 31;
+  Result := JSMakeNumber(Float64(val shr shift));
 end;
 
 { Unary Operations }
@@ -6639,7 +6885,7 @@ function JSUnaryBitNot(const AVal: TFloriaJSValue): TFloriaJSValue;
 begin
   if AVal.IsBigInt() then
     Exit(JSMakeBigInt(BigIntSub(BigIntNegate(AVal.StrVal), '1')));
-  Result := JSMakeNumber(not LongInt(Trunc(AVal.ToNumber())));
+  Result := JSMakeNumber(not Int32(Trunc(AVal.ToNumber())));
 end;
 
 var
@@ -6697,7 +6943,7 @@ end;
 function JSArrayIndexFromNumber(const AVal: TFloriaJSValue;
   out AIndex: Int64): Boolean;
 var
-  d: Double;
+  d: Float64;
 begin
   AIndex := 0;
   if not AVal.IsNumber() then
@@ -6713,8 +6959,8 @@ function JSIsWellKnownSymbolKey(const AName, ADescription: string): Boolean;
 begin
   { Canonical form: the '#1sym:<id>:<description>' key produced by
     JSPropertyKeyName for a symbol. }
-  if (Length(AName) > 0) and (AName[1] = #1) then
-    Exit(Copy(AName, Length(AName) - Length(ADescription) + 1,
+  if (Length(AName) > 0) and (AName[0] = 1) then
+    Exit(Copy(AName, Length(AName) - Length(ADescription),
       Length(ADescription)) = ADescription);
   { Legacy spellings kept for values created before symbol keys were distinct. }
   if AName = ADescription then Exit(True);
@@ -6751,12 +6997,11 @@ begin
 end;
 
 initialization
-  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
-  GLiveHeaps := TFPList.Create;
+  GLiveHeaps := TList<Pointer>.Create();
 
 finalization
   if GShapeTransitions <> nil then
-    FreeAndNil(GShapeTransitions);
+    GShapeTransitions := nil;
   if GLiveHeaps <> nil then
   begin
     while GLiveHeaps.Count > 0 do
@@ -6764,7 +7009,7 @@ finalization
       Dispose(PFloriaJSHeapEntry(GLiveHeaps[GLiveHeaps.Count - 1]));
       GLiveHeaps.Delete(GLiveHeaps.Count - 1);
     end;
-    FreeAndNil(GLiveHeaps);
+    GLiveHeaps := nil;
   end;
 
 end.

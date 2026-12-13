@@ -12,40 +12,36 @@
 
 unit floria.js.date;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, DateUtils, floria.js.types, floria.js.value, floria.js.env;
+  Classes, SysUtils, StrUtils, Math, DateUtils, floria.js.types,
+  floria.js.number, floria.js.value, floria.js.env;
 
 procedure FloriaJSRegisterDate(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);
 
 implementation
 
 const
-  UNIX_EPOCH_DATETIME = 25569.0; { TDateTime value for 1970-01-01 00:00:00 UTC }
   MS_PER_DAY = 86400000.0;
-  UTC_DAY_NAMES: array[1..7] of string =
+  UTC_DAY_NAMES: array[0..6] of string =
     ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
   UTC_MONTH_NAMES: array[1..12] of string =
     ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
 
-function CurrentEpochMS(): Double;
-var
-  nowUTC: TDateTime;
+function CurrentEpochMS(): Float64;
 begin
-  nowUTC := Now() - (GetLocalTimeOffset() / (24.0 * 60.0));
-  Result := (nowUTC - UNIX_EPOCH_DATETIME) * MS_PER_DAY;
+  Result := Float64(InstantNow().ToUnixMillis());
 end;
 
-function EpochMSToUTCDateTime(AMS: Double): TDateTime;
+function EpochMSToUTCDateTime(AMS: Float64): TDateTime;
 begin
-  Result := (AMS / MS_PER_DAY) + UNIX_EPOCH_DATETIME;
+  Result := MakeInstantUnixMillis(Trunc(AMS)).ToUtcDateTime();
 end;
 
-function EpochMSMillisecond(AMS: Double): Integer;
+function EpochMSMillisecond(AMS: Float64): Int32;
 var
   wholeMS: Int64;
 begin
@@ -55,93 +51,121 @@ begin
     Inc(Result, 1000);
 end;
 
-function EpochMSToLocalDateTime(AMS: Double): TDateTime;
-var
-  utcDT: TDateTime;
+function EpochMSToLocalDateTime(AMS: Float64): TDateTime;
 begin
-  utcDT := EpochMSToUTCDateTime(AMS);
-  Result := utcDT + (GetLocalTimeOffset() / (24.0 * 60.0));
+  Result := MakeInstantUnixMillis(Trunc(AMS)).ToLocalDateTime(SystemOffset());
 end;
 
-function LocalDateTimeToEpochMS(ADT: TDateTime): Double;
-var
-  utcDT: TDateTime;
+function LocalDateTimeToEpochMS(ADT: TDateTime): Float64;
 begin
-  utcDT := ADT - (GetLocalTimeOffset() / (24.0 * 60.0));
-  Result := (utcDT - UNIX_EPOCH_DATETIME) * MS_PER_DAY;
+  Result := Float64(MakeInstantLocal(ADT.Date, ADT.Time, SystemOffset()).ToUnixMillis());
 end;
 
-function ParseISODateString(const AStr: string): Double;
+function ParseDateTriple(const AStr: string; out AY, AM, AD: Int32): Boolean;
 var
-  s: string;
-  y, m, d, hh, mm, ss, ms: Integer;
-  parts: TStringArray;
-  timePart: string;
+  segs: TList<string>;
+begin
+  Result := False;
+  segs := SplitChar(AStr, Ord('-'));
+  if segs.Count <> 3 then Exit;
+  Result := TryStrToInt(segs[0], AY) and
+            TryStrToInt(segs[1], AM) and
+            TryStrToInt(segs[2], AD);
+end;
+
+function MakeUTCDateMS(AYear, AMonth, ADay, AHour, AMin, ASec,
+  AMSec: Int32): Float64; forward;
+
+function ParseISODateString(const AStr: string): Float64;
+var
+  s, datePart, timePart, secStr, msStr: string;
+  tPos, zPos: Int32;
+  y, m, d, hh, mm, ss, ms: Int32;
+  tSegs, sSegs: TList<string>;
 begin
   s := Trim(AStr);
   y := 1970; m := 1; d := 1; hh := 0; mm := 0; ss := 0; ms := 0;
 
-  if Pos('T', s) > 0 then
+  tPos := Pos('T', s);
+  if tPos >= 0 then
   begin
-    parts := s.Split(['T']);
-    if Length(parts) >= 2 then
+    datePart := Copy(s, 0, tPos);
+    timePart := Copy(s, tPos + 1, Length(s) - tPos - 1);
+    if ParseDateTriple(datePart, y, m, d) then
     begin
-      // Date part YYYY-MM-DD
-      sscanf(PChar(parts[0]), '%d-%d-%d', [@y, @m, @d]);
-      timePart := parts[1];
-      if (Length(timePart) > 0) and (timePart[Length(timePart)] = 'Z') then
+      if (Length(timePart) > 0) and (timePart[Length(timePart) - 1] = Ord('Z')) then
         SetLength(timePart, Length(timePart) - 1);
+      zPos := Pos('+', timePart);
+      if zPos >= 0 then
+        timePart := Copy(timePart, 0, zPos);
 
-      // Time part HH:mm:ss.ms
-      if Pos('.', timePart) > 0 then
-        sscanf(PChar(timePart), '%d:%d:%d.%d', [@hh, @mm, @ss, @ms])
-      else
-        sscanf(PChar(timePart), '%d:%d:%d', [@hh, @mm, @ss]);
+      tSegs := SplitChar(timePart, Ord(':'));
+      if tSegs.Count >= 2 then
+      begin
+        TryStrToInt(tSegs[0], hh);
+        TryStrToInt(tSegs[1], mm);
+        if tSegs.Count >= 3 then
+        begin
+          secStr := tSegs[2];
+          sSegs := SplitChar(secStr, Ord('.'));
+          if sSegs.Count >= 1 then
+            TryStrToInt(sSegs[0], ss);
+          if sSegs.Count >= 2 then
+          begin
+            msStr := Copy(sSegs[1] + '000', 0, 3);
+            TryStrToInt(msStr, ms);
+          end;
+        end;
+      end;
 
-      Result := (EncodeDateTime(y, m, d, hh, mm, ss, ms) - UNIX_EPOCH_DATETIME) * MS_PER_DAY;
+      Result := MakeUTCDateMS(y, m - 1, d, hh, mm, ss, ms);
       Exit;
     end;
   end
-  else if Pos('-', s) > 0 then
+  else if Pos('-', s) >= 0 then
   begin
-    if sscanf(PChar(s), '%d-%d-%d', [@y, @m, @d]) = 3 then
+    if ParseDateTriple(s, y, m, d) then
     begin
-      Result := (EncodeDateTime(y, m, d, 0, 0, 0, 0) - UNIX_EPOCH_DATETIME) * MS_PER_DAY;
+      Result := MakeUTCDateMS(y, m - 1, d, 0, 0, 0, 0);
       Exit;
     end;
   end;
 
-  Result := NaN;
+  Result := JSNaN();
 end;
 
-function GetDateMS(AObj: TFloriaJSValue): Double;
+function GetDateMS(AObj: TFloriaJSValue): Float64;
 begin
   if AObj.IsObject() and (AObj.ObjVal <> nil) then
     Result := AObj.ObjVal.GetProperty('__date_ms__').ToNumber()
   else
-    Result := NaN;
+    Result := JSNaN();
 end;
 
-procedure SetDateMS(AObj: TFloriaJSValue; AMS: Double);
+procedure SetDateMS(AObj: TFloriaJSValue; AMS: Float64);
 begin
   if AObj.IsObject() and (AObj.ObjVal <> nil) then
     AObj.ObjVal.SetProperty('__date_ms__', JSMakeNumber(AMS));
 end;
 
 function MakeLocalDateMS(AYear, AMonth, ADay, AHour, AMin, ASec,
-  AMSec: Integer): Double; forward;
-function MakeUTCDateMS(AYear, AMonth, ADay, AHour, AMin, ASec,
-  AMSec: Integer): Double; forward;
+  AMSec: Int32): Float64; forward;
 
 { Date Constructor }
 function JSDateCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
-  y, m, d, hh, mm, ss, msec: Integer;
+  ms: Float64;
+  y, m, d, hh, mm, ss, msec: Int32;
+  ldt: TDateTime;
 begin
   // When called as a function (not constructor), return string of current time
   if not AThis.IsObject() or (AThis.ObjVal = nil) then
-    Exit(JSMakeString(DateTimeToStr(Now())));
+  begin
+    ldt := LocalNow(SystemOffset());
+    Exit(JSMakeString(Format('%s %s %.2d %.4d %.2d:%.2d:%.2d',
+      [UTC_DAY_NAMES[DayOfWeek(ldt.Date) mod 7], UTC_MONTH_NAMES[ldt.Date.Month],
+       ldt.Date.Day, ldt.Date.Year, ldt.Time.Hour, ldt.Time.Minute, ldt.Time.Second])));
+  end;
 
   case Length(AArgs) of
     0:
@@ -181,17 +205,17 @@ end;
 function JSDateParse(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
   if Length(AArgs) = 0 then
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(ParseISODateString(AArgs[0].ToString()));
 end;
 
 { Date.UTC(year, monthIndex, ...) }
 function JSDateUTC(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  y, m, d, hh, mm, ss, msec: Integer;
+  y, m, d, hh, mm, ss, msec: Int32;
 begin
   if Length(AArgs) < 2 then
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
 
   y := Round(AArgs[0].ToNumber());
   m := Round(AArgs[1].ToNumber());
@@ -213,10 +237,10 @@ end;
 
 function JSDateSetTime(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   if Length(AArgs) = 0 then
-    ms := NaN
+    ms := JSNaN()
   else
     ms := AArgs[0].ToNumber();
   SetDateMS(AThis, ms);
@@ -226,9 +250,10 @@ end;
 
 { Normalise month and day overflow, carrying both into the surrounding years and
   months the way ECMAScript does (e.g. month 12 becomes January of the next year). }
-function MakeNormalizedDateTime(AYear, AMonth, ADay: Integer): TDateTime;
+function MakeNormalizedDateTime(AYear, AMonth, ADay: Int32): TDateTime;
 var
-  normYear, normMonth: Integer;
+  normYear, normMonth: Int32;
+  d: TDate;
 begin
   normYear := AYear + (AMonth div 12);
   normMonth := AMonth mod 12;
@@ -237,13 +262,13 @@ begin
     Dec(normYear);
     Inc(normMonth, 12);
   end;
-  Result := EncodeDate(normYear, normMonth + 1, 1);
-  Result := Result + (ADay - 1);
+  d := DateAddDays(MakeDate(normYear, normMonth + 1, 1), ADay - 1);
+  Result := MakeDateTime(d, MakeTime(0, 0, 0));
 end;
 
 { Rebuilds a date from its local components, preserving overflowing time fields
   as exact milliseconds rather than as an imprecise fraction of a day. }
-function MakeLocalDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Integer): Double;
+function MakeLocalDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Int32): Float64;
 var
   dt: TDateTime;
 begin
@@ -254,29 +279,33 @@ begin
   Result := Round(Result);
 end;
 
-function MakeUTCDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Integer): Double;
+function MakeUTCDateMS(AYear, AMonth, ADay, AHour, AMin, ASec, AMSec: Int32): Float64;
 var
   dt: TDateTime;
 begin
   dt := MakeNormalizedDateTime(AYear, AMonth, ADay);
-  Result := (dt - UNIX_EPOCH_DATETIME) * MS_PER_DAY +
+  Result := Float64(MakeInstantUtc(dt.Date, dt.Time).ToUnixMillis()) +
     (AHour * 3600000.0 + AMin * 60000.0 + ASec * 1000.0 + AMSec);
   Result := Round(Result);
 end;
 
 { The component setters share this shape: keep the other fields, replace one. }
 function SetDateComponent(AThis: TFloriaJSValue; AArgs: array of TFloriaJSValue;
-  AWhich: Integer): TFloriaJSValue;
+  AWhich: Int32): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
   dt: TDateTime;
-  y, mo, d, h, mi, se, msec: Word;
+  y, mo, d, h, mi, se, msec: Int32;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
   dt := EpochMSToLocalDateTime(ms);
-  DecodeDate(dt, y, mo, d);
-  DecodeTime(dt, h, mi, se, msec);
+  y := dt.Date.Year;
+  mo := dt.Date.Month;
+  d := dt.Date.Day;
+  h := dt.Time.Hour;
+  mi := dt.Time.Minute;
+  se := dt.Time.Second;
   msec := EpochMSMillisecond(ms);
 
   case AWhich of
@@ -311,212 +340,212 @@ end;
 
 function JSDateSetFullYear(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 0);
 end;
 
 function JSDateSetMonth(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 1);
 end;
 
 function JSDateSetDate(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 2);
 end;
 
 function JSDateSetHours(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 3);
 end;
 
 function JSDateSetMinutes(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 4);
 end;
 
 function JSDateSetSeconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 5);
 end;
 
 function JSDateSetMilliseconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := SetDateComponent(AThis, AArgs, 6);
 end;
 
 function JSDateGetFullYear(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(YearOf(EpochMSToLocalDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToLocalDateTime(ms).Date.Year);
 end;
 
 function JSDateGetUTCFullYear(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(YearOf(EpochMSToUTCDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToUTCDateTime(ms).Date.Year);
 end;
 
 function JSDateGetMonth(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(MonthOf(EpochMSToLocalDateTime(ms)) - 1);
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToLocalDateTime(ms).Date.Month - 1);
 end;
 
 function JSDateGetUTCMonth(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(MonthOf(EpochMSToUTCDateTime(ms)) - 1);
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToUTCDateTime(ms).Date.Month - 1);
 end;
 
 function JSDateGetDate(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(DayOf(EpochMSToLocalDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToLocalDateTime(ms).Date.Day);
 end;
 
 function JSDateGetUTCDate(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(DayOf(EpochMSToUTCDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToUTCDateTime(ms).Date.Day);
 end;
 
 function JSDateGetDay(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(DayOfWeek(EpochMSToLocalDateTime(ms)) - 1); // FPC Sunday=1 -> JS Sunday=0
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(DayOfWeek(EpochMSToLocalDateTime(ms).Date) mod 7);
 end;
 
 function JSDateGetUTCDay(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(DayOfWeek(EpochMSToUTCDateTime(ms)) - 1);
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(DayOfWeek(EpochMSToUTCDateTime(ms).Date) mod 7);
 end;
 
 function JSDateGetHours(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(HourOf(EpochMSToLocalDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToLocalDateTime(ms).Time.Hour);
 end;
 
 function JSDateGetUTCHours(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(HourOf(EpochMSToUTCDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToUTCDateTime(ms).Time.Hour);
 end;
 
 function JSDateGetMinutes(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(MinuteOf(EpochMSToLocalDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToLocalDateTime(ms).Time.Minute);
 end;
 
 function JSDateGetUTCMinutes(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(MinuteOf(EpochMSToUTCDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToUTCDateTime(ms).Time.Minute);
 end;
 
 function JSDateGetSeconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(SecondOf(EpochMSToLocalDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToLocalDateTime(ms).Time.Second);
 end;
 
 function JSDateGetUTCSeconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
-  Result := JSMakeNumber(SecondOf(EpochMSToUTCDateTime(ms)));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
+  Result := JSMakeNumber(EpochMSToUTCDateTime(ms).Time.Second);
 end;
 
 function JSDateGetMilliseconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(EpochMSMillisecond(ms));
 end;
 
 function JSDateGetUTCMilliseconds(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
 begin
   ms := GetDateMS(AThis);
-  if IsNaN(ms) then Exit(JSMakeNumber(NaN));
+  if IsNaN(ms) then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(EpochMSMillisecond(ms));
 end;
 
 function JSDateGetTimezoneOffset(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
   // JS timezone offset is in minutes, opposite sign of UTC offset
-  Result := JSMakeNumber(-GetLocalTimeOffset());
+  Result := JSMakeNumber(-(SystemOffset().TotalSeconds div 60));
 end;
 
 function JSDateToISOString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
   dt: TDateTime;
-  y, m, d, hh, mm, ss, msec: Word;
+  msec: Int32;
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then
     raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('RangeError', 'Invalid time value')));
 
   dt := EpochMSToUTCDateTime(ms);
-  DecodeDate(dt, y, m, d);
-  DecodeTime(dt, hh, mm, ss, msec);
   msec := EpochMSMillisecond(ms);
 
-  Result := JSMakeString(Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d.%.3dZ', [y, m, d, hh, mm, ss, msec]));
+  Result := JSMakeString(Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d.%.3dZ',
+    [dt.Date.Year, dt.Date.Month, dt.Date.Day,
+     dt.Time.Hour, dt.Time.Minute, dt.Time.Second, msec]));
 end;
 
 function JSDateToJSON(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -528,55 +557,59 @@ end;
 
 function JSDateToUTCString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
   dt: TDateTime;
-  y, m, d, hh, mm, ss, msec: Word;
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then Exit(JSMakeString('Invalid Date'));
 
   dt := EpochMSToUTCDateTime(ms);
-  DecodeDate(dt, y, m, d);
-  DecodeTime(dt, hh, mm, ss, msec);
 
   Result := JSMakeString(Format('%s, %.2d %s %.4d %.2d:%.2d:%.2d GMT',
-    [UTC_DAY_NAMES[DayOfWeek(dt)], d, UTC_MONTH_NAMES[m], y, hh, mm, ss]));
+    [UTC_DAY_NAMES[DayOfWeek(dt.Date) mod 7], dt.Date.Day,
+     UTC_MONTH_NAMES[dt.Date.Month], dt.Date.Year,
+     dt.Time.Hour, dt.Time.Minute, dt.Time.Second]));
 end;
 
 function JSDateToString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
   dt: TDateTime;
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then Exit(JSMakeString('Invalid Date'));
 
   dt := EpochMSToLocalDateTime(ms);
-  Result := JSMakeString(FormatDateTime('ddd mmm dd yyyy hh:nn:ss', dt));
+  Result := JSMakeString(Format('%s %s %.2d %.4d %.2d:%.2d:%.2d',
+    [UTC_DAY_NAMES[DayOfWeek(dt.Date) mod 7], UTC_MONTH_NAMES[dt.Date.Month],
+     dt.Date.Day, dt.Date.Year, dt.Time.Hour, dt.Time.Minute, dt.Time.Second]));
 end;
 
 function JSDateToDateString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
   dt: TDateTime;
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then Exit(JSMakeString('Invalid Date'));
 
   dt := EpochMSToLocalDateTime(ms);
-  Result := JSMakeString(FormatDateTime('ddd mmm dd yyyy', dt));
+  Result := JSMakeString(Format('%s %s %.2d %.4d',
+    [UTC_DAY_NAMES[DayOfWeek(dt.Date) mod 7], UTC_MONTH_NAMES[dt.Date.Month],
+     dt.Date.Day, dt.Date.Year]));
 end;
 
 function JSDateToTimeString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  ms: Double;
+  ms: Float64;
   dt: TDateTime;
 begin
   ms := GetDateMS(AThis);
   if IsNaN(ms) then Exit(JSMakeString('Invalid Date'));
 
   dt := EpochMSToLocalDateTime(ms);
-  Result := JSMakeString(FormatDateTime('hh:nn:ss', dt));
+  Result := JSMakeString(Format('%.2d:%.2d:%.2d',
+    [dt.Time.Hour, dt.Time.Minute, dt.Time.Second]));
 end;
 
 procedure FloriaJSRegisterDate(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);

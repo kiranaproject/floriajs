@@ -14,7 +14,6 @@
 
 unit floria.js.namespace;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -46,12 +45,12 @@ type
     FNames: TStringList;
     FReader: TFloriaJSNamespaceReader;
     FTagKey: string;
-    function  ExportCount(): Integer;
-    function  ExportNameAt(AIndex: Integer): string;
+    function  ExportCount(): Int32;
+    function  ExportNameAt(AIndex: Int32): string;
   public
-    constructor Create(const AExportNames: TStrings;
+    constructor Create(const AExportNames: TStringList;
       AReader: TFloriaJSNamespaceReader);
-    destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     function  GetProperty(const AName: string): TFloriaJSValue; override;
     function  GetPropertyWithReceiver(const AName: string;
@@ -76,12 +75,12 @@ type
       AConfigurable: Boolean): Boolean; override;
     function  SetPrototypeOf(const AProto: TFloriaJSValue): Boolean; override;
     function  RejectsWrite(const AName: string): Boolean; override;
-    function  GetPropertyCount(): Integer; override;
-    function  GetEnumerablePropertyCount(): Integer; override;
-    function  GetEnumerablePropertyKey(AIndex: Integer): string; override;
-    function  GetPropertyKey(AIndex: Integer): string; override;
-    function  GetPropertyValue(AIndex: Integer): TFloriaJSValue; override;
-    procedure GetKeys(AOutKeys: TStrings); override;
+    function  GetPropertyCount(): Int32; override;
+    function  GetEnumerablePropertyCount(): Int32; override;
+    function  GetEnumerablePropertyKey(AIndex: Int32): string; override;
+    function  GetPropertyKey(AIndex: Int32): string; override;
+    function  GetPropertyValue(AIndex: Int32): TFloriaJSValue; override;
+    procedure GetKeys(AOutKeys: TStringList); override;
 
     { The `Symbol.toStringTag` key, so the object reports "Module". }
     property TagKey: string read FTagKey write FTagKey;
@@ -115,10 +114,10 @@ begin
   Result := JSIsWellKnownSymbolKey(AName, 'Symbol.toStringTag');
 end;
 
-constructor TFloriaJSNamespaceObject.Create(const AExportNames: TStrings;
+constructor TFloriaJSNamespaceObject.Create(const AExportNames: TStringList;
   AReader: TFloriaJSNamespaceReader);
 var
-  i: Integer;
+  i: Int32;
 begin
   { The namespace has a null prototype and is not extensible. }
   inherited Create(nil);
@@ -142,13 +141,14 @@ begin
     FTagKey := '';
 end;
 
-destructor TFloriaJSNamespaceObject.Destroy();
+procedure TFloriaJSNamespaceObject.BreakReferences();
 begin
-  FreeAndNil(FNames);
-  inherited Destroy();
+  FReader := nil;
+  FNames := nil;
+  inherited BreakReferences();
 end;
 
-function TFloriaJSNamespaceObject.ExportCount(): Integer;
+function TFloriaJSNamespaceObject.ExportCount(): Int32;
 begin
   if FNames <> nil then
     Result := FNames.Count
@@ -156,7 +156,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSNamespaceObject.ExportNameAt(AIndex: Integer): string;
+function TFloriaJSNamespaceObject.ExportNameAt(AIndex: Int32): string;
 begin
   if (FNames <> nil) and (AIndex >= 0) and (AIndex < FNames.Count) then
     Result := FNames[AIndex]
@@ -315,7 +315,7 @@ begin
   Result := False;
 end;
 
-function TFloriaJSNamespaceObject.GetPropertyCount(): Integer;
+function TFloriaJSNamespaceObject.GetPropertyCount(): Int32;
 begin
   { Own keys are the exports plus `Symbol.toStringTag`, when the runtime has
     registered that symbol. }
@@ -325,18 +325,18 @@ begin
     Result := ExportCount();
 end;
 
-function TFloriaJSNamespaceObject.GetEnumerablePropertyCount(): Integer;
+function TFloriaJSNamespaceObject.GetEnumerablePropertyCount(): Int32;
 begin
   Result := ExportCount();
 end;
 
 function TFloriaJSNamespaceObject.GetEnumerablePropertyKey(
-  AIndex: Integer): string;
+  AIndex: Int32): string;
 begin
   Result := ExportNameAt(AIndex);
 end;
 
-function TFloriaJSNamespaceObject.GetPropertyKey(AIndex: Integer): string;
+function TFloriaJSNamespaceObject.GetPropertyKey(AIndex: Int32): string;
 begin
   if AIndex < ExportCount() then
     Result := ExportNameAt(AIndex)
@@ -345,14 +345,14 @@ begin
 end;
 
 function TFloriaJSNamespaceObject.GetPropertyValue(
-  AIndex: Integer): TFloriaJSValue;
+  AIndex: Int32): TFloriaJSValue;
 begin
   Result := GetPropertyWithReceiver(GetPropertyKey(AIndex), Self);
 end;
 
-procedure TFloriaJSNamespaceObject.GetKeys(AOutKeys: TStrings);
+procedure TFloriaJSNamespaceObject.GetKeys(AOutKeys: TStringList);
 var
-  i: Integer;
+  i: Int32;
 begin
   if AOutKeys = nil then Exit;
   for i := 0 to ExportCount() - 1 do

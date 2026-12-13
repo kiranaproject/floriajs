@@ -24,12 +24,11 @@ unit floria.js.number;
 
   All arithmetic is on digit strings, so no step can drift. }
 
-{$mode objfpc}{$H+}
 interface
-uses SysUtils, Math;
+uses SysUtils, Math, StrUtils;
 
 { ECMAScript Number::toString. }
-function JSNumberToStr(const V: Double): string;
+function JSNumberToStr(const V: Float64): string;
 
 { ---------------- arbitrary-precision integers ----------------
 
@@ -47,112 +46,139 @@ function BigIntDiv(const A, B: string): string;
 { Remainder with the sign of the dividend, as JavaScript's % requires. }
 function BigIntMod(const A, B: string): string;
 function BigIntIsNegative(const A: string): Boolean;
-function BigIntCompare(const A, B: string): Integer;
+function BigIntCompare(const A, B: string): Int32;
 function BigIntNegate(const A: string): string;
 function BigIntToString(const A: string): string;
 function BigIntBitAnd(const A, B: string): string;
 function BigIntBitOr(const A, B: string): string;
 function BigIntBitXor(const A, B: string): string;
-function BigIntShiftLeft(const A: string; AShift: Integer): string;
-function BigIntShiftRight(const A: string; AShift: Integer): string;
+function BigIntShiftLeft(const A: string; AShift: Int32): string;
+function BigIntShiftRight(const A: string; AShift: Int32): string;
+
+function JSNaN(): Float64;
+function JSInfinity(): Float64;
 
 { Number.prototype.toFixed: fixed-point notation with ADigits decimals. }
-function JSNumberToFixed(const V: Double; ADigits: Integer): string;
+function JSNumberToFixed(const V: Float64; ADigits: Int32): string;
 { Number.prototype.toPrecision: APrecision significant digits. }
-function JSNumberToPrecision(const V: Double; APrecision: Integer): string;
+function JSNumberToPrecision(const V: Float64; APrecision: Int32): string;
 { Number.prototype.toExponential: exponential notation with ADigits decimals. }
-function JSNumberToExponential(const V: Double; ADigits: Integer): string;
+function JSNumberToExponential(const V: Float64; ADigits: Int32): string;
 
 { Appends the UTF-8 encoding of ACode to AResult. Assigning a WideChar above
   0x7F to a UTF-8 string yields '?', which silently replaces every non-ASCII
   character, so callers must encode explicitly. }
-procedure AppendUTF8CodePoint(var AResult: string; ACode: LongWord);
+procedure AppendUTF8CodePoint(var AResult: string; ACode: UInt32);
 { Converts a digit string in ARadix (2, 8, or 16) to a canonical decimal string. }
-function BigIntFromRadix(const ADigits: string; ARadix: Integer): string;
+function BigIntFromRadix(const ADigits: string; ARadix: Int32): string;
 { True when the BigInt equals the double exactly. The double is converted to an
   integer first, so 2n == 2.0 holds while 2n == 2.5 does not. }
-function BigIntEqualsDouble(const ADigits: string; V: Double): Boolean;
+function BigIntEqualsDouble(const ADigits: string; V: Float64): Boolean;
 
 { Parses a JavaScript decimal numeral ("[+-]digits[.digits][e[+-]digits]") to
   the nearest double, ties to even. Returns False when the text is not a valid
   numeral. }
-function JSTryStrToNumber(const S: string; out V: Double): Boolean;
+function JSTryStrToNumber(const S: string; out V: Float64): Boolean;
 
 { Number::toString(radix) for radix 2..36. The integer part is exact; the
   fractional part is expanded digit by digit until it terminates or the
   available precision is exhausted, as ECMAScript specifies. }
-function JSNumberToRadixStr(const V: Double; ARadix: Integer): string;
+function JSNumberToRadixStr(const V: Float64; ARadix: Int32): string;
 
 implementation
 
 const
-  EXP_MASK = QWord($7FF0000000000000);
-  MANTISSA_MASK = QWord($000FFFFFFFFFFFFF);
+  EXP_MASK = UInt64($7FF0000000000000);
+  MANTISSA_MASK = UInt64($000FFFFFFFFFFFFF);
+
+{ Reinterprets IEEE-754 bits without variant records. }
+function DoubleToBits(const V: Float64): UInt64;
+var
+  tmp: Float64;
+begin
+  tmp := V;
+  Result := 0;
+  Move(tmp, Result, 8);
+end;
+
+function BitsToDouble(const Q: UInt64): Float64;
+var
+  tmp: UInt64;
+begin
+  tmp := Q;
+  Result := 0.0;
+  Move(tmp, Result, 8);
+end;
+
+function JSNaN(): Float64;
+begin
+  Result := BitsToDouble(UInt64($7FF8000000000000));
+end;
+
+function JSInfinity(): Float64;
+begin
+  Result := BitsToDouble(EXP_MASK);
+end;
 
 type
-  TDoubleBits = packed record
-    case Boolean of
-      False: (D: Double);
-      True: (Q: QWord);
-  end;
 
   { Exact decimal: value = (-1)^Neg * Digits * 10^P, with Digits free of
     leading and trailing zeros. }
   TDecimal = record
     Neg: Boolean;
     Digits: string;
-    P: Integer;
+    P: Int32;
   end;
 
 { ---------------- digit-string helpers ---------------- }
 
-function MulDigits(const ADigits: string; AMul: QWord): string;
+function MulDigits(const ADigits: string; AMul: UInt64): string;
 var
-  i: Integer;
-  carry, cur: QWord;
+  i: Int32;
+  carry, cur: UInt64;
 begin
   if (ADigits = '0') or (AMul = 0) then Exit('0');
   Result := '';
   carry := 0;
-  for i := Length(ADigits) downto 1 do
+  for i := Length(ADigits) - 1 downto 0 do
   begin
-    cur := QWord(Ord(ADigits[i]) - Ord('0')) * AMul + carry;
-    Result := Chr(Ord('0') + Integer(cur mod 10)) + Result;
+    cur := UInt64(ADigits[i] - Ord('0')) * AMul + carry;
+    Result := Chr(Ord('0') + Int32(cur mod 10)) + Result;
     carry := cur div 10;
   end;
   while carry > 0 do
   begin
-    Result := Chr(Ord('0') + Integer(carry mod 10)) + Result;
+    Result := Chr(Ord('0') + Int32(carry mod 10)) + Result;
     carry := carry div 10;
   end;
 end;
 
 function StripLeadingZeros(const S: string): string;
 var
-  i: Integer;
+  i: Int32;
 begin
-  i := 1;
-  while (i < Length(S)) and (S[i] = '0') do
+  i := 0;
+  while (i < Length(S) - 1) and (S[i] = Ord('0')) do
     Inc(i);
-  Result := Copy(S, i, Length(S));
+  Result := Copy(S, i, Length(S) - i);
 end;
 
 function IncDigits(const S: string): string;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := S;
-  i := Length(Result);
-  while i >= 1 do
+  i := Length(Result) - 1;
+  while i >= 0 do
   begin
-    if Result[i] = '9' then
+    if Result[i] = Ord('9') then
     begin
-      Result[i] := '0';
+      Result[i] := Ord('0');
       Dec(i);
     end
     else
     begin
-      Result[i] := Chr(Ord(Result[i]) + 1);
+      Result[i] := Result[i] + 1;
       Exit;
     end;
   end;
@@ -161,29 +187,29 @@ end;
 
 function DecDigits(const S: string): string;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := S;
-  i := Length(Result);
-  while i >= 1 do
+  i := Length(Result) - 1;
+  while i >= 0 do
   begin
-    if Result[i] = '0' then
+    if Result[i] = Ord('0') then
     begin
-      Result[i] := '9';
+      Result[i] := Ord('9');
       Dec(i);
     end
     else
     begin
-      Result[i] := Chr(Ord(Result[i]) - 1);
+      Result[i] := Result[i] - 1;
       Exit(StripLeadingZeros(Result));
     end;
   end;
   Result := '0';
 end;
 
-function Pow10Digits(AExp: Integer): string;
+function Pow10Digits(AExp: Int32): string;
 begin
-  Result := '1' + StringOfChar('0', AExp);
+  Result := '1' + DupeString('0', AExp);
 end;
 
 { ---------------- exact decimals ---------------- }
@@ -195,57 +221,57 @@ begin
   Result.P := 0;
 end;
 
-function DecMake(const ADigits: string; AP: Integer; ANeg: Boolean): TDecimal;
+function DecMake(const ADigits: string; AP: Int32; ANeg: Boolean): TDecimal;
 var
-  shift: Integer;
+  shift: Int32;
 begin
   Result.Neg := ANeg;
   Result.P := AP;
   Result.Digits := StripLeadingZeros(ADigits);
   if (Result.Digits = '') or (Result.Digits = '0') then Exit(DecZero());
   shift := 0;
-  while (Length(Result.Digits) > 1) and (Result.Digits[Length(Result.Digits)] = '0') do
+  while (Length(Result.Digits) > 1) and (Result.Digits[Length(Result.Digits) - 1] = Ord('0')) do
   begin
-    Delete(Result.Digits, Length(Result.Digits), 1);
+    Delete(Result.Digits, Length(Result.Digits) - 1, 1);
     Inc(shift);
   end;
   Inc(Result.P, shift);
 end;
 
 { Exact decimal of a positive finite double. }
-function DecFromDouble(const V: Double): TDecimal;
+function DecFromDouble(const V: Float64): TDecimal;
 var
-  b: TDoubleBits;
-  biased: Integer;
-  m: QWord;
-  e, k: Integer;
+  q: UInt64;
+  biased: Int32;
+  m: UInt64;
+  e, k: Int32;
   d: TDecimal;
 begin
   Result := DecZero();
   if IsNaN(V) or IsInfinite(V) or (V = 0) then Exit;
 
-  b.D := Abs(V);
-  biased := Integer((b.Q and EXP_MASK) shr 52);
-  m := b.Q and MANTISSA_MASK;
+  q := DoubleToBits(Abs(V));
+  biased := Int32((q and EXP_MASK) shr 52);
+  m := q and MANTISSA_MASK;
   if biased = 0 then
     e := -1074                     { subnormal: no implicit leading bit }
   else
   begin
-    m := m or (QWord(1) shl 52);   { implicit leading bit }
+    m := m or (UInt64(1) shl 52);   { implicit leading bit }
     e := biased - 1075;
   end;
   if m = 0 then Exit;
 
-  d := DecMake(UIntToStr(m), 0, False);
+  d := DecMake(IntToStr(Int64(m)), 0, False);
   if e >= 0 then
   begin
     while e >= 31 do
     begin
-      d := DecMake(MulDigits(d.Digits, QWord(1) shl 31), d.P, False);
+      d := DecMake(MulDigits(d.Digits, UInt64(1) shl 31), d.P, False);
       Dec(e, 31);
     end;
     if e > 0 then
-      d := DecMake(MulDigits(d.Digits, QWord(1) shl e), d.P, False);
+      d := DecMake(MulDigits(d.Digits, UInt64(1) shl e), d.P, False);
     Exit(d);
   end;
 
@@ -257,14 +283,14 @@ begin
     Dec(k, 13);
   end;
   if k > 0 then
-    d := DecMake(MulDigits(d.Digits, QWord(Trunc(Power(5, k)))), d.P, False);
+    d := DecMake(MulDigits(d.Digits, UInt64(Trunc(Power(5, k)))), d.P, False);
   Result := DecMake(d.Digits, d.P - (-e), False);
 end;
 
-function CompareAbs(const A, B: TDecimal): Integer;
+function CompareAbs(const A, B: TDecimal): Int32;
 var
   da, db: string;
-  i, len, ea, eb: Integer;
+  i, len, ea, eb: Int32;
 begin
   if A.Digits = '0' then
   begin
@@ -281,9 +307,9 @@ begin
   end;
 
   len := Max(Length(A.Digits), Length(B.Digits));
-  da := A.Digits + StringOfChar('0', len - Length(A.Digits));
-  db := B.Digits + StringOfChar('0', len - Length(B.Digits));
-  for i := 1 to len do
+  da := A.Digits + DupeString('0', len - Length(A.Digits));
+  db := B.Digits + DupeString('0', len - Length(B.Digits));
+  for i := 0 to len - 1 do
     if da[i] <> db[i] then
     begin
       if da[i] > db[i] then Exit(1) else Exit(-1);
@@ -294,23 +320,23 @@ end;
 function AddAbs(const A, B: TDecimal): TDecimal;
 var
   da, db, sum: string;
-  p, i, len, s, carry: Integer;
+  p, i, len, s, carry: Int32;
 begin
   if A.Digits = '0' then Exit(B);
   if B.Digits = '0' then Exit(A);
 
   p := Min(A.P, B.P);
-  da := A.Digits + StringOfChar('0', A.P - p);
-  db := B.Digits + StringOfChar('0', B.P - p);
+  da := A.Digits + DupeString('0', A.P - p);
+  db := B.Digits + DupeString('0', B.P - p);
   len := Max(Length(da), Length(db));
-  da := StringOfChar('0', len - Length(da)) + da;
-  db := StringOfChar('0', len - Length(db)) + db;
+  da := DupeString('0', len - Length(da)) + da;
+  db := DupeString('0', len - Length(db)) + db;
 
   sum := '';
   carry := 0;
-  for i := len downto 1 do
+  for i := len - 1 downto 0 do
   begin
-    s := Ord(da[i]) - Ord('0') + Ord(db[i]) - Ord('0') + carry;
+    s := Int32(da[i]) - Ord('0') + Int32(db[i]) - Ord('0') + carry;
     carry := s div 10;
     sum := Chr(Ord('0') + (s mod 10)) + sum;
   end;
@@ -323,20 +349,20 @@ end;
 function SubAbs(const A, B: TDecimal): TDecimal;
 var
   da, db, diff: string;
-  p, i, len, s, borrow: Integer;
+  p, i, len, s, borrow: Int32;
 begin
   if B.Digits = '0' then Exit(A);
   p := Min(A.P, B.P);
-  da := A.Digits + StringOfChar('0', A.P - p);
-  db := B.Digits + StringOfChar('0', B.P - p);
+  da := A.Digits + DupeString('0', A.P - p);
+  db := B.Digits + DupeString('0', B.P - p);
   len := Max(Length(da), Length(db));
-  da := StringOfChar('0', len - Length(da)) + da;
-  db := StringOfChar('0', len - Length(db)) + db;
+  da := DupeString('0', len - Length(da)) + da;
+  db := DupeString('0', len - Length(db)) + db;
   diff := '';
   borrow := 0;
-  for i := len downto 1 do
+  for i := len - 1 downto 0 do
   begin
-    s := Ord(da[i]) - Ord('0') - (Ord(db[i]) - Ord('0')) - borrow;
+    s := Int32(da[i]) - Ord('0') - (Int32(db[i]) - Ord('0')) - borrow;
     if s < 0 then
     begin
       Inc(s, 10);
@@ -355,104 +381,101 @@ begin
   Result := DecMake(MulDigits(A.Digits, 5), A.P - 1, False);
 end;
 
-function MantissaIsEven(const V: Double): Boolean;
-var
-  b: TDoubleBits;
+function MantissaIsEven(const V: Float64): Boolean;
 begin
-  b.D := V;
-  Result := (b.Q and 1) = 0;
+  Result := (DoubleToBits(V) and 1) = 0;
 end;
 
-function NextUp(const V: Double): Double;
+function NextUp(const V: Float64): Float64;
 var
-  b: TDoubleBits;
+  q: UInt64;
 begin
-  b.D := V;
-  if (b.Q and EXP_MASK) = EXP_MASK then Exit(V);
-  if b.Q = 0 then b.Q := 1 else Inc(b.Q);
-  Result := b.D;
+  q := DoubleToBits(V);
+  if (q and EXP_MASK) = EXP_MASK then Exit(V);
+  if q = 0 then q := 1 else Inc(q);
+  Result := BitsToDouble(q);
 end;
 
-function NextDown(const V: Double): Double;
+function NextDown(const V: Float64): Float64;
 var
-  b: TDoubleBits;
+  q: UInt64;
 begin
-  b.D := V;
-  if (b.Q = 0) or ((b.Q and EXP_MASK) = EXP_MASK) then Exit(V);
-  Dec(b.Q);
-  Result := b.D;
+  q := DoubleToBits(V);
+  if (q = 0) or ((q and EXP_MASK) = EXP_MASK) then Exit(V);
+  Dec(q);
+  Result := BitsToDouble(q);
 end;
 
 { ---------------- scaling helpers ---------------- }
 
 { Integer floor of value * 10^AScale. }
-function ScaledFloor(const A: TDecimal; AScale: Integer): string;
+function ScaledFloor(const A: TDecimal; AScale: Int32): string;
 var
-  p: Integer;
+  p: Int32;
 begin
   p := A.P + AScale;
   if p >= 0 then
-    Result := A.Digits + StringOfChar('0', p)
+    Result := A.Digits + DupeString('0', p)
   else if Length(A.Digits) + p <= 0 then
     Result := '0'
   else
-    Result := Copy(A.Digits, 1, Length(A.Digits) + p);
+    Result := Copy(A.Digits, 0, Length(A.Digits) + p);
   Result := StripLeadingZeros(Result);
 end;
 
 { True when value * 10^AScale is an exact integer. }
-function IsExactInteger(const A: TDecimal; AScale: Integer): Boolean;
+function IsExactInteger(const A: TDecimal; AScale: Int32): Boolean;
 var
-  p, i: Integer;
+  p, i: Int32;
 begin
   p := A.P + AScale;
   if p >= 0 then Exit(True);
   if Length(A.Digits) + p <= 0 then Exit(A.Digits = '0');
-  for i := Length(A.Digits) + p + 1 to Length(A.Digits) do
-    if A.Digits[i] <> '0' then Exit(False);
+  for i := Length(A.Digits) + p to Length(A.Digits) - 1 do
+    if A.Digits[i] <> Ord('0') then Exit(False);
   Result := True;
 end;
 
 { Rounds a positive exact decimal to the nearest integer, ties to even. }
 function RoundToInteger(const A: TDecimal): string;
 var
-  pointPos, i: Integer;
+  pointPos, i: Int32;
   intPart, fracPart: string;
-  firstFrac: Char;
+  firstFrac: Byte;
   restNonZero, roundUp: Boolean;
 begin
   { Number of digits before the decimal point. }
   pointPos := Length(A.Digits) + A.P;
 
   if pointPos >= Length(A.Digits) then
-    Exit(A.Digits + StringOfChar('0', pointPos - Length(A.Digits)));
+    Exit(A.Digits + DupeString('0', pointPos - Length(A.Digits)));
 
   if pointPos <= 0 then
   begin
     { The value is below one. Compare it with a half. }
     if pointPos < 0 then Exit('0');
-    if A.Digits[1] > '5' then Exit('1');
-    if A.Digits[1] < '5' then Exit('0');
-    for i := 2 to Length(A.Digits) do
-      if A.Digits[i] <> '0' then Exit('1');
+    if A.Digits[0] > Ord('5') then Exit('1');
+    if A.Digits[0] < Ord('5') then Exit('0');
+    for i := 1 to Length(A.Digits) - 1 do
+      if A.Digits[i] <> Ord('0') then Exit('1');
     Exit('0');  { exactly one half, and zero is the even neighbour }
   end;
 
-  intPart := Copy(A.Digits, 1, pointPos);
-  fracPart := Copy(A.Digits, pointPos + 1, Length(A.Digits));
-  firstFrac := fracPart[1];
+  intPart := Copy(A.Digits, 0, pointPos);
+  fracPart := Copy(A.Digits, pointPos, Length(A.Digits) - pointPos);
+  firstFrac := fracPart[0];
   restNonZero := False;
-  for i := 2 to Length(fracPart) do
-    if fracPart[i] <> '0' then
+  for i := 1 to Length(fracPart) - 1 do
+    if fracPart[i] <> Ord('0') then
     begin
       restNonZero := True;
       Break;
     end;
 
-  if (firstFrac = '5') and (not restNonZero) then
-    roundUp := ((Ord(intPart[Length(intPart)]) - Ord('0')) mod 2) = 1
+  if (firstFrac = Ord('5')) and (not restNonZero) then
+    roundUp := ((Int32(intPart[Length(intPart) - 1]) - Ord('0')) mod 2) = 1
   else
-    roundUp := (firstFrac > '5') or ((firstFrac = '5') and restNonZero);
+    roundUp := (firstFrac > Ord('5')) or ((firstFrac = Ord('5')) and restNonZero);
 
   if roundUp then
     Result := IncDigits(intPart)
@@ -464,11 +487,11 @@ end;
 
 { True when the k-digit integer AM, in units of 10^(-AScale), lies inside the
   rounding interval of V. }
-function CandidateRoundsTo(const AM: string; AScale: Integer;
+function CandidateRoundsTo(const AM: string; AScale: Int32;
   const AMidLow, AMidHigh: TDecimal; AEvenMantissa: Boolean): Boolean;
 var
   cand: TDecimal;
-  cmpLow, cmpHigh: Integer;
+  cmpLow, cmpHigh: Int32;
 begin
   cand := DecMake(AM, -AScale, False);
   cmpLow := CompareAbs(cand, AMidLow);
@@ -485,11 +508,11 @@ end;
   and that candidate together with its two neighbours is tested against the
   exact rounding interval of V. The first candidate that round-trips is the
   shortest representation, preferring the rounded one because it is nearest. }
-function ShortestDecimal(const V: Double; out ADigits: string; out AN: Integer): Boolean;
+function ShortestDecimal(const V: Float64; out ADigits: string; out AN: Int32): Boolean;
 var
   exact, midLow, midHigh, scaled: TDecimal;
   evenMantissa: Boolean;
-  k, scale, n, candScale: Integer;
+  k, scale, n, candScale: Int32;
   upperUnbounded: Boolean;
   rounded, best: string;
   hasBest: Boolean;
@@ -499,7 +522,7 @@ var
   procedure Consider(const AM: string);
   var
     c, dist: TDecimal;
-    cmpLow, cmpHigh: Integer;
+    cmpLow, cmpHigh: Int32;
   begin
     if (AM = '') or (AM = '0') or (Length(AM) > k + 1) then Exit;
     { The candidate is m * 10^candScale. }
@@ -564,7 +587,7 @@ begin
     candScale := scale;
     if Length(rounded) = k + 1 then
     begin
-      rounded := '1' + StringOfChar('0', k - 1);
+      rounded := '1' + DupeString('0', k - 1);
       Inc(candScale);
     end;
 
@@ -584,7 +607,7 @@ begin
       Exit(True);
     end
     else if GetEnvironmentVariable('NUMFMT_DEBUG') = '1' then
-      WriteLn('k=', k, ' scale=', candScale, ' rounded=', Copy(rounded,1,20),
+      WriteLn('k=', k, ' scale=', candScale, ' rounded=', Copy(rounded, 0, 20),
         ' midLowLen=', Length(midLow.Digits), ' midHighLen=', Length(midHigh.Digits));
   end;
 
@@ -599,58 +622,58 @@ end;
 
 function BigIntNormalize(const ADigits: string): string;
 var
-  i: Integer;
+  i: Int32;
   neg: Boolean;
 begin
   if ADigits = '' then Exit('0');
-  neg := ADigits[1] = '-';
+  neg := ADigits[0] = Ord('-');
   if neg then
-    i := 2
+    i := 1
   else
-    i := 1;
-  while (i <= Length(ADigits)) and (ADigits[i] = '0') do
+    i := 0;
+  while (i < Length(ADigits)) and (ADigits[i] = Ord('0')) do
     Inc(i);
-  if i > Length(ADigits) then
+  if i >= Length(ADigits) then
     Exit('0');
-  Result := Copy(ADigits, i, Length(ADigits) - i + 1);
+  Result := Copy(ADigits, i, Length(ADigits) - i);
   if neg then
     Result := '-' + Result;
 end;
 
 function BigIntAbs(const ADigits: string): string;
 begin
-  if (ADigits <> '') and (ADigits[1] = '-') then
-    Result := Copy(ADigits, 2, Length(ADigits) - 1)
+  if (ADigits <> '') and (ADigits[0] = Ord('-')) then
+    Result := Copy(ADigits, 1, Length(ADigits) - 1)
   else
     Result := ADigits;
 end;
 
 function BigIntIsNeg(const ADigits: string): Boolean;
 begin
-  Result := (ADigits <> '') and (ADigits[1] = '-');
+  Result := (ADigits <> '') and (ADigits[0] = Ord('-'));
 end;
 
 { Adds two non-negative digit strings. }
 function BigIntAddAbs(const A, B: string): string;
 var
-  i, j, sum, carry: Integer;
+  i, j, sum, carry: Int32;
   digits: string;
 begin
   digits := '';
   carry := 0;
-  i := Length(A);
-  j := Length(B);
-  while (i >= 1) or (j >= 1) or (carry > 0) do
+  i := Length(A) - 1;
+  j := Length(B) - 1;
+  while (i >= 0) or (j >= 0) or (carry > 0) do
   begin
     sum := carry;
-    if i >= 1 then
+    if i >= 0 then
     begin
-      Inc(sum, Ord(A[i]) - Ord('0'));
+      Inc(sum, Int32(A[i]) - Ord('0'));
       Dec(i);
     end;
-    if j >= 1 then
+    if j >= 0 then
     begin
-      Inc(sum, Ord(B[j]) - Ord('0'));
+      Inc(sum, Int32(B[j]) - Ord('0'));
       Dec(j);
     end;
     carry := sum div 10;
@@ -664,19 +687,19 @@ end;
 { A - B for non-negative A >= B. }
 function BigIntSubAbs(const A, B: string): string;
 var
-  i, j, diff, borrow: Integer;
+  i, j, diff, borrow: Int32;
   digits: string;
 begin
   digits := '';
   borrow := 0;
-  i := Length(A);
-  j := Length(B);
-  while i >= 1 do
+  i := Length(A) - 1;
+  j := Length(B) - 1;
+  while i >= 0 do
   begin
-    diff := (Ord(A[i]) - Ord('0')) - borrow;
-    if j >= 1 then
+    diff := (Int32(A[i]) - Ord('0')) - borrow;
+    if j >= 0 then
     begin
-      Dec(diff, Ord(B[j]) - Ord('0'));
+      Dec(diff, Int32(B[j]) - Ord('0'));
       Dec(j);
     end;
     if diff < 0 then
@@ -693,7 +716,7 @@ begin
 end;
 
 { Compares two non-negative digit strings. }
-function BigIntCompareAbs(const A, B: string): Integer;
+function BigIntCompareAbs(const A, B: string): Int32;
 begin
   if Length(A) <> Length(B) then
   begin
@@ -710,10 +733,10 @@ end;
 
 function BigIntIsNegative(const A: string): Boolean;
 begin
-  Result := (A <> '') and (A[1] = '-') and (A <> '0');
+  Result := (A <> '') and (A[0] = Ord('-')) and (A <> '0');
 end;
 
-function BigIntCompare(const A, B: string): Integer;
+function BigIntCompare(const A, B: string): Int32;
 var
   negA, negB: Boolean;
 begin
@@ -733,7 +756,7 @@ begin
   if A = '0' then
     Exit('0');
   if BigIntIsNeg(A) then
-    Result := Copy(A, 2, Length(A) - 1)
+    Result := Copy(A, 1, Length(A) - 1)
   else
     Result := '-' + A;
 end;
@@ -742,7 +765,7 @@ function BigIntAdd(const A, B: string): string;
 var
   negA, negB: Boolean;
   absA, absB: string;
-  cmp: Integer;
+  cmp: Int32;
 begin
   negA := BigIntIsNeg(A);
   negB := BigIntIsNeg(B);
@@ -782,7 +805,7 @@ function BigIntMul(const A, B: string): string;
 var
   absA, absB: string;
   acc, product: string;
-  i, j, carry, d: Integer;
+  i, j, carry, d: Int32;
   row: string;
 begin
   absA := BigIntAbs(A);
@@ -791,13 +814,13 @@ begin
     Exit('0');
 
   acc := '0';
-  for i := Length(absB) downto 1 do
+  for i := Length(absB) - 1 downto 0 do
   begin
     carry := 0;
     row := '';
-    for j := Length(absA) downto 1 do
+    for j := Length(absA) - 1 downto 0 do
     begin
-      d := (Ord(absA[j]) - Ord('0')) * (Ord(absB[i]) - Ord('0')) + carry;
+      d := (Int32(absA[j]) - Ord('0')) * (Int32(absB[i]) - Ord('0')) + carry;
       carry := d div 10;
       row := Chr(Ord('0') + (d mod 10)) + row;
     end;
@@ -807,7 +830,7 @@ begin
       carry := carry div 10;
     end;
     { Shift by the number of digits already processed. }
-    product := row + StringOfChar('0', Length(absB) - i);
+    product := row + DupeString('0', Length(absB) - 1 - i);
     acc := BigIntAddAbs(acc, product);
   end;
 
@@ -821,8 +844,8 @@ function BigIntDivAbs(const A, B: string): string;
 var
   quotient: string;
   remainder: string;
-  i: Integer;
-  digit: Integer;
+  i: Int32;
+  digit: Int32;
   trial: string;
 begin
   if B = '0' then
@@ -830,12 +853,12 @@ begin
 
   quotient := '';
   remainder := '0';
-  for i := 1 to Length(A) do
+  for i := 0 to Length(A) - 1 do
   begin
     if remainder = '0' then
-      remainder := A[i]
+      remainder := Chr(A[i])
     else
-      remainder := remainder + A[i];
+      remainder := remainder + Chr(A[i]);
     remainder := BigIntNormalize(remainder);
 
     digit := 0;
@@ -881,7 +904,7 @@ end;
 function BigIntAbsToBits(const A: string): string;
 var
   decimal, quotient: string;
-  i, current, carry, digit: Integer;
+  i, current, carry, digit: Int32;
 begin
   decimal := BigIntAbs(A);
   Result := '';
@@ -889,9 +912,9 @@ begin
   begin
     quotient := '';
     carry := 0;
-    for i := 1 to Length(decimal) do
+    for i := 0 to Length(decimal) - 1 do
     begin
-      current := carry * 10 + Ord(decimal[i]) - Ord('0');
+      current := carry * 10 + Int32(decimal[i]) - Ord('0');
       digit := current div 2;
       carry := current mod 2;
       if (quotient <> '') or (digit <> 0) then
@@ -909,30 +932,30 @@ end;
 
 function BigIntBitsToDecimal(const ABits: string; ANegative: Boolean): string;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := '0';
-  for i := Length(ABits) downto 1 do
-    Result := BigIntAdd(BigIntMul(Result, '2'), ABits[i]);
+  for i := Length(ABits) - 1 downto 0 do
+    Result := BigIntAdd(BigIntMul(Result, '2'), Chr(ABits[i]));
   if ANegative and (Result <> '0') then
     Result := '-' + Result;
 end;
 
 { Converts a positive magnitude to a fixed-width two's-complement value. }
-function BigIntTwosComplement(const ABits: string; AWidth: Integer): string;
+function BigIntTwosComplement(const ABits: string; AWidth: Int32): string;
 var
-  i, bit, carry: Integer;
+  i, bit, carry: Int32;
 begin
-  Result := ABits + StringOfChar('0', AWidth - Length(ABits));
-  for i := 1 to AWidth do
-    if Result[i] = '0' then
-      Result[i] := '1'
+  Result := ABits + DupeString('0', AWidth - Length(ABits));
+  for i := 0 to AWidth - 1 do
+    if Result[i] = Ord('0') then
+      Result[i] := Ord('1')
     else
-      Result[i] := '0';
+      Result[i] := Ord('0');
   carry := 1;
-  for i := 1 to AWidth do
+  for i := 0 to AWidth - 1 do
   begin
-    bit := Ord(Result[i]) - Ord('0') + carry;
+    bit := Int32(Result[i]) - Ord('0') + carry;
     if bit = 2 then
     begin
       Result[i] := '0';
@@ -947,10 +970,10 @@ begin
 end;
 
 { AOperation is 0 for and, 1 for or, and 2 for xor. }
-function BigIntBitwise(const A, B: string; AOperation: Integer): string;
+function BigIntBitwise(const A, B: string; AOperation: Int32): string;
 var
   bitsA, bitsB, bitsResult: string;
-  i, width: Integer;
+  i, width: Int32;
   negative: Boolean;
 begin
   bitsA := BigIntAbsToBits(A);
@@ -959,33 +982,33 @@ begin
   if BigIntIsNegative(A) then
     bitsA := BigIntTwosComplement(bitsA, width)
   else
-    bitsA := bitsA + StringOfChar('0', width - Length(bitsA));
+    bitsA := bitsA + DupeString('0', width - Length(bitsA));
   if BigIntIsNegative(B) then
     bitsB := BigIntTwosComplement(bitsB, width)
   else
-    bitsB := bitsB + StringOfChar('0', width - Length(bitsB));
+    bitsB := bitsB + DupeString('0', width - Length(bitsB));
 
   SetLength(bitsResult, width);
-  for i := 1 to width do
+  for i := 0 to width - 1 do
     case AOperation of
       0:
-        if (bitsA[i] = '1') and (bitsB[i] = '1') then
-          bitsResult[i] := '1'
+        if (bitsA[i] = Ord('1')) and (bitsB[i] = Ord('1')) then
+          bitsResult[i] := Ord('1')
         else
-          bitsResult[i] := '0';
+          bitsResult[i] := Ord('0');
       1:
-        if (bitsA[i] = '1') or (bitsB[i] = '1') then
-          bitsResult[i] := '1'
+        if (bitsA[i] = Ord('1')) or (bitsB[i] = Ord('1')) then
+          bitsResult[i] := Ord('1')
         else
-          bitsResult[i] := '0';
+          bitsResult[i] := Ord('0');
       2:
         if bitsA[i] <> bitsB[i] then
-          bitsResult[i] := '1'
+          bitsResult[i] := Ord('1')
         else
-          bitsResult[i] := '0';
+          bitsResult[i] := Ord('0');
     end;
 
-  negative := bitsResult[width] = '1';
+  negative := bitsResult[width - 1] = Ord('1');
   if negative then
     bitsResult := BigIntTwosComplement(bitsResult, width);
   Result := BigIntBitsToDecimal(bitsResult, negative);
@@ -1006,20 +1029,20 @@ begin
   Result := BigIntBitwise(A, B, 2);
 end;
 
-function BigIntShiftLeft(const A: string; AShift: Integer): string;
+function BigIntShiftLeft(const A: string; AShift: Int32): string;
 var
   bits: string;
 begin
   if A = '0' then
     Exit('0');
-  bits := StringOfChar('0', AShift) + BigIntAbsToBits(A);
+  bits := DupeString('0', AShift) + BigIntAbsToBits(A);
   Result := BigIntBitsToDecimal(bits, BigIntIsNegative(A));
 end;
 
-function BigIntShiftRight(const A: string; AShift: Integer): string;
+function BigIntShiftRight(const A: string; AShift: Int32): string;
 var
   bits: string;
-  i: Integer;
+  i: Int32;
   discardedOne: Boolean;
 begin
   if A = '0' then
@@ -1034,10 +1057,10 @@ begin
   end;
 
   discardedOne := False;
-  for i := 1 to AShift do
-    if bits[i] = '1' then
+  for i := 0 to AShift - 1 do
+    if bits[i] = Ord('1') then
       discardedOne := True;
-  bits := Copy(bits, AShift + 1, Length(bits) - AShift);
+  bits := Copy(bits, AShift, Length(bits) - AShift);
   Result := BigIntBitsToDecimal(bits, BigIntIsNegative(A));
   if BigIntIsNegative(A) and discardedOne then
     Result := BigIntSub(Result, '1');
@@ -1046,7 +1069,7 @@ end;
 { Appends the UTF-8 encoding of ACode to AResult. Assigning a WideChar above
   0x7F to a UTF-8 string yields '?', which silently replaces every non-ASCII
   character, so callers must encode explicitly. }
-procedure AppendUTF8CodePoint(var AResult: string; ACode: LongWord);
+procedure AppendUTF8CodePoint(var AResult: string; ACode: UInt32);
 begin
   if ACode < $80 then
     AResult := AResult + Chr(ACode)
@@ -1071,20 +1094,20 @@ begin
 end;
 
 { Converts a digit string in ARadix (2, 8, or 16) to a canonical decimal string. }
-function BigIntFromRadix(const ADigits: string; ARadix: Integer): string;
+function BigIntFromRadix(const ADigits: string; ARadix: Int32): string;
 var
   acc: string;
-  i, d: Integer;
+  i, d: Int32;
 begin
   acc := '0';
-  for i := 1 to Length(ADigits) do
+  for i := 0 to Length(ADigits) - 1 do
   begin
-    if ADigits[i] in ['0'..'9'] then
-      d := Ord(ADigits[i]) - Ord('0')
-    else if ADigits[i] in ['a'..'f'] then
-      d := Ord(ADigits[i]) - Ord('a') + 10
-    else if ADigits[i] in ['A'..'F'] then
-      d := Ord(ADigits[i]) - Ord('A') + 10
+    if (ADigits[i] >= Ord('0')) and (ADigits[i] <= Ord('9')) then
+      d := Int32(ADigits[i]) - Ord('0')
+    else if (ADigits[i] >= Ord('a')) and (ADigits[i] <= Ord('f')) then
+      d := Int32(ADigits[i]) - Ord('a') + 10
+    else if (ADigits[i] >= Ord('A')) and (ADigits[i] <= Ord('F')) then
+      d := Int32(ADigits[i]) - Ord('A') + 10
     else
       Continue;
     acc := BigIntAdd(BigIntMul(acc, IntToStr(ARadix)), IntToStr(d));
@@ -1094,7 +1117,7 @@ end;
 
 { True when the BigInt equals the double exactly. The double is converted to an
   integer first, so 2n == 2.0 holds while 2n == 2.5 does not. }
-function BigIntEqualsDouble(const ADigits: string; V: Double): Boolean;
+function BigIntEqualsDouble(const ADigits: string; V: Float64): Boolean;
 var
   asInt: string;
 begin
@@ -1111,7 +1134,7 @@ end;
 
 { Splits a positive finite double into its shortest round-tripping digits and
   the position of the decimal point, then formats from those. }
-function NumberDigitsAndPoint(const V: Double; out ADigits: string; out AN: Integer): Boolean;
+function NumberDigitsAndPoint(const V: Float64; out ADigits: string; out AN: Int32): Boolean;
 begin
   Result := ShortestDecimal(V, ADigits, AN);
 end;
@@ -1119,7 +1142,7 @@ end;
 { The exact decimal expansion of a positive finite double, so that rounding to
   a fixed number of places matches ECMAScript, which rounds the true binary
   value: 1.005 is stored slightly below 1.005, so toFixed(2) is '1.00'. }
-function NumberExactDigitsAndPoint(const V: Double; out ADigits: string; out AN: Integer): Boolean;
+function NumberExactDigitsAndPoint(const V: Float64; out ADigits: string; out AN: Int32): Boolean;
 var
   dec: TDecimal;
 begin
@@ -1131,10 +1154,10 @@ begin
   Result := (ADigits <> '') and (ADigits <> '0');
 end;
 
-function JSNumberToFixed(const V: Double; ADigits: Integer): string;
+function JSNumberToFixed(const V: Float64; ADigits: Int32): string;
 var
   digits, intPart, frac: string;
-  n, cut, i: Integer;
+  n, cut, i: Int32;
   neg: Boolean;
 begin
   if IsNaN(V) then Exit('NaN');
@@ -1149,7 +1172,7 @@ begin
   if V = 0 then
   begin
     if ADigits > 0 then
-      Result := '0.' + StringOfChar('0', ADigits)
+      Result := '0.' + DupeString('0', ADigits)
     else
       Result := '0';
     Exit;
@@ -1163,25 +1186,25 @@ begin
     means rounding at position n + ADigits. }
   cut := n + ADigits;
   if Length(digits) < cut + 1 then
-    digits := digits + StringOfChar('0', cut + 1 - Length(digits));
+    digits := digits + DupeString('0', cut + 1 - Length(digits));
 
-  if (cut >= 0) and (cut < Length(digits)) and (digits[cut + 1] >= '5') then
+  if (cut >= 0) and (cut < Length(digits)) and (digits[cut] >= Ord('5')) then
   begin
-    i := cut;
-    while i >= 1 do
+    i := cut - 1;
+    while i >= 0 do
     begin
-      if digits[i] = '9' then
+      if digits[i] = Ord('9') then
       begin
-        digits[i] := '0';
+        digits[i] := Ord('0');
         Dec(i);
       end
       else
       begin
-        digits[i] := Chr(Ord(digits[i]) + 1);
+        digits[i] := digits[i] + 1;
         Break;
       end;
     end;
-    if i = 0 then
+    if i < 0 then
     begin
       digits := '1' + digits;
       Inc(n);
@@ -1190,19 +1213,19 @@ begin
   end;
 
   if n > 0 then
-    intPart := Copy(digits, 1, n)
+    intPart := Copy(digits, 0, n)
   else
     intPart := '0';
 
   if ADigits = 0 then
     frac := ''
   else if n >= 0 then
-    frac := Copy(digits, n + 1, ADigits)
+    frac := Copy(digits, n, ADigits)
   else
-    frac := StringOfChar('0', -n) + Copy(digits, 1, ADigits + n);
+    frac := DupeString('0', -n) + Copy(digits, 0, ADigits + n);
 
   if Length(frac) < ADigits then
-    frac := frac + StringOfChar('0', ADigits - Length(frac));
+    frac := frac + DupeString('0', ADigits - Length(frac));
   if intPart = '' then
     intPart := '0';
 
@@ -1212,14 +1235,14 @@ begin
     Result := intPart;
 
   { A value that rounds to zero is not negative in JavaScript's output. }
-  if neg and (Pos('1', Result) > 0) then
+  if neg and (Pos('1', Result) >= 0) then
     Result := '-' + Result;
 end;
 
-function JSNumberToExponential(const V: Double; ADigits: Integer): string;
+function JSNumberToExponential(const V: Float64; ADigits: Int32): string;
 var
   digits: string;
-  n, i: Integer;
+  n, i: Int32;
   neg: Boolean;
   mantissa: string;
 begin
@@ -1236,7 +1259,7 @@ begin
   begin
     mantissa := '0';
     if ADigits > 0 then
-      mantissa := mantissa + '.' + StringOfChar('0', ADigits);
+      mantissa := mantissa + '.' + DupeString('0', ADigits);
     Result := mantissa + 'e+0';
     if neg then Result := '-' + Result;
     Exit;
@@ -1245,33 +1268,33 @@ begin
   if not NumberDigitsAndPoint(Abs(V), digits, n) then
     Exit('0');
   if Length(digits) < ADigits + 1 then
-    digits := digits + StringOfChar('0', ADigits + 1 - Length(digits));
-  if (Length(digits) > ADigits + 1) and (digits[ADigits + 2] >= '5') then
+    digits := digits + DupeString('0', ADigits + 1 - Length(digits));
+  if (Length(digits) > ADigits + 1) and (digits[ADigits + 1] >= Ord('5')) then
   begin
-    i := ADigits + 1;
-    while i >= 1 do
+    i := ADigits;
+    while i >= 0 do
     begin
-      if digits[i] = '9' then
+      if digits[i] = Ord('9') then
       begin
-        digits[i] := '0';
+        digits[i] := Ord('0');
         Dec(i);
       end
       else
       begin
-        digits[i] := Chr(Ord(digits[i]) + 1);
+        digits[i] := digits[i] + 1;
         Break;
       end;
     end;
-    if i = 0 then
+    if i < 0 then
     begin
       digits := '1' + digits;
       Inc(n);
     end;
   end;
 
-  mantissa := Copy(digits, 1, 1);
+  mantissa := Copy(digits, 0, 1);
   if ADigits > 0 then
-    mantissa := mantissa + '.' + Copy(digits, 2, ADigits);
+    mantissa := mantissa + '.' + Copy(digits, 1, ADigits);
   if n - 1 >= 0 then
     Result := mantissa + 'e+' + IntToStr(n - 1)
   else
@@ -1279,10 +1302,10 @@ begin
   if neg then Result := '-' + Result;
 end;
 
-function JSNumberToPrecision(const V: Double; APrecision: Integer): string;
+function JSNumberToPrecision(const V: Float64; APrecision: Int32): string;
 var
   digits: string;
-  n: Integer;
+  n: Int32;
 begin
   if IsNaN(V) then Exit('NaN');
   if IsInfinite(V) then
@@ -1296,8 +1319,8 @@ begin
 
   if V = 0 then
   begin
-    digits := StringOfChar('0', APrecision);
-    Result := '0.' + Copy(digits, 2, APrecision - 1);
+    digits := DupeString('0', APrecision);
+    Result := '0.' + Copy(digits, 1, APrecision - 1);
     if APrecision = 1 then Result := '0';
     Exit;
   end;
@@ -1317,12 +1340,12 @@ end;
   parser supplies a seed; the exact rounding interval of that seed then decides
   whether to keep it or step to a neighbour. This corrects the host parser,
   which is not correctly rounded for every input. }
-function DecToDoubleAbs(const A: TDecimal; out V: Double): Boolean;
+function DecToDoubleAbs(const A: TDecimal; out V: Float64): Boolean;
 var
   target, exact, midLow, midHigh: TDecimal;
-  d, next: Double;
-  code, guard: Integer;
-  cmpLow, cmpHigh: Integer;
+  d, next: Float64;
+  guard: Int32;
+  cmpLow, cmpHigh: Int32;
 begin
   Result := False;
   V := 0;
@@ -1334,25 +1357,22 @@ begin
 
   target := A;
   target.Neg := False;
-
-  { Seed from the host. Only its neighbourhood is used, so an off-by-one seed
-    is corrected by the loop below. The host parser overflows where a correct
-    parse would too, so an overflow seed is an overflow result. }
-  d := 0;
-  code := 0;
-  try
-    Val('0.' + target.Digits + 'E' + IntToStr(target.P + Length(target.Digits)), d, code);
-  except
-    { The host parser raises on overflow. JavaScript saturates to Infinity. }
-    V := Infinity;
+  if target.P + Length(target.Digits) > 310 then
+  begin
+    V := BitsToDouble(EXP_MASK);
     Result := True;
     Exit;
   end;
-  if code <> 0 then Exit;
+
+  { Seed from the host. Only its neighbourhood is used, so an off-by-one seed
+    is corrected by the loop below. }
+  d := 0;
+  if not TryStrToFloat('0.' + target.Digits + 'E' + IntToStr(target.P + Length(target.Digits)), d) then
+    Exit;
   if IsNaN(d) then Exit;
   if IsInfinite(d) then
   begin
-    V := Infinity;
+    V := BitsToDouble(EXP_MASK);
     Result := True;
     Exit;
   end;
@@ -1393,7 +1413,7 @@ begin
       if IsInfinite(next) then
       begin
         { Above the overflow threshold the result saturates. }
-        V := Infinity;
+        V := BitsToDouble(EXP_MASK);
         Result := True;
         Exit;
       end;
@@ -1414,7 +1434,7 @@ begin
       next := NextUp(d);
       if IsInfinite(next) then
       begin
-        V := Infinity;
+        V := BitsToDouble(EXP_MASK);
         Result := True;
         Exit;
       end;
@@ -1435,67 +1455,67 @@ begin
   until False;
 end;
 
-function JSTryStrToNumber(const S: string; out V: Double): Boolean;
+function JSTryStrToNumber(const S: string; out V: Float64): Boolean;
 var
-  i, n: Integer;
+  i, n: Int32;
   neg: Boolean;
   intPart, fracPart, expPart: string;
-  expVal: Integer;
+  expVal: Int32;
   magnitude: TDecimal;
-  mag: Double;
+  mag: Float64;
 begin
   Result := False;
   V := 0;
   n := Length(S);
   if n = 0 then Exit;
 
-  i := 1;
+  i := 0;
   neg := False;
-  if S[i] = '+' then
+  if S[i] = Ord('+') then
     Inc(i)
-  else if S[i] = '-' then
+  else if S[i] = Ord('-') then
   begin
     neg := True;
     Inc(i);
   end;
 
   intPart := '';
-  while (i <= n) and (S[i] >= '0') and (S[i] <= '9') do
+  while (i < n) and (S[i] >= Ord('0')) and (S[i] <= Ord('9')) do
   begin
-    intPart := intPart + S[i];
+    intPart := intPart + Chr(S[i]);
     Inc(i);
   end;
   fracPart := '';
-  if (i <= n) and (S[i] = '.') then
+  if (i < n) and (S[i] = Ord('.')) then
   begin
     Inc(i);
-    while (i <= n) and (S[i] >= '0') and (S[i] <= '9') do
+    while (i < n) and (S[i] >= Ord('0')) and (S[i] <= Ord('9')) do
     begin
-      fracPart := fracPart + S[i];
+      fracPart := fracPart + Chr(S[i]);
       Inc(i);
     end;
   end;
   if (intPart = '') and (fracPart = '') then Exit;
 
   expVal := 0;
-  if (i <= n) and ((S[i] = 'e') or (S[i] = 'E')) then
+  if (i < n) and ((S[i] = Ord('e')) or (S[i] = Ord('E'))) then
   begin
     Inc(i);
     expPart := '';
-    if (i <= n) and ((S[i] = '+') or (S[i] = '-')) then
+    if (i < n) and ((S[i] = Ord('+')) or (S[i] = Ord('-'))) then
     begin
-      expPart := S[i];
+      expPart := Chr(S[i]);
       Inc(i);
     end;
-    while (i <= n) and (S[i] >= '0') and (S[i] <= '9') do
+    while (i < n) and (S[i] >= Ord('0')) and (S[i] <= Ord('9')) do
     begin
-      expPart := expPart + S[i];
+      expPart := expPart + Chr(S[i]);
       Inc(i);
     end;
     if (expPart = '') or (expPart = '+') or (expPart = '-') then Exit;
     if not TryStrToInt(expPart, expVal) then Exit;
   end;
-  if i <= n then Exit;  { trailing junk }
+  if i < n then Exit;  { trailing junk }
 
   { The digits are an integer scaled by the fraction length and the exponent. }
   magnitude := DecMake(intPart + fracPart, expVal - Length(fracPart), False);
@@ -1518,7 +1538,7 @@ end;
 
 { ---------------- radix conversion ---------------- }
 
-function DigitChar(ADigit: Integer): Char;
+function DigitChar(ADigit: Int32): string;
 begin
   if ADigit < 10 then
     Result := Chr(Ord('0') + ADigit)
@@ -1526,13 +1546,13 @@ begin
     Result := Chr(Ord('a') + ADigit - 10);
 end;
 
-function JSNumberToRadixStr(const V: Double; ARadix: Integer): string;
+function JSNumberToRadixStr(const V: Float64; ARadix: Int32): string;
 var
   neg: Boolean;
-  value, intPart, fracPart: Double;
+  value, intPart, fracPart: Float64;
   intDigits, fracDigits: string;
-  d: Integer;
-  guard: Integer;
+  d: Int32;
+  guard: Int32;
 begin
   if (ARadix < 2) or (ARadix > 36) then
     raise EConvertError.Create('radix out of range');
@@ -1549,7 +1569,7 @@ begin
   value := Abs(V);
 
   { Integer part, built from the exact double. }
-  intPart := Int(value);
+  intPart := value - Frac(value);
   if intPart = 0 then
     intDigits := '0'
   else
@@ -1557,16 +1577,16 @@ begin
     intDigits := '';
     while intPart >= 1 do
     begin
-      d := Trunc(FMod(intPart, ARadix));
+      d := Trunc(intPart mod ARadix);
       intDigits := DigitChar(d) + intDigits;
-      intPart := Int(intPart / ARadix);
+      intPart := (intPart / ARadix) - Frac(intPart / ARadix);
     end;
   end;
 
   { Fractional part: multiply by the radix and take the leading digit. The
     loop is bounded because a double's expansion terminates in every radix that
     divides a power of two; other radices stop at the available precision. }
-  fracPart := value - Int(value);
+  fracPart := Frac(value);
   fracDigits := '';
   guard := 0;
   while (fracPart > 0) and (guard < 1100) do
@@ -1588,34 +1608,34 @@ end;
 
 { ---------------- formatting ---------------- }
 
-function FormatFixed(const ADigits: string; AN: Integer): string;
+function FormatFixed(const ADigits: string; AN: Int32): string;
 begin
   if AN <= 0 then
-    Result := '0.' + StringOfChar('0', -AN) + ADigits
+    Result := '0.' + DupeString('0', -AN) + ADigits
   else if AN >= Length(ADigits) then
-    Result := ADigits + StringOfChar('0', AN - Length(ADigits))
+    Result := ADigits + DupeString('0', AN - Length(ADigits))
   else
-    Result := Copy(ADigits, 1, AN) + '.' + Copy(ADigits, AN + 1, Length(ADigits));
+    Result := Copy(ADigits, 0, AN) + '.' + Copy(ADigits, AN, Length(ADigits) - AN);
 end;
 
-function FormatExponential(const ADigits: string; AN: Integer): string;
+function FormatExponential(const ADigits: string; AN: Int32): string;
 var
-  e: Integer;
+  e: Int32;
 begin
   e := AN - 1;
-  Result := ADigits[1];
+  Result := Chr(ADigits[0]);
   if Length(ADigits) > 1 then
-    Result := Result + '.' + Copy(ADigits, 2, Length(ADigits));
+    Result := Result + '.' + Copy(ADigits, 1, Length(ADigits) - 1);
   if e >= 0 then
     Result := Result + 'e+' + IntToStr(e)
   else
     Result := Result + 'e-' + IntToStr(-e);
 end;
 
-function JSNumberToStr(const V: Double): string;
+function JSNumberToStr(const V: Float64): string;
 var
   digits: string;
-  n: Integer;
+  n: Int32;
 begin
   if IsNaN(V) then Exit('NaN');
   if IsInfinite(V) then

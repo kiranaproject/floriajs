@@ -12,12 +12,11 @@
 
 unit floria.js.symbol;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, floria.js.types, floria.js.value, floria.js.env;
+  Classes, SysUtils, Generics.Collections, floria.js.types, floria.js.value, floria.js.env;
 
 procedure FloriaJSRegisterSymbol(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);
 
@@ -30,11 +29,11 @@ function JSSymbolIsRegistered(const AValue: TFloriaJSValue): Boolean;
 implementation
 
 var
-  GSymbolRegistry: TStringList = nil;
-  GWellKnownSymbols: TStringList = nil;
-  GNextSymbolId: Integer = 1000;
+  GSymbolRegistry: TDictionary<string, Int32> = nil;
+  GWellKnownSymbols: TDictionary<string, Int32> = nil;
+  GNextSymbolId: Int32 = 1000;
 
-function NextSymbolId(): Integer;
+function NextSymbolId(): Int32;
 begin
   Inc(GNextSymbolId);
   Result := GNextSymbolId;
@@ -42,27 +41,28 @@ end;
 
 function JSSymbolIsRegistered(const AValue: TFloriaJSValue): Boolean;
 var
-  i: Integer;
+  targetId, i: Int32;
+  keys: TList<string>;
 begin
   Result := False;
   if (not AValue.IsSymbol()) or (GSymbolRegistry = nil) then
     Exit;
-  for i := 0 to GSymbolRegistry.Count - 1 do
-    if PtrInt(GSymbolRegistry.Objects[i]) = Trunc(AValue.NumVal) then
+  targetId := Trunc(AValue.NumVal);
+  keys := GSymbolRegistry.Keys();
+  for i := 0 to keys.Count - 1 do
+    if GSymbolRegistry[keys[i]] = targetId then
       Exit(True);
 end;
 
 function JSWellKnownSymbol(const ADescription: string): TFloriaJSValue;
 var
-  idx: Integer;
+  id: Int32;
 begin
   if GWellKnownSymbols = nil then
     Exit(JSMakeUndefined());
-  idx := GWellKnownSymbols.IndexOfName(ADescription);
-  if idx < 0 then
+  if not GWellKnownSymbols.TryGetValue(ADescription, id) then
     Exit(JSMakeUndefined());
-  Result := JSMakeSymbol(ADescription,
-    StrToIntDef(GWellKnownSymbols.ValueFromIndex[idx], 0));
+  Result := JSMakeSymbol(ADescription, id);
 end;
 
 { Symbol([description]) }
@@ -85,26 +85,22 @@ end;
 function JSSymbolFor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   key: string;
-  idx: Integer;
-  symId: Integer;
+  idx: Int32;
+  symId: Int32;
 begin
   key := '';
   if Length(AArgs) > 0 then
     key := AArgs[0].ToString();
 
   if GSymbolRegistry = nil then
-    GSymbolRegistry := TStringList.Create();
+    GSymbolRegistry := TDictionary<string, Int32>.Create();
 
-  idx := GSymbolRegistry.IndexOf(key);
-  if idx >= 0 then
-  begin
-    symId := PtrInt(GSymbolRegistry.Objects[idx]);
-    Result := JSMakeSymbol(key, symId);
-  end
+  if GSymbolRegistry.TryGetValue(key, symId) then
+    Result := JSMakeSymbol(key, symId)
   else
   begin
     symId := NextSymbolId();
-    GSymbolRegistry.AddObject(key, TObject(PtrInt(symId)));
+    GSymbolRegistry.Add(key, symId);
     Result := JSMakeSymbol(key, symId);
   end;
 end;
@@ -113,7 +109,8 @@ end;
 function JSSymbolKeyFor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   symVal: TFloriaJSValue;
-  targetId, i: Integer;
+  targetId, i: Int32;
+  keys: TList<string>;
 begin
   if Length(AArgs) = 0 then
     Exit(JSMakeUndefined());
@@ -125,10 +122,11 @@ begin
   targetId := Round(symVal.NumVal);
   if GSymbolRegistry <> nil then
   begin
-    for i := 0 to GSymbolRegistry.Count - 1 do
+    keys := GSymbolRegistry.Keys();
+    for i := 0 to keys.Count - 1 do
     begin
-      if PtrInt(GSymbolRegistry.Objects[i]) = targetId then
-        Exit(JSMakeString(GSymbolRegistry[i]));
+      if GSymbolRegistry[keys[i]] = targetId then
+        Exit(JSMakeString(keys[i]));
     end;
   end;
 
@@ -162,11 +160,11 @@ end;
 
 procedure AddWellKnownSymbol(ACtor: TFloriaJSFunction; const AName, ADescription: string);
 var
-  id: Integer;
+  id: Int32;
 begin
   id := NextSymbolId();
   ACtor.SetProperty(AName, JSMakeSymbol(ADescription, id));
-  GWellKnownSymbols.Add(ADescription + '=' + IntToStr(id));
+  GWellKnownSymbols[ADescription] := id;
 end;
 
 procedure FloriaJSRegisterSymbol(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);
@@ -192,7 +190,7 @@ begin
 
   // Well-known symbols
   if GWellKnownSymbols = nil then
-    GWellKnownSymbols := TStringList.Create();
+    GWellKnownSymbols := TDictionary<string, Int32>.Create();
   AddWellKnownSymbol(symCtor, 'iterator', 'Symbol.iterator');
   AddWellKnownSymbol(symCtor, 'toStringTag', 'Symbol.toStringTag');
   AddWellKnownSymbol(symCtor, 'hasInstance', 'Symbol.hasInstance');
@@ -213,6 +211,8 @@ initialization
 
 finalization
   if GSymbolRegistry <> nil then
-    FreeAndNil(GSymbolRegistry);
+    GSymbolRegistry := nil;
+  if GWellKnownSymbols <> nil then
+    GWellKnownSymbols := nil;
 
 end.

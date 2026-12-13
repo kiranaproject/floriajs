@@ -12,7 +12,6 @@
 
 unit floria.js.objects;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -27,24 +26,25 @@ implementation
 { A symbol property key is stored as '#1sym:<id>:<description>'. }
 function IsSymbolKey(const AKey: string): Boolean;
 begin
-  Result := (Length(AKey) >= 5) and (Copy(AKey, 1, 5) = #1'sym:');
+  Result := (Length(AKey) >= 5) and (Copy(AKey, 0, 5) = #1'sym:');
 end;
 
 function SymbolFromKey(const AKey: string): TFloriaJSValue;
 var
   rest: string;
-  p: Integer;
+  p: Int32;
 begin
-  rest := Copy(AKey, 6, MaxInt);
+  rest := Copy(AKey, 5, Length(AKey) - 5);
   p := Pos(':', rest);
-  if p <= 0 then
+  if p < 0 then
     Exit(JSMakeSymbol('', 0));
-  Result := JSMakeSymbol(Copy(rest, p + 1, MaxInt), StrToIntDef(Copy(rest, 1, p - 1), 0));
+  Result := JSMakeSymbol(Copy(rest, p + 1, Length(rest) - p - 1),
+    StrToIntDef(Copy(rest, 0, p), 0));
 end;
 
 { Registers a static Object method with the standard built-in metadata. }
 procedure RegisterObjectMethod(AHeap: TFloriaJSHeap; AObj: TFloriaJSObject;
-  const AName: string; AProc: TFloriaJSNativeProc; ALength: Integer);
+  const AName: string; AProc: TFloriaJSNativeProc; ALength: Int32);
 var
   fn: TFloriaJSFunction;
 begin
@@ -58,7 +58,7 @@ end;
 function GetKeysArray(AHeap: TFloriaJSHeap; AObj: TFloriaJSObject): TFloriaJSArray;
 var
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
   keys: TStringList;
 begin
   arr := AHeap.NewArray();
@@ -73,7 +73,7 @@ begin
       for i := 0 to keys.Count - 1 do
         arr.Push(JSMakeString(keys[i]));
     finally
-      keys.Free();
+      keys := nil;
     end;
     Exit(arr);
   end;
@@ -104,7 +104,7 @@ end;
 
 function ResolveProxyKey(AProxy: TFloriaJSProxy; const AKey: string): string;
 var
-  i: Integer;
+  i: Int32;
   candidate: string;
 begin
   Result := AKey;
@@ -160,7 +160,7 @@ end;
 procedure GetEnumerableOwnKeys(AObj: TFloriaJSObject; AIncludeSymbols: Boolean;
   AKeys: TStringList);
 var
-  i: Integer;
+  i: Int32;
   key: string;
   proxyKeys: TStringList;
 begin
@@ -181,7 +181,7 @@ begin
           AddOwnKeyOnce(AKeys, key);
       end;
     finally
-      proxyKeys.Free();
+      proxyKeys := nil;
     end;
     Exit;
   end;
@@ -202,7 +202,7 @@ end;
 function GetValuesArray(AHeap: TFloriaJSHeap; AObj: TFloriaJSObject): TFloriaJSArray;
 var
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
   keys: TStringList;
 begin
   arr := AHeap.NewArray();
@@ -215,7 +215,7 @@ begin
     for i := 0 to keys.Count - 1 do
       arr.Push(AObj.GetProperty(keys[i]));
   finally
-    keys.Free();
+    keys := nil;
   end;
 
   Result := arr;
@@ -224,7 +224,7 @@ end;
 function GetEntriesArray(AHeap: TFloriaJSHeap; AObj: TFloriaJSObject): TFloriaJSArray;
 var
   arr, pair: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
   keys: TStringList;
 begin
   arr := AHeap.NewArray();
@@ -242,7 +242,7 @@ begin
       arr.Push(JSMakeArray(pair));
     end;
   finally
-    keys.Free();
+    keys := nil;
   end;
 
   Result := arr;
@@ -302,7 +302,7 @@ var
   obj: TFloriaJSObject;
   heap: TFloriaJSHeap;
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
   key: string;
 begin
   heap := nil;
@@ -333,7 +333,7 @@ var
   heap: TFloriaJSHeap;
   resultObj: TFloriaJSObject;
   desc: TFloriaJSObject;
-  i: Integer;
+  i: Int32;
   key: string;
 begin
   heap := nil;
@@ -396,7 +396,7 @@ function JSObjectDefineProperties(const AArgs: array of TFloriaJSValue; AThis: T
 var
   heap: TFloriaJSHeap;
   obj, descriptors, desc: TFloriaJSObject;
-  i: Integer;
+  i: Int32;
   key: string;
   writable, enumerable, configurable: Boolean;
   value, getter, setter: TFloriaJSValue;
@@ -476,7 +476,7 @@ var
   resultObj: TFloriaJSObject;
   arr: TFloriaJSArray;
   iter: TFloriaJSIterator;
-  i, len: Integer;
+  i, len: Int32;
   key: string;
   group: TFloriaJSValue;
   cbArgs: array[0..1] of TFloriaJSValue;
@@ -664,7 +664,7 @@ end;
 function JSObjectAssign(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   target, src: TFloriaJSObject;
-  i, j: Integer;
+  i, j: Int32;
   keys: TStringList;
 begin
   if (Length(AArgs) = 0) or not AArgs[0].IsObject() then
@@ -684,7 +684,7 @@ begin
         target.SetProperty(keys[j], src.GetProperty(keys[j]));
     end;
   finally
-    keys.Free();
+    keys := nil;
   end;
 
   Result := AArgs[0];
@@ -744,7 +744,7 @@ var
   heap: TFloriaJSHeap;
   arr: TFloriaJSArray;
   keys: TStringList;
-  i: Integer;
+  i: Int32;
 begin
   heap := nil;
   { Host utilities can call a saved reference as a plain function, so the heap
@@ -775,7 +775,7 @@ begin
         for i := 0 to keys.Count - 1 do
           arr.Push(JSMakeString(keys[i]));
       finally
-        keys.Free();
+        keys := nil;
       end;
       Exit(JSMakeArray(arr));
     end;
@@ -809,7 +809,7 @@ var
   heap: TFloriaJSHeap;
   key, message: string;
   desc: TFloriaJSObject;
-  index: Integer;
+  index: Int32;
   arrayObj: TFloriaJSArray;
 begin
   if (Length(AArgs) < 2) or not AArgs[0].IsObject() then
@@ -944,10 +944,13 @@ begin
 end;
 
 function JSObjectPreventExtensions(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+var
+  obj: TFloriaJSObject;
 begin
   if (Length(AArgs) = 0) or not AArgs[0].IsObject() then
     Exit(JSMakeUndefined());
-  AArgs[0].AsObject().IsExtensible := False;
+  obj := AArgs[0].AsObject();
+  obj.IsExtensible := False;
   Result := AArgs[0];
 end;
 
@@ -1136,7 +1139,7 @@ function JSReflectOwnKeys(const AArgs: array of TFloriaJSValue; AThis: TFloriaJS
 var
   target: TFloriaJSObject;
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
 begin
   target := ReflectTarget(AArgs);
   if target = nil then
@@ -1210,7 +1213,7 @@ function JSReflectApply(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSVa
 var
   heap: TFloriaJSHeap;
   args: TFloriaJSValueArray;
-  i: Integer;
+  i: Int32;
   thisVal: TFloriaJSValue;
 begin
   if (Length(AArgs) < 1) or not AArgs[0].IsFunction() then
@@ -1237,7 +1240,7 @@ var
   heap: TFloriaJSHeap;
   args: TFloriaJSValueArray;
   newTarget, savedNewTarget: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
 begin
   if (Length(AArgs) < 1) or not AArgs[0].IsFunction() then
     Exit(JSMakeUndefined());

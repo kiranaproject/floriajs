@@ -12,7 +12,6 @@
 
 unit floria.js.vm;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -24,8 +23,8 @@ type
   { Call Stack Frame }
   TFloriaJSCallFrame = record
     Bytecode: TFloriaJSBytecode;
-    IP: Integer;
-    BaseBP: Integer;
+    IP: Int32;
+    BaseBP: Int32;
     ThisVal: TFloriaJSValue;
     Env: TFloriaJSEnvironment;
     { Target for var/function declarations. It differs from Env for a
@@ -43,9 +42,9 @@ type
 
   { Exception Try/Catch Handler Entry }
   TFloriaJSTryEntry = record
-    CatchIP: Integer;
-    FrameIndex: Integer;
-    StackDepth: Integer;
+    CatchIP: Int32;
+    FrameIndex: Int32;
+    StackDepth: Int32;
     Env: TFloriaJSEnvironment;
   end;
 
@@ -58,14 +57,14 @@ type
 
     { Value Stack }
     FStack: array of TFloriaJSValue;
-    FSP: Integer;
-    FStackCapacity: Integer;
+    FSP: Int32;
+    FStackCapacity: Int32;
 
     { Call Frames }
     FFrames: array of TFloriaJSCallFrame;
-    FFP: Integer;
-    FFrameCapacity: Integer;
-    FMaxCallDepth: Integer;
+    FFP: Int32;
+    FFrameCapacity: Int32;
+    FMaxCallDepth: Int32;
 
     { The generator whose body is currently executing, and the value it last
       yielded. Set while RunLoop runs a generator frame so opYield can suspend
@@ -76,25 +75,25 @@ type
 
     { Try/Catch Exception Stack }
     FTryHandlers: array of TFloriaJSTryEntry;
-    FTryCount: Integer;
-    FTryCapacity: Integer;
+    FTryCount: Int32;
+    FTryCapacity: Int32;
 
     procedure EnsureStackCapacity();
     function  CalleeNewTarget(const ACallee: TFloriaJSValue;
       const AEnclosing: TFloriaJSValue): TFloriaJSValue;
-    procedure PushFrame(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Integer = 0; AIsConstructor: Boolean = False; AConstructedObj: TFloriaJSObject = nil; AOwnsCallEnv: Boolean = False; AVarEnv: TFloriaJSEnvironment = nil);
+    procedure PushFrame(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Int32 = 0; AIsConstructor: Boolean = False; AConstructedObj: TFloriaJSObject = nil; AOwnsCallEnv: Boolean = False; AVarEnv: TFloriaJSEnvironment = nil);
     { As PushFrame, with an explicit [[NewTarget]]. }
     procedure PushFrameWithNewTarget(ABytecode: TFloriaJSBytecode;
-      AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Integer;
+      AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Int32;
       AIsConstructor: Boolean; AConstructedObj: TFloriaJSObject;
       AOwnsCallEnv: Boolean; AVarEnv: TFloriaJSEnvironment;
       const ANewTarget: TFloriaJSValue);
     procedure PopFrame();
 
-    procedure PushTryHandler(ACatchIP: Integer; AFrameIndex, AStackDepth: Integer; AEnv: TFloriaJSEnvironment);
+    procedure PushTryHandler(ACatchIP: Int32; AFrameIndex, AStackDepth: Int32; AEnv: TFloriaJSEnvironment);
     procedure PopTryHandler();
     procedure HandleThrow(const AErrVal: TFloriaJSValue);
-    function  RunLoop(AInitialFP, AInitialBaseBP: Integer): TFloriaJSValue;
+    function  RunLoop(AInitialFP, AInitialBaseBP: Int32): TFloriaJSValue;
 
     function  GetMemberValue(const AObj: TFloriaJSValue; const APropName: string): TFloriaJSValue;
     procedure SetMemberValue(const AObj: TFloriaJSValue; const APropName: string; const AVal: TFloriaJSValue);
@@ -123,7 +122,7 @@ type
       const AArgs: array of TFloriaJSValue; const AThisVal: TFloriaJSValue;
       AParentEnv: TFloriaJSEnvironment): TFloriaJSGenerator;
     function  AsyncGeneratorNext(AGen: TFloriaJSGenerator;
-      const ASent: TFloriaJSValue; AMode: Integer): TFloriaJSPromise;
+      const ASent: TFloriaJSValue; AMode: Int32): TFloriaJSPromise;
     procedure FinishAsyncGenerator(ATask: TFloriaJSGenerator;
       const AValue: TFloriaJSValue; ADone: Boolean);
   public
@@ -133,20 +132,20 @@ type
     { Stack Operations }
     procedure Push(const AVal: TFloriaJSValue);
     function  Pop(): TFloriaJSValue;
-    function  Peek(ADepth: Integer = 0): TFloriaJSValue;
-    function  GetStackDepth(): Integer;
+    function  Peek(ADepth: Int32 = 0): TFloriaJSValue;
+    function  GetStackDepth(): Int32;
     procedure ResetStack();
 
     { Execution Entry Points }
-    function  Execute(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment = nil): TFloriaJSValue;
-    function  Execute(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; AVarEnv: TFloriaJSEnvironment = nil): TFloriaJSValue;
-    function  CallFunction(const AFuncVal: TFloriaJSValue; const AArgs: array of TFloriaJSValue): TFloriaJSValue;
-    function  CallFunction(const AFuncVal: TFloriaJSValue; const AArgs: array of TFloriaJSValue; const AThisVal: TFloriaJSValue): TFloriaJSValue;
+    function  Execute(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment = nil): TFloriaJSValue; overload;
+    function  Execute(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; AVarEnv: TFloriaJSEnvironment = nil): TFloriaJSValue; overload;
+    function  CallFunction(const AFuncVal: TFloriaJSValue; const AArgs: array of TFloriaJSValue): TFloriaJSValue; overload;
+    function  CallFunction(const AFuncVal: TFloriaJSValue; const AArgs: array of TFloriaJSValue; const AThisVal: TFloriaJSValue): TFloriaJSValue; overload;
     function  ConstructObject(const AFuncVal: TFloriaJSValue; const AArgs: array of TFloriaJSValue): TFloriaJSValue;
 
     property Heap: TFloriaJSHeap read FHeap;
     property GlobalEnv: TFloriaJSEnvironment read FGlobalEnv write FGlobalEnv;
-    property MaxCallDepth: Integer read FMaxCallDepth write FMaxCallDepth;
+    property MaxCallDepth: Int32 read FMaxCallDepth write FMaxCallDepth;
   end;
 
 implementation
@@ -206,14 +205,18 @@ function TFloriaJSVM.InvokeNative(const AFn: TFloriaJSFunction;
   const AArgs: array of TFloriaJSValue; const AThis: TFloriaJSValue): TFloriaJSValue;
 var
   savedHeap: TFloriaJSHeap;
+  nm: TFloriaJSNativeMethod;
+  np: TFloriaJSNativeProc;
 begin
   savedHeap := JSActiveRealmHeap();
   JSSetActiveRealmHeap(AFn.Heap);
   try
-    if Assigned(AFn.NativeMethod) then
-      Result := AFn.NativeMethod(AArgs, AThis)
-    else if Assigned(AFn.NativeProc) then
-      Result := AFn.NativeProc(AArgs, AThis)
+    nm := AFn.NativeMethod;
+    np := AFn.NativeProc;
+    if Assigned(nm) then
+      Result := nm(AArgs, AThis)
+    else if Assigned(np) then
+      Result := np(AArgs, AThis)
     else
       Result := JSMakeUndefined();
   finally
@@ -275,7 +278,7 @@ begin
               FHeap.NewError('SyntaxError', E.Message)));
         end;
       finally
-        compiler.Free();
+        compiler := nil;
       end;
 
       try
@@ -297,7 +300,8 @@ begin
             else
             begin
               FHeap.Untrack(evalEnv);
-              evalEnv.Free();
+              evalEnv.ClearReferences();
+              evalEnv := nil;
             end;
           end;
         end
@@ -319,7 +323,8 @@ begin
             else
             begin
               FHeap.Untrack(evalEnv);
-              evalEnv.Free();
+              evalEnv.ClearReferences();
+              evalEnv := nil;
             end;
           end;
         end;
@@ -327,10 +332,10 @@ begin
         code.Release();
       end;
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end;
 
@@ -373,7 +378,7 @@ var
   callEnv: TFloriaJSEnvironment;
   argsArr: TFloriaJSArray;
   argsCopy: TFloriaJSValueArray;
-  i: Integer;
+  i: Int32;
 begin
   subCode := TFloriaJSBytecode(AFn.Bytecode);
 
@@ -433,7 +438,7 @@ begin
   begin
     if AJob.OnFulfilled.IsFunction() then
       try
-        CallFunction(AJob.OnFulfilled, [], JSMakeUndefined());
+        CallFunction(AJob.OnFulfilled, JSEmptyArgs(), JSMakeUndefined());
       except
         on E: EFloriaJSThrow do
           ; { An uncaught microtask error is reported by the host, not here. }
@@ -476,7 +481,7 @@ begin
 
   arg := AJob.Value;
   try
-    resultValue := CallFunction(handler, [arg], JSMakeUndefined());
+    resultValue := CallFunction(handler, JSArgs1(arg), JSMakeUndefined());
   except
     on E: EFloriaJSThrow do
     begin
@@ -517,9 +522,9 @@ end;
   A throw completes the generator and propagates. }
 procedure TFloriaJSVM.SuspendActiveFrame(const AValue: TFloriaJSValue);
 var
-  baseBP, i, firstOwn: Integer;
-  catchIP, frameOffset, stackDepth: Integer;
-  envPtr: Pointer;
+  baseBP, i, firstOwn: Int32;
+  catchIP, frameOffset, stackDepth: Int32;
+  envPtr: TObject;
 begin
   if FActiveGenerator = nil then
     Exit;
@@ -650,7 +655,7 @@ begin
 
   { The suspended value is the operand of await. Resolve it like
     Promise.resolve so thenables are adopted as well. }
-  awaited := FHeap.PromiseResolve([resultValue], JSMakeUndefined());
+  awaited := FHeap.PromiseResolve(JSArgs1(resultValue), JSMakeUndefined());
   if not awaited.IsPromise() then
   begin
     FinishAsyncTask(ATask, resultValue, False);
@@ -712,7 +717,7 @@ begin
 end;
 
 function TFloriaJSVM.AsyncGeneratorNext(AGen: TFloriaJSGenerator;
-  const ASent: TFloriaJSValue; AMode: Integer): TFloriaJSPromise;
+  const ASent: TFloriaJSValue; AMode: Int32): TFloriaJSPromise;
 var
   promise: TFloriaJSPromise;
   resultObj: TFloriaJSObject;
@@ -756,10 +761,10 @@ begin
       Exit(promise);
     end;
 
-    inner := FHeap.InvokeFunction(method, [ASent], iterator);
+    inner := FHeap.InvokeFunction(method, JSArgs1(ASent), iterator);
     AGen.AsyncPromise := promise;
     AGen.Retain();
-    adopted := FHeap.PromiseResolve([inner], JSMakeUndefined());
+    adopted := FHeap.PromiseResolve(JSArgs1(inner), JSMakeUndefined());
     if AMode = 1 then
     begin
       onFulfilled := JSMakeFunction(FHeap.NewNativeMethod('onReturnFulfilled',
@@ -811,15 +816,15 @@ function TFloriaJSVM.RunGenerator(AGen: TFloriaJSGenerator;
 var
   subCode: TFloriaJSBytecode;
   genEnv: TFloriaJSEnvironment;
-  baseBP, i, initialFP: Integer;
+  baseBP, i, initialFP: Int32;
   savedStack: TFloriaJSValueArray;
-  savedCount: Integer;
+  savedCount: Int32;
   isResume: Boolean;
   prevGenerator: TFloriaJSGenerator;
   prevSuspending: Boolean;
   prevYielded: TFloriaJSValue;
-  catchIP, frameOffset, stackDepth: Integer;
-  envPtr: Pointer;
+  catchIP, frameOffset, stackDepth: Int32;
+  envPtr: TObject;
   pending: TFloriaJSValue;
 begin
   Result := False;
@@ -955,7 +960,7 @@ begin
   SetLength(FTryHandlers, 0);
 
   if FOwnsHeap then
-    FreeAndNil(FHeap);
+    FHeap := nil;
 
   inherited Destroy();
 end;
@@ -988,9 +993,9 @@ begin
     Result := JSMakeUndefined();
 end;
 
-function TFloriaJSVM.Peek(ADepth: Integer): TFloriaJSValue;
+function TFloriaJSVM.Peek(ADepth: Int32): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FSP - 1 - ADepth;
   if (idx >= 0) and (idx < FSP) then
@@ -999,14 +1004,14 @@ begin
     Result := JSMakeUndefined();
 end;
 
-function TFloriaJSVM.GetStackDepth(): Integer;
+function TFloriaJSVM.GetStackDepth(): Int32;
 begin
   Result := FSP;
 end;
 
 procedure TFloriaJSVM.ResetStack();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FSP - 1 do
     FStack[i] := JSMakeUndefined();
@@ -1033,7 +1038,7 @@ begin
 end;
 
 procedure TFloriaJSVM.PushFrame(ABytecode: TFloriaJSBytecode;
-  AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Integer;
+  AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Int32;
   AIsConstructor: Boolean; AConstructedObj: TFloriaJSObject;
   AOwnsCallEnv: Boolean; AVarEnv: TFloriaJSEnvironment);
 begin
@@ -1042,7 +1047,7 @@ begin
 end;
 
 procedure TFloriaJSVM.PushFrameWithNewTarget(ABytecode: TFloriaJSBytecode;
-  AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Integer;
+  AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; ABaseBP: Int32;
   AIsConstructor: Boolean; AConstructedObj: TFloriaJSObject;
   AOwnsCallEnv: Boolean; AVarEnv: TFloriaJSEnvironment;
   const ANewTarget: TFloriaJSValue);
@@ -1095,7 +1100,8 @@ begin
       begin
         if FHeap <> nil then
           FHeap.Untrack(frameEnv);
-        frameEnv.Free();
+        frameEnv.ClearReferences();
+        frameEnv := nil;
       end
       else
         frameEnv.Detach();
@@ -1108,11 +1114,12 @@ begin
     FFrames[FFP].InitialEnv := nil;
     FFrames[FFP].ConstructedObj := nil;
     FFrames[FFP].ThisVal := JSMakeUndefined();
+    FFrames[FFP].NewTarget := JSMakeUndefined();
     Dec(FFP);
   end;
 end;
 
-procedure TFloriaJSVM.PushTryHandler(ACatchIP: Integer; AFrameIndex, AStackDepth: Integer; AEnv: TFloriaJSEnvironment);
+procedure TFloriaJSVM.PushTryHandler(ACatchIP: Int32; AFrameIndex, AStackDepth: Int32; AEnv: TFloriaJSEnvironment);
 begin
   if FTryCount >= FTryCapacity then
   begin
@@ -1136,7 +1143,7 @@ end;
 procedure TFloriaJSVM.HandleThrow(const AErrVal: TFloriaJSValue);
 var
   handler: TFloriaJSTryEntry;
-  i: Integer;
+  i: Int32;
 begin
   if FTryCount > 0 then
   begin
@@ -1171,7 +1178,7 @@ end;
 
 function TFloriaJSVM.GetMemberValue(const AObj: TFloriaJSValue; const APropName: string): TFloriaJSValue;
 var
-  i: Integer;
+  i: Int32;
 begin
   if AObj.IsNull() then
     raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError('TypeError', 'Cannot read properties of null (reading ''' + APropName + ''')')));
@@ -1223,7 +1230,7 @@ begin
   begin
     { A symbol-keyed property is not enumerable: it does not appear in
       Object.keys, for...in, or JSON. The key prefix marks it. }
-    if (Length(APropName) > 0) and (APropName[1] = #1) then
+    if (Length(APropName) > 0) and (APropName[0] = 1) then
       AObj.AsObject().SetPropertyNonEnumerable(APropName, AVal)
     else
       AObj.AsObject().SetProperty(APropName, AVal);
@@ -1237,7 +1244,7 @@ end;
 
 function TFloriaJSVM.Execute(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment; const AThis: TFloriaJSValue; AVarEnv: TFloriaJSEnvironment): TFloriaJSValue;
 var
-  i, initialFP, initialBaseBP: Integer;
+  i, initialFP, initialBaseBP: Int32;
   savedHeap: TFloriaJSHeap;
 begin
   if ABytecode = nil then Exit(JSMakeUndefined());
@@ -1266,7 +1273,7 @@ begin
   end;
 end;
 
-function TFloriaJSVM.RunLoop(AInitialFP, AInitialBaseBP: Integer): TFloriaJSValue;
+function TFloriaJSVM.RunLoop(AInitialFP, AInitialBaseBP: Int32): TFloriaJSValue;
 var
   curFrame: ^TFloriaJSCallFrame;
   inst: TFloriaJSInstruction;
@@ -1275,9 +1282,9 @@ var
   savedConstructor: TFloriaJSFunction;
   intrinsicName: string;
   propName, varName, propKeyStr, pName, restName, evalText: string;
-  argc, i, j, callBaseBP, asyncInitialFP: Integer;
+  argc, i, j, callBaseBP, asyncInitialFP: Int32;
   idx64, shapeId: Int64;
-  cacheIdx, instIP: Integer;
+  cacheIdx, instIP: Int32;
   args: array of TFloriaJSValue;
   fn: TFloriaJSFunction;
   subCode: TFloriaJSBytecode;
@@ -1288,7 +1295,7 @@ var
   promise: TFloriaJSPromise;
   iterObj: TFloriaJSIterator;
   genObj: TFloriaJSGenerator;
-  targetIP: Integer;
+  targetIP: Int32;
 begin
   while FFP > AInitialFP do
   begin
@@ -1549,7 +1556,8 @@ begin
               begin
                 if FHeap <> nil then
                   FHeap.Untrack(oldEnv);
-                oldEnv.Free();
+                oldEnv.ClearReferences();
+                oldEnv := nil;
               end
               else
                 oldEnv.Detach();
@@ -1827,7 +1835,7 @@ begin
               end;
               Push(JSMakeObject(fnObj));
             finally
-              keysList.Free();
+              keysList := nil;
             end;
           end;
 
@@ -2364,7 +2372,10 @@ begin
             begin
               subCode := TFloriaJSBytecode(fn.Bytecode);
               if not fn.IsArrow then
-                thisVal := ResolveCallThis(subCode, thisVal);
+              begin
+                resVal := ResolveCallThis(subCode, thisVal);
+                thisVal := resVal;
+              end;
 
               if fn.IsAsyncGenerator then
               begin
@@ -2402,9 +2413,9 @@ begin
                 for i := 0 to subCode.GetArgumentCount() - 1 do
                 begin
                   pName := subCode.GetArgumentName(i);
-                  if (Length(pName) >= 3) and (Copy(pName, 1, 3) = '...') then
+                  if (Length(pName) >= 3) and (Copy(pName, 0, 3) = '...') then
                   begin
-                    restName := Copy(pName, 4, Length(pName));
+                    restName := Copy(pName, 3, Length(pName) - 3);
                     restArr := FHeap.NewArray();
                     for j := i to argc - 1 do
                       restArr.Push(args[j]);
@@ -2568,7 +2579,10 @@ begin
             begin
               subCode := TFloriaJSBytecode(fn.Bytecode);
               if not fn.IsArrow then
-                thisVal := ResolveCallThis(subCode, thisVal);
+              begin
+                resVal := ResolveCallThis(subCode, thisVal);
+                thisVal := resVal;
+              end;
 
               if fn.IsAsyncGenerator then
               begin
@@ -2735,7 +2749,7 @@ begin
                 for i := 0 to keysList.Count - 1 do
                   arrObj.Push(JSMakeString(keysList[i]));
               finally
-                keysList.Free();
+                keysList := nil;
               end;
             end;
             Push(JSMakeObject(arrObj));
@@ -2773,7 +2787,8 @@ begin
               resVal := objVal.AsObject().GetWellKnownProperty('Symbol.asyncIterator');
               if resVal.IsFunction() then
               begin
-                Push(FHeap.InvokeFunction(resVal, [], objVal));
+                val := FHeap.InvokeFunction(resVal, JSEmptyArgs(), objVal);
+                Push(val);
                 Continue;
               end;
             end;
@@ -2829,7 +2844,7 @@ begin
                 re-fetched before it is used again. }
               { `inst` and `curFrame` are locals captured before the nested
                 RunLoop, which may reallocate FFrames. Re-read both after. }
-              resVal := TFloriaJSGenerator(objVal.ObjVal).Next([], JSMakeUndefined());
+              resVal := TFloriaJSGenerator(objVal.ObjVal).Next(JSEmptyArgs(), JSMakeUndefined());
               val := resVal.AsObject().GetProperty('value');
               if resVal.AsObject().GetProperty('done').ToBoolean() then
               begin
@@ -2921,7 +2936,7 @@ var
   callArgs: TFloriaJSValueArray;
   genObj: TFloriaJSGenerator;
   effectiveThis: TFloriaJSValue;
-  argc, i, initialFP, initialBaseBP, savedTryCount: Integer;
+  argc, i, initialFP, initialBaseBP, savedTryCount: Int32;
 begin
   if AFuncVal.IsObject() and (AFuncVal.ObjVal is TFloriaJSProxy) then
     Exit(TFloriaJSProxy(AFuncVal.ObjVal).Call(AArgs, AThisVal));
@@ -3065,7 +3080,7 @@ var
   thisVal: TFloriaJSValue;
   savedConstructor: TFloriaJSFunction;
   intrinsicName: string;
-  i: Integer;
+  i: Int32;
 begin
   if AFuncVal.IsObject() and (AFuncVal.ObjVal is TFloriaJSProxy) then
     Exit(TFloriaJSProxy(AFuncVal.ObjVal).Construct(AArgs));

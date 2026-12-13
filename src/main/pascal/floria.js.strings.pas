@@ -13,14 +13,13 @@
 
 unit floria.js.strings;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, StrUtils, floria.js.types, floria.js.value,
-  floria.js.regexp, floria.js.utf16, floria.js.unicode, floria.js.collections,
-  floria.js.symbol;
+  Classes, SysUtils, Math, StrUtils, Generics.Collections, Text.Regex,
+  floria.js.types, floria.js.number, floria.js.value, floria.js.regexp, floria.js.utf16,
+  floria.js.unicode, floria.js.collections, floria.js.symbol;
 
 procedure FloriaJSRegisterString(AHeap: TFloriaJSHeap);
 { Adds RegExp.prototype[Symbol.matchAll], which needs the iterator type. }
@@ -34,8 +33,8 @@ type
     user callbacks. }
   TFloriaJSStringHelper = class
   private
-    FHeap: TFloriaJSHeap;
-    function ReplacementText(const AWhole, AMatch: string; AIndex: Integer;
+    [Unretained] FHeap: TFloriaJSHeap;
+    function ReplacementText(const AWhole, AMatch: string; AIndex: Int32;
       const AReplacement: TFloriaJSValue): string;
     function ArgString(const AValue: TFloriaJSValue): string;
   public
@@ -81,7 +80,7 @@ begin
     Result := AThis.ToString();
 end;
 
-function StringArg(const AArgs: array of TFloriaJSValue; AIndex: Integer;
+function StringArg(const AArgs: array of TFloriaJSValue; AIndex: Int32;
   const ADefault: string): string;
 begin
   if (AIndex > High(AArgs)) or AArgs[AIndex].IsUndefined() then
@@ -90,9 +89,9 @@ begin
     Result := AArgs[AIndex].ToString();
 end;
 
-function NumberToInt(const AValue: TFloriaJSValue): Integer;
+function NumberToInt(const AValue: TFloriaJSValue): Int32;
 var
-  d: Double;
+  d: Float64;
 begin
   d := AValue.ToNumber();
   if IsNaN(d) then
@@ -104,7 +103,7 @@ begin
   Result := Trunc(d);
 end;
 
-function IntArg(const AArgs: array of TFloriaJSValue; AIndex, ADefault: Integer): Integer;
+function IntArg(const AArgs: array of TFloriaJSValue; AIndex, ADefault: Int32): Int32;
 begin
   if AIndex > High(AArgs) then
     Exit(ADefault);
@@ -113,7 +112,7 @@ begin
   Result := NumberToInt(AArgs[AIndex]);
 end;
 
-function NormalizeIndex(AIndex, ALen: Integer): Integer;
+function NormalizeIndex(AIndex, ALen: Int32): Int32;
 begin
   if AIndex < 0 then
   begin
@@ -135,8 +134,8 @@ end;
 function TFloriaJSStringHelper.At(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  len, idx: Integer;
-  d: Double;
+  len, idx: Int32;
+  d: Float64;
 begin
   if AThis.IsNull() or AThis.IsUndefined() or AThis.IsSymbol() then
     raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError('TypeError',
@@ -167,7 +166,7 @@ end;
 function TFloriaJSStringHelper.CharAt(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  i: Integer;
+  i: Int32;
 begin
   s := ThisString(AThis);
   i := IntArg(AArgs, 0, 0);
@@ -179,19 +178,19 @@ end;
 function TFloriaJSStringHelper.CharCodeAt(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  i: Integer;
+  i: Int32;
 begin
   s := ThisString(AThis);
   i := IntArg(AArgs, 0, 0);
   if (i < 0) or (i >= JSUTF16Length(s)) then
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(JSUTF16CharCodeAt(s, i));
 end;
 
 function TFloriaJSStringHelper.IndexOf(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, needle: string;
-  from, p: Integer;
+  from, p: Int32;
 begin
   s := ThisString(AThis);
   needle := JSMakeUndefined().ToString();
@@ -204,7 +203,7 @@ end;
 function TFloriaJSStringHelper.LastIndexOf(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, needle: string;
-  from, i, maxStart: Integer;
+  from, i, maxStart: Int32;
 begin
   s := ThisString(AThis);
   needle := JSMakeUndefined().ToString();
@@ -217,7 +216,7 @@ end;
 function TFloriaJSStringHelper.Includes(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, needle: string;
-  from, p: Integer;
+  from, p: Int32;
 begin
   s := ThisString(AThis);
   needle := '';
@@ -230,7 +229,7 @@ end;
 function TFloriaJSStringHelper.StartsWith(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, needle: string;
-  pos: Integer;
+  pos: Int32;
 begin
   s := ThisString(AThis);
   needle := '';
@@ -243,7 +242,7 @@ end;
 function TFloriaJSStringHelper.EndsWith(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, needle: string;
-  finish: Integer;
+  finish: Int32;
 begin
   s := ThisString(AThis);
   needle := '';
@@ -261,7 +260,7 @@ end;
 function TFloriaJSStringHelper.Slice(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  start, finish: Integer;
+  start, finish: Int32;
 begin
   s := ThisString(AThis);
   start := NormalizeIndex(IntArg(AArgs, 0, 0), JSUTF16Length(s));
@@ -276,7 +275,7 @@ end;
 function TFloriaJSStringHelper.Substring(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  start, finish, temp: Integer;
+  start, finish, temp: Int32;
 begin
   s := ThisString(AThis);
 
@@ -301,7 +300,7 @@ end;
 function TFloriaJSStringHelper.Substr(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  start, count: Integer;
+  start, count: Int32;
 begin
   s := ThisString(AThis);
 
@@ -349,9 +348,9 @@ function TFloriaJSStringHelper.Split(const AArgs: array of TFloriaJSValue; AThis
 var
   s, separator: string;
   res: TFloriaJSArray;
-  limit, i, startPos, p: Integer;
+  limit, i, startPos, p: Int32;
   re: TFloriaJSRegExp;
-  pieces: TStringList;
+  pieces: TList<string>;
 begin
   s := ThisString(AThis);
   res := FHeap.NewArray();
@@ -372,17 +371,13 @@ begin
   if AArgs[0].IsObject() and (AArgs[0].ObjVal is TFloriaJSRegExp) then
   begin
     re := TFloriaJSRegExp(AArgs[0].ObjVal);
-    pieces := TStringList.Create();
-    try
-      re.RegEngine.Split(s, pieces);
-      for i := 0 to pieces.Count - 1 do
-      begin
-        if (limit >= 0) and (res.Length() >= limit) then Break;
-        res.Push(JSMakeString(pieces[i]));
-      end;
-    finally
-      pieces.Free();
+    pieces := re.RegEngine.Split(s);
+    for i := 0 to pieces.Count - 1 do
+    begin
+      if (limit >= 0) and (res.Length() >= limit) then Break;
+      res.Push(JSMakeString(pieces[i]));
     end;
+    pieces := nil;
     Exit(JSMakeArray(res));
   end;
 
@@ -390,7 +385,7 @@ begin
 
   if separator = '' then
   begin
-    for i := 1 to Length(s) do
+    for i := 0 to Length(s) - 1 do
     begin
       if (limit >= 0) and (res.Length() >= limit) then Break;
       res.Push(JSMakeString(Copy(s, i, 1)));
@@ -398,23 +393,23 @@ begin
     Exit(JSMakeArray(res));
   end;
 
-  startPos := 1;
+  startPos := 0;
   while (limit < 0) or (res.Length() < limit) do
   begin
     p := PosEx(separator, s, startPos);
-    if p = 0 then Break;
+    if p < 0 then Break;
     res.Push(JSMakeString(Copy(s, startPos, p - startPos)));
     startPos := p + Length(separator);
   end;
 
   if (limit < 0) or (res.Length() < limit) then
-    res.Push(JSMakeString(Copy(s, startPos, Length(s) - startPos + 1)));
+    res.Push(JSMakeString(Copy(s, startPos, Length(s) - startPos)));
 
   Result := JSMakeArray(res);
 end;
 
 function TFloriaJSStringHelper.ReplacementText(const AWhole, AMatch: string;
-  AIndex: Integer; const AReplacement: TFloriaJSValue): string;
+  AIndex: Int32; const AReplacement: TFloriaJSValue): string;
 var
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
@@ -433,8 +428,10 @@ function TFloriaJSStringHelper.Replace(const AArgs: array of TFloriaJSValue; ATh
 var
   s, searchStr, outText, m: string;
   replacement: TFloriaJSValue;
-  p, mPos, mLen, lastPos: Integer;
+  p, mPos, mLen, lastPos, i: Int32;
   re: TFloriaJSRegExp;
+  mMatch: TMatch;
+  matches: TList<TMatch>;
 begin
   s := ThisString(AThis);
 
@@ -445,31 +442,36 @@ begin
   begin
     re := TFloriaJSRegExp(AArgs[0].ObjVal);
     try
-      if not re.RegEngine.Exec(s) then
-        Exit(JSMakeString(s));
-
       if not re.Global then
       begin
-        mPos := re.RegEngine.MatchPos[0];
-        mLen := re.RegEngine.MatchLen[0];
-        m := re.RegEngine.Match[0];
-        outText := Copy(s, 1, mPos - 1) +
-          ReplacementText(s, m, mPos - 1, replacement) +
-          Copy(s, mPos + mLen, Length(s) - mPos - mLen + 1);
+        mMatch := re.RegEngine.Match(s);
+        if not mMatch.Success then
+          Exit(JSMakeString(s));
+        mPos := mMatch.Index;
+        mLen := mMatch.Length;
+        m := mMatch.Value;
+        outText := Copy(s, 0, mPos) +
+          ReplacementText(s, m, mPos, replacement) +
+          Copy(s, mPos + mLen, Length(s) - mPos - mLen);
         Exit(JSMakeString(outText));
       end;
 
+      matches := re.RegEngine.Matches(s);
+      if matches.Count = 0 then
+        Exit(JSMakeString(s));
       outText := '';
-      lastPos := 1;
-      repeat
-        mPos := re.RegEngine.MatchPos[0];
-        mLen := re.RegEngine.MatchLen[0];
-        m := re.RegEngine.Match[0];
+      lastPos := 0;
+      for i := 0 to matches.Count - 1 do
+      begin
+        mMatch := matches.Get(i);
+        mPos := mMatch.Index;
+        mLen := mMatch.Length;
+        m := mMatch.Value;
         outText := outText + Copy(s, lastPos, mPos - lastPos) +
-          ReplacementText(s, m, mPos - 1, replacement);
+          ReplacementText(s, m, mPos, replacement);
         lastPos := mPos + mLen;
-      until not re.RegEngine.ExecNext();
-      outText := outText + Copy(s, lastPos, Length(s) - lastPos + 1);
+      end;
+      outText := outText + Copy(s, lastPos, Length(s) - lastPos);
       Exit(JSMakeString(outText));
     except
       Exit(JSMakeString(s));
@@ -481,13 +483,13 @@ begin
   if searchStr = '' then
     Exit(JSMakeString(ReplacementText(s, '', 0, replacement) + s));
 
-  p := PosEx(searchStr, s, 1);
-  if p = 0 then
+  p := PosEx(searchStr, s, 0);
+  if p < 0 then
     Exit(JSMakeString(s));
 
-  outText := Copy(s, 1, p - 1) +
-    ReplacementText(s, searchStr, p - 1, replacement) +
-    Copy(s, p + Length(searchStr), Length(s) - p - Length(searchStr) + 1);
+  outText := Copy(s, 0, p) +
+    ReplacementText(s, searchStr, p, replacement) +
+    Copy(s, p + Length(searchStr), Length(s) - p - Length(searchStr));
   Result := JSMakeString(outText);
 end;
 
@@ -495,7 +497,7 @@ function TFloriaJSStringHelper.ReplaceAll(const AArgs: array of TFloriaJSValue; 
 var
   s, searchStr, outText: string;
   replacement: TFloriaJSValue;
-  p, startPos, i: Integer;
+  p, startPos, i: Int32;
 begin
   s := ThisString(AThis);
   searchStr := StringArg(AArgs, 0, 'undefined');
@@ -506,22 +508,22 @@ begin
   if searchStr = '' then
   begin
     outText := ReplacementText(s, '', 0, replacement);
-    for i := 1 to Length(s) do
-      outText := outText + Copy(s, i, 1) + ReplacementText(s, '', i, replacement);
+    for i := 0 to Length(s) - 1 do
+      outText := outText + Copy(s, i, 1) + ReplacementText(s, '', i + 1, replacement);
     Exit(JSMakeString(outText));
   end;
 
   outText := '';
-  startPos := 1;
+  startPos := 0;
   while True do
   begin
     p := PosEx(searchStr, s, startPos);
-    if p = 0 then Break;
+    if p < 0 then Break;
     outText := outText + Copy(s, startPos, p - startPos) +
-      ReplacementText(s, searchStr, p - 1, replacement);
+      ReplacementText(s, searchStr, p, replacement);
     startPos := p + Length(searchStr);
   end;
-  outText := outText + Copy(s, startPos, Length(s) - startPos + 1);
+  outText := outText + Copy(s, startPos, Length(s) - startPos);
 
   Result := JSMakeString(outText);
 end;
@@ -532,7 +534,7 @@ var
   re: TFloriaJSRegExp;
   resArr: TFloriaJSArray;
   v: TFloriaJSValue;
-  prevIndex: Integer;
+  prevIndex: Int32;
 begin
   s := ThisString(AThis);
   if (Length(AArgs) > 0) and AArgs[0].IsObject() and (AArgs[0].ObjVal is TFloriaJSRegExp) then
@@ -586,7 +588,7 @@ begin
   begin
     matcher := AArgs[0].AsObject().GetWellKnownProperty('Symbol.matchAll');
     if matcher.IsFunction() then
-      Exit(heap.InvokeFunction(matcher, [JSMakeString(s)], AArgs[0]));
+      Exit(heap.InvokeFunction(matcher, JSArgs1(JSMakeString(s)), AArgs[0]));
   end;
 
   if (Length(AArgs) > 0) and AArgs[0].IsObject() and
@@ -642,6 +644,7 @@ function TFloriaJSStringHelper.Search(const AArgs: array of TFloriaJSValue; AThi
 var
   s, pat: string;
   re: TFloriaJSRegExp;
+  mMatch: TMatch;
 begin
   s := ThisString(AThis);
   if (Length(AArgs) > 0) and AArgs[0].IsObject() and (AArgs[0].ObjVal is TFloriaJSRegExp) then
@@ -656,8 +659,9 @@ begin
   end;
 
   try
-    if re.RegEngine.Exec(s) then
-      Result := JSMakeNumber(re.RegEngine.MatchPos[0] - 1)
+    mMatch := re.RegEngine.Match(s);
+    if mMatch.Success then
+      Result := JSMakeNumber(mMatch.Index)
     else
       Result := JSMakeNumber(-1);
   except
@@ -675,7 +679,7 @@ end;
 function TFloriaJSStringHelper.Concat(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  i: Integer;
+  i: Int32;
 begin
   s := ThisString(AThis);
   for i := 0 to High(AArgs) do
@@ -686,7 +690,7 @@ end;
 function TFloriaJSStringHelper.RepeatString(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  count: Integer;
+  count: Int32;
 begin
   s := ThisString(AThis);
   count := IntArg(AArgs, 0, 0);
@@ -698,7 +702,7 @@ end;
 function TFloriaJSStringHelper.PadStart(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, padding, fill: string;
-  target, need: Integer;
+  target, need: Int32;
 begin
   s := ThisString(AThis);
   target := IntArg(AArgs, 0, 0);
@@ -717,7 +721,7 @@ end;
 function TFloriaJSStringHelper.PadEnd(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, padding, fill: string;
-  target, need: Integer;
+  target, need: Int32;
 begin
   s := ThisString(AThis);
   target := IntArg(AArgs, 0, 0);
@@ -818,7 +822,7 @@ begin
 end;
 
 procedure RegisterMethod(AHeap: TFloriaJSHeap; AProto: TFloriaJSObject;
-  const AName: string; AMethod: TFloriaJSNativeMethod; ALength: Integer = -1);
+  const AName: string; AMethod: TFloriaJSNativeMethod; ALength: Int32 = -1);
 var
   fn: TFloriaJSFunction;
 begin

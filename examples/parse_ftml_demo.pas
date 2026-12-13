@@ -12,14 +12,12 @@
 
 program parse_ftml_demo;
 
-{$mode objfpc}{$H+}
-
 uses
   Classes, SysUtils, floriajs;
 
 procedure PrintComponent(AComp: TFloriaFTMLComponent; AIndent: string);
 var
-  i: Integer;
+  i: Int32;
 begin
   if AComp = nil then Exit;
 
@@ -100,9 +98,9 @@ begin
         WriteLn('Success! Declarative component tree parsed cleanly.');
       end;
     finally
-      comp.Free();
+      comp := nil;
     end;
   finally
-    parser.Free();
+    parser := nil;
   end;
 end.

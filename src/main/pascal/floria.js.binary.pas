@@ -12,7 +12,6 @@
 
 unit floria.js.binary;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -28,59 +27,59 @@ type
   TFloriaJSArrayBuffer = class(TFloriaJSObject)
   private
     FBytes: array of Byte;
-    FByteLength: Integer;
+    FByteLength: Int32;
     FShared: Boolean;
   public
-    constructor Create(AHeap: TFloriaJSHeap; ALength: Integer; AShared: Boolean = False);
+    constructor Create(AHeap: TFloriaJSHeap; ALength: Int32; AShared: Boolean = False);
     function  GetPropertyWithReceiver(const AName: string;
       AReceiver: TFloriaJSObject): TFloriaJSValue; override;
     function  HasOwnProperty(const AName: string): Boolean; override;
-    property ByteLength: Integer read FByteLength;
+    property ByteLength: Int32 read FByteLength;
     property Shared: Boolean read FShared;
-    function  ByteAt(AIndex: Integer): Byte;
-    procedure SetByteAt(AIndex: Integer; AValue: Byte);
-    function  SliceBytes(AStart, AEnd: Integer): TFloriaJSArrayBuffer;
+    function  ByteAt(AIndex: Int32): Byte;
+    procedure SetByteAt(AIndex: Int32; AValue: Byte);
+    function  SliceBytes(AStart, AEnd: Int32): TFloriaJSArrayBuffer;
   end;
 
   TFloriaJSTypedArray = class(TFloriaJSObject)
   private
     FBuffer: TFloriaJSArrayBuffer;
-    FOffset: Integer;
-    FLength: Integer;
+    FOffset: Int32;
+    FLength: Int32;
     FKind: TFloriaJSBinaryKind;
-    function  ElementSize(): Integer;
-    function  ReadElement(AIndex: Integer): TFloriaJSValue;
-    procedure WriteElement(AIndex: Integer; const AValue: TFloriaJSValue);
+    function  ElementSize(): Int32;
+    function  ReadElement(AIndex: Int32): TFloriaJSValue;
+    procedure WriteElement(AIndex: Int32; const AValue: TFloriaJSValue);
   public
     constructor Create(AHeap: TFloriaJSHeap; ABuffer: TFloriaJSArrayBuffer;
-      AOffset, ALength: Integer; AKind: TFloriaJSBinaryKind; AProto: TFloriaJSObject);
+      AOffset, ALength: Int32; AKind: TFloriaJSBinaryKind; AProto: TFloriaJSObject);
     function  GetPropertyWithReceiver(const AName: string;
       AReceiver: TFloriaJSObject): TFloriaJSValue; override;
     procedure SetProperty(const AName: string; const AValue: TFloriaJSValue); override;
     function  HasOwnProperty(const AName: string): Boolean; override;
     property Buffer: TFloriaJSArrayBuffer read FBuffer;
-    property Offset: Integer read FOffset;
-    property Length: Integer read FLength;
+    property Offset: Int32 read FOffset;
+    property Length: Int32 read FLength;
     property Kind: TFloriaJSBinaryKind read FKind;
     destructor Destroy(); override;
-    function  ElementSizePublic(): Integer;
-    function  ReadElementPublic(AIndex: Integer): TFloriaJSValue;
-    procedure WriteElementPublic(AIndex: Integer; const AValue: TFloriaJSValue);
+    function  ElementSizePublic(): Int32;
+    function  ReadElementPublic(AIndex: Int32): TFloriaJSValue;
+    procedure WriteElementPublic(AIndex: Int32; const AValue: TFloriaJSValue);
   end;
 
   TFloriaJSDataView = class(TFloriaJSObject)
   private
     FBuffer: TFloriaJSArrayBuffer;
-    FOffset: Integer;
-    FLength: Integer;
+    FOffset: Int32;
+    FLength: Int32;
   public
     constructor Create(AHeap: TFloriaJSHeap; ABuffer: TFloriaJSArrayBuffer;
-      AOffset, ALength: Integer; AProto: TFloriaJSObject);
+      AOffset, ALength: Int32; AProto: TFloriaJSObject);
     function  GetPropertyWithReceiver(const AName: string;
       AReceiver: TFloriaJSObject): TFloriaJSValue; override;
     property Buffer: TFloriaJSArrayBuffer read FBuffer;
-    property Offset: Integer read FOffset;
-    property Length: Integer read FLength;
+    property Offset: Int32 read FOffset;
+    property Length: Int32 read FLength;
     destructor Destroy(); override;
   end;
 
@@ -99,7 +98,7 @@ begin
     valueOf := AValue.AsObject().GetProperty('valueOf');
     if valueOf.IsFunction() then
     begin
-      converted := AHeap.InvokeFunction(valueOf, [], AValue);
+      converted := AHeap.InvokeFunction(valueOf, JSEmptyArgs(), AValue);
       if converted.IsBigInt() then
         Exit(converted.StrVal);
       if converted.IsNumber() then
@@ -115,30 +114,59 @@ begin
   Result := '0';
 end;
 
-function BigIntToUInt64(const ADigits: string): UInt64;
+function UInt64ToDecStr(AV: UInt64): string;
+var
+  digits: string;
+  q: UInt64;
 begin
-  if (ADigits <> '') and (ADigits[1] = '-') then
-    Result := UInt64(StrToInt64(ADigits))
+  if AV = 0 then Exit('0');
+  digits := '';
+  q := AV;
+  while q > 0 do
+  begin
+    digits := Chr(Ord('0') + (q mod 10)) + digits;
+    q := q div 10;
+  end;
+  Result := digits;
+end;
+
+function BigIntToUInt64(const ADigits: string): UInt64;
+var
+  u: UInt64;
+  i64: Int64;
+begin
+  if (ADigits <> '') and (ADigits[0] = Ord('-')) then
+  begin
+    if TryStrToInt64(ADigits, i64) then
+      Result := UInt64(i64)
+    else
+      Result := 0;
+  end
   else
   begin
-    try
-      Result := StrToQWord(ADigits);
-    except
-      Result := UInt64(StrToInt64(ADigits));
-    end;
+    if TryStrToUInt64(ADigits, u) then
+      Result := u
+    else if TryStrToInt64(ADigits, i64) then
+      Result := UInt64(i64)
+    else
+      Result := 0;
   end;
 end;
 
 function BigIntToInt64(const ADigits: string): Int64;
+var
+  u: UInt64;
+  i64: Int64;
 begin
-  try
-    Result := StrToInt64(ADigits);
-  except
-    Result := Int64(StrToQWord(ADigits));
-  end;
+  if TryStrToInt64(ADigits, i64) then
+    Result := i64
+  else if TryStrToUInt64(ADigits, u) then
+    Result := Int64(u)
+  else
+    Result := 0;
 end;
 
-function ElementSizeOf(AKind: TFloriaJSBinaryKind): Integer;
+function ElementSizeOf(AKind: TFloriaJSBinaryKind): Int32;
 begin
   case AKind of
     fbkUint8, fbkInt8, fbkUint8Clamped: Result := 1;
@@ -152,7 +180,7 @@ end;
 
 { TFloriaJSArrayBuffer }
 
-constructor TFloriaJSArrayBuffer.Create(AHeap: TFloriaJSHeap; ALength: Integer; AShared: Boolean);
+constructor TFloriaJSArrayBuffer.Create(AHeap: TFloriaJSHeap; ALength: Int32; AShared: Boolean);
 begin
   inherited Create(nil);
   Heap := AHeap;
@@ -162,19 +190,19 @@ begin
   SetLength(FBytes, ALength);
 end;
 
-function TFloriaJSArrayBuffer.ByteAt(AIndex: Integer): Byte;
+function TFloriaJSArrayBuffer.ByteAt(AIndex: Int32): Byte;
 begin
   Result := FBytes[AIndex];
 end;
 
-procedure TFloriaJSArrayBuffer.SetByteAt(AIndex: Integer; AValue: Byte);
+procedure TFloriaJSArrayBuffer.SetByteAt(AIndex: Int32; AValue: Byte);
 begin
   FBytes[AIndex] := AValue;
 end;
 
-function TFloriaJSArrayBuffer.SliceBytes(AStart, AEnd: Integer): TFloriaJSArrayBuffer;
+function TFloriaJSArrayBuffer.SliceBytes(AStart, AEnd: Int32): TFloriaJSArrayBuffer;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := TFloriaJSArrayBuffer.Create(Heap, AEnd - AStart, FShared);
   for i := AStart to AEnd - 1 do
@@ -197,7 +225,7 @@ end;
 { TFloriaJSTypedArray }
 
 constructor TFloriaJSTypedArray.Create(AHeap: TFloriaJSHeap;
-  ABuffer: TFloriaJSArrayBuffer; AOffset, ALength: Integer;
+  ABuffer: TFloriaJSArrayBuffer; AOffset, ALength: Int32;
   AKind: TFloriaJSBinaryKind; AProto: TFloriaJSObject);
 begin
   inherited Create(AProto);
@@ -220,25 +248,25 @@ begin
   inherited Destroy();
 end;
 
-function TFloriaJSTypedArray.ElementSize(): Integer;
+function TFloriaJSTypedArray.ElementSize(): Int32;
 begin
   Result := ElementSizeOf(FKind);
 end;
 
-function TFloriaJSTypedArray.ElementSizePublic(): Integer;
+function TFloriaJSTypedArray.ElementSizePublic(): Int32;
 begin
   Result := ElementSize();
 end;
 
-function TFloriaJSTypedArray.ReadElement(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSTypedArray.ReadElement(AIndex: Int32): TFloriaJSValue;
 var
-  pos: Integer;
+  pos: Int32;
   b: Byte;
-  w: Word;
-  dw: LongWord;
-  s: Single;
-  d: Double;
-  i: Integer;
+  w: UInt16;
+  dw: UInt32;
+  s: Float32;
+  d: Float64;
+  i: Int32;
   raw64: UInt64;
 begin
   if (AIndex < 0) or (AIndex >= FLength) or (FBuffer = nil) then
@@ -250,36 +278,36 @@ begin
     fbkInt8:
       begin
         b := FBuffer.ByteAt(pos);
-        Result := JSMakeNumber(ShortInt(b));
+        Result := JSMakeNumber(Int8(b));
       end;
     fbkUint16:
       begin
         w := 0;
-        for i := 0 to 1 do w := w or (Word(FBuffer.ByteAt(pos + i)) shl (i * 8));
+        for i := 0 to 1 do w := w or (UInt16(FBuffer.ByteAt(pos + i)) shl (i * 8));
         Result := JSMakeNumber(w);
       end;
     fbkInt16:
       begin
         w := 0;
-        for i := 0 to 1 do w := w or (Word(FBuffer.ByteAt(pos + i)) shl (i * 8));
-        Result := JSMakeNumber(SmallInt(w));
+        for i := 0 to 1 do w := w or (UInt16(FBuffer.ByteAt(pos + i)) shl (i * 8));
+        Result := JSMakeNumber(Int16(w));
       end;
     fbkUint32:
       begin
         dw := 0;
-        for i := 0 to 3 do dw := dw or (LongWord(FBuffer.ByteAt(pos + i)) shl (i * 8));
+        for i := 0 to 3 do dw := dw or (UInt32(FBuffer.ByteAt(pos + i)) shl (i * 8));
         Result := JSMakeNumber(dw);
       end;
     fbkInt32:
       begin
         dw := 0;
-        for i := 0 to 3 do dw := dw or (LongWord(FBuffer.ByteAt(pos + i)) shl (i * 8));
-        Result := JSMakeNumber(LongInt(dw));
+        for i := 0 to 3 do dw := dw or (UInt32(FBuffer.ByteAt(pos + i)) shl (i * 8));
+        Result := JSMakeNumber(Int32(dw));
       end;
     fbkFloat32:
       begin
         dw := 0;
-        for i := 0 to 3 do dw := dw or (LongWord(FBuffer.ByteAt(pos + i)) shl (i * 8));
+        for i := 0 to 3 do dw := dw or (UInt32(FBuffer.ByteAt(pos + i)) shl (i * 8));
         Move(dw, s, 4);
         Result := JSMakeNumber(s);
       end;
@@ -300,29 +328,29 @@ begin
       begin
         raw64 := 0;
         for i := 0 to 7 do raw64 := raw64 or (UInt64(FBuffer.ByteAt(pos + i)) shl (i * 8));
-        Result := JSMakeBigInt(UIntToStr(raw64));
+        Result := JSMakeBigInt(UInt64ToDecStr(raw64));
       end;
   else
     Result := JSMakeUndefined();
   end;
 end;
 
-function TFloriaJSTypedArray.ReadElementPublic(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSTypedArray.ReadElementPublic(AIndex: Int32): TFloriaJSValue;
 begin
   Result := ReadElement(AIndex);
 end;
 
-procedure TFloriaJSTypedArray.WriteElement(AIndex: Integer;
+procedure TFloriaJSTypedArray.WriteElement(AIndex: Int32;
   const AValue: TFloriaJSValue);
 var
-  pos, i32: Integer;
-  num, clamped: Double;
+  pos, i32: Int32;
+  num, clamped: Float64;
   b: Byte;
-  w: Word;
-  dw: LongWord;
-  s: Single;
-  d: Double;
-  i: Integer;
+  w: UInt16;
+  dw: UInt32;
+  s: Float32;
+  d: Float64;
+  i: Int32;
   dw64: UInt64;
 begin
   if (AIndex < 0) or (AIndex >= FLength) or (FBuffer = nil) then
@@ -333,7 +361,7 @@ begin
     fbkUint8:
       FBuffer.SetByteAt(pos, Byte(Trunc(num) and $FF));
     fbkInt8:
-      FBuffer.SetByteAt(pos, Byte(ShortInt(Trunc(num) and $FF)));
+      FBuffer.SetByteAt(pos, Byte(Int8(Trunc(num) and $FF)));
     fbkUint8Clamped:
       begin
         if IsNaN(num) or (num <= 0) then
@@ -346,23 +374,23 @@ begin
       end;
     fbkUint16:
       begin
-        w := Word(Trunc(num) and $FFFF);
+        w := UInt16(Trunc(num) and $FFFF);
         for i := 0 to 1 do FBuffer.SetByteAt(pos + i, Byte((w shr (i * 8)) and $FF));
       end;
     fbkInt16:
       begin
-        w := Word(SmallInt(Trunc(num) and $FFFF));
+        w := UInt16(Int16(Trunc(num) and $FFFF));
         for i := 0 to 1 do FBuffer.SetByteAt(pos + i, Byte((w shr (i * 8)) and $FF));
       end;
     fbkUint32:
       begin
-        dw := LongWord(Trunc(num));
+        dw := UInt32(Trunc(num));
         for i := 0 to 3 do FBuffer.SetByteAt(pos + i, Byte((dw shr (i * 8)) and $FF));
       end;
     fbkInt32:
       begin
-        i32 := LongInt(Trunc(num));
-        for i := 0 to 3 do FBuffer.SetByteAt(pos + i, Byte((LongWord(i32) shr (i * 8)) and $FF));
+        i32 := Int32(Trunc(num));
+        for i := 0 to 3 do FBuffer.SetByteAt(pos + i, Byte((UInt32(i32) shr (i * 8)) and $FF));
       end;
     fbkFloat32:
       begin
@@ -393,7 +421,7 @@ begin
   end;
 end;
 
-procedure TFloriaJSTypedArray.WriteElementPublic(AIndex: Integer;
+procedure TFloriaJSTypedArray.WriteElementPublic(AIndex: Int32;
   const AValue: TFloriaJSValue);
 begin
   WriteElement(AIndex, AValue);
@@ -402,7 +430,7 @@ end;
 function TFloriaJSTypedArray.GetPropertyWithReceiver(const AName: string;
   AReceiver: TFloriaJSObject): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if AName = 'length' then Exit(JSMakeNumber(FLength));
   if AName = 'byteLength' then Exit(JSMakeNumber(FLength * ElementSize()));
@@ -416,7 +444,7 @@ end;
 procedure TFloriaJSTypedArray.SetProperty(const AName: string;
   const AValue: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if TryStrToInt(AName, idx) and (idx >= 0) and (idx < FLength) then
   begin
@@ -428,7 +456,7 @@ end;
 
 function TFloriaJSTypedArray.HasOwnProperty(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if (AName = 'length') or (AName = 'byteLength') or (AName = 'byteOffset') or
      (AName = 'buffer') then
@@ -441,7 +469,7 @@ end;
 { TFloriaJSDataView }
 
 constructor TFloriaJSDataView.Create(AHeap: TFloriaJSHeap;
-  ABuffer: TFloriaJSArrayBuffer; AOffset, ALength: Integer; AProto: TFloriaJSObject);
+  ABuffer: TFloriaJSArrayBuffer; AOffset, ALength: Int32; AProto: TFloriaJSObject);
 begin
   inherited Create(AProto);
   Heap := AHeap;
@@ -475,7 +503,7 @@ end;
 type
   TAtomicsWaiter = record
     Buffer: TFloriaJSArrayBuffer;
-    Index: Integer;
+    Index: Int32;
     Promise: TFloriaJSPromise;
   end;
 
@@ -485,19 +513,19 @@ var
 type
   TFloriaJSBinaryHelper = class
   private
-    FHeap: TFloriaJSHeap;
+    [Unretained] FHeap: TFloriaJSHeap;
     function  BufferArg(const AThis: TFloriaJSValue): TFloriaJSArrayBuffer;
     function  OffsetArg(const AArgs: array of TFloriaJSValue; AIndex,
-      ADefault: Integer): Integer;
+      ADefault: Int32): Int32;
     function  BigEndianArg(const AArgs: array of TFloriaJSValue;
-      AIndex: Integer): Boolean;
-    procedure CheckRange(ABuffer: TFloriaJSArrayBuffer; AOffset, ACount: Integer);
-    function  ReadRaw(ABuffer: TFloriaJSArrayBuffer; AOffset, ASize: Integer;
+      AIndex: Int32): Boolean;
+    procedure CheckRange(ABuffer: TFloriaJSArrayBuffer; AOffset, ACount: Int32);
+    function  ReadRaw(ABuffer: TFloriaJSArrayBuffer; AOffset, ASize: Int32;
       ABigEndian: Boolean): UInt64;
-    procedure WriteRaw(ABuffer: TFloriaJSArrayBuffer; AOffset, ASize: Integer;
+    procedure WriteRaw(ABuffer: TFloriaJSArrayBuffer; AOffset, ASize: Int32;
       AValue: UInt64; ABigEndian: Boolean);
     function  AtomicsArray(const AArgs: array of TFloriaJSValue;
-      out AIndex: Integer): TFloriaJSTypedArray;
+      out AIndex: Int32): TFloriaJSTypedArray;
   public
     constructor Create(AHeap: TFloriaJSHeap);
 
@@ -565,21 +593,21 @@ begin
 end;
 
 function TFloriaJSBinaryHelper.OffsetArg(const AArgs: array of TFloriaJSValue;
-  AIndex, ADefault: Integer): Integer;
+  AIndex, ADefault: Int32): Int32;
 begin
   if AIndex > High(AArgs) then Exit(ADefault);
   Result := Trunc(AArgs[AIndex].ToNumber());
 end;
 
 function TFloriaJSBinaryHelper.BigEndianArg(
-  const AArgs: array of TFloriaJSValue; AIndex: Integer): Boolean;
+  const AArgs: array of TFloriaJSValue; AIndex: Int32): Boolean;
 begin
   if AIndex > High(AArgs) then Exit(False);
   Result := AArgs[AIndex].ToBoolean();
 end;
 
 procedure TFloriaJSBinaryHelper.CheckRange(ABuffer: TFloriaJSArrayBuffer;
-  AOffset, ACount: Integer);
+  AOffset, ACount: Int32);
 begin
   if (ABuffer = nil) or (AOffset < 0) or (ACount < 0) or
      (AOffset + ACount > ABuffer.ByteLength) then
@@ -588,9 +616,9 @@ begin
 end;
 
 function TFloriaJSBinaryHelper.ReadRaw(ABuffer: TFloriaJSArrayBuffer;
-  AOffset, ASize: Integer; ABigEndian: Boolean): UInt64;
+  AOffset, ASize: Int32; ABigEndian: Boolean): UInt64;
 var
-  i, src: Integer;
+  i, src: Int32;
 begin
   CheckRange(ABuffer, AOffset, ASize);
   Result := 0;
@@ -605,9 +633,9 @@ begin
 end;
 
 procedure TFloriaJSBinaryHelper.WriteRaw(ABuffer: TFloriaJSArrayBuffer;
-  AOffset, ASize: Integer; AValue: UInt64; ABigEndian: Boolean);
+  AOffset, ASize: Int32; AValue: UInt64; ABigEndian: Boolean);
 var
-  i, dst: Integer;
+  i, dst: Int32;
 begin
   CheckRange(ABuffer, AOffset, ASize);
   for i := 0 to ASize - 1 do
@@ -623,7 +651,7 @@ end;
 function TFloriaJSBinaryHelper.ArrayBufferCtor(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  bufLen: Integer;
+  bufLen: Int32;
   buffer: TFloriaJSArrayBuffer;
 begin
   if Length(AArgs) = 0 then
@@ -642,7 +670,7 @@ end;
 function TFloriaJSBinaryHelper.SharedArrayBufferCtor(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  bufLen: Integer;
+  bufLen: Int32;
   buffer: TFloriaJSArrayBuffer;
 begin
   if Length(AArgs) = 0 then
@@ -659,10 +687,10 @@ begin
 end;
 
 function TFloriaJSBinaryHelper.AtomicsArray(
-  const AArgs: array of TFloriaJSValue; out AIndex: Integer): TFloriaJSTypedArray;
+  const AArgs: array of TFloriaJSValue; out AIndex: Int32): TFloriaJSTypedArray;
 var
-  index: Integer;
-  d: Double;
+  index: Int32;
+  d: Float64;
 begin
   Result := nil;
   AIndex := 0;
@@ -696,20 +724,20 @@ begin
 end;
 
 function AtomicsNormalize(AArr: TFloriaJSTypedArray;
-  const AValue: TFloriaJSValue): Double;
+  const AValue: TFloriaJSValue): Float64;
 var
-  d: Double;
+  d: Float64;
 begin
   d := AValue.ToNumber();
   if IsNaN(d) then
     d := 0;
   case AArr.Kind of
     fbkUint8, fbkUint8Clamped: Result := Byte(Trunc(d));
-    fbkInt8: Result := ShortInt(Byte(Trunc(d)));
-    fbkUint16: Result := Word(Trunc(d));
-    fbkInt16: Result := SmallInt(Word(Trunc(d)));
-    fbkUint32: Result := LongWord(Trunc(d));
-    fbkInt32: Result := LongInt(LongWord(Trunc(d)));
+    fbkInt8: Result := Int8(Byte(Trunc(d)));
+    fbkUint16: Result := UInt16(Trunc(d));
+    fbkInt16: Result := Int16(UInt16(Trunc(d)));
+    fbkUint32: Result := UInt32(Trunc(d));
+    fbkInt32: Result := Int32(UInt32(Trunc(d)));
   else
     Result := d;
   end;
@@ -729,7 +757,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsLoad(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
 begin
   arr := AtomicsArray(AArgs, index);
@@ -740,10 +768,10 @@ end;
 function TFloriaJSBinaryHelper.AtomicsStore(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   value: TFloriaJSValue;
-  d: Double;
+  d: Float64;
 begin
   arr := AtomicsArray(AArgs, index);
   if Length(AArgs) > 2 then value := AArgs[2] else value := JSMakeUndefined();
@@ -762,7 +790,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsAdd(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue, newValue: TFloriaJSValue;
 begin
@@ -779,7 +807,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsSub(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue, newValue: TFloriaJSValue;
 begin
@@ -796,7 +824,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsAnd_(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue: TFloriaJSValue;
 begin
@@ -814,7 +842,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsOr_(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue: TFloriaJSValue;
 begin
@@ -832,7 +860,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsXor_(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue: TFloriaJSValue;
 begin
@@ -850,7 +878,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsExchange(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue: TFloriaJSValue;
 begin
@@ -863,7 +891,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsCompareExchange(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   oldValue: TFloriaJSValue;
 begin
@@ -877,7 +905,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsIsLockFree(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  size: Integer;
+  size: Int32;
 begin
   size := 0;
   if Length(AArgs) > 0 then
@@ -888,7 +916,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsWait(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   current: TFloriaJSValue;
 begin
@@ -906,11 +934,11 @@ end;
 function TFloriaJSBinaryHelper.AtomicsWaitAsync(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index: Integer;
+  index: Int32;
   arr: TFloriaJSTypedArray;
   current, resultObj, promiseVal: TFloriaJSValue;
   promise: TFloriaJSPromise;
-  timeout: Double;
+  timeout: Float64;
   infinite: Boolean;
 begin
   arr := AtomicsArray(AArgs, index);
@@ -970,7 +998,7 @@ end;
 function TFloriaJSBinaryHelper.AtomicsNotify(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  index, i, count, limit: Integer;
+  index, i, count, limit: Int32;
   arr: TFloriaJSTypedArray;
 begin
   arr := AtomicsArray(AArgs, index);
@@ -978,7 +1006,7 @@ begin
   if Length(AArgs) > 2 then
     limit := Trunc(AArgs[2].ToNumber())
   else
-    limit := High(Integer);
+    limit := High(Int32);
   if limit < 0 then
     limit := 0;
   for i := High(GAtomicsWaiters) downto 0 do
@@ -1002,7 +1030,7 @@ function TFloriaJSBinaryHelper.ArrayBufferSlice(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  start, finish: Integer;
+  start, finish: Int32;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSArrayBuffer) then
     Exit(JSMakeUndefined());
@@ -1033,7 +1061,7 @@ function TFloriaJSBinaryHelper.TypedArrayCtor(
 var
   kind: TFloriaJSBinaryKind;
   proto: TFloriaJSObject;
-  viewLen, offset, size, i, count: Integer;
+  viewLen, offset, size, i, count: Int32;
   buffer: TFloriaJSArrayBuffer;
   resultArray: TFloriaJSTypedArray;
   sourceObj: TFloriaJSObject;
@@ -1140,7 +1168,7 @@ function TFloriaJSBinaryHelper.DataViewCtor(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset, viewLen, size: Integer;
+  offset, viewLen, size: Int32;
   proto: TFloriaJSObject;
 begin
   if (Length(AArgs) = 0) or not AArgs[0].IsObject() or
@@ -1165,7 +1193,7 @@ function TFloriaJSBinaryHelper.TypedSet(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   target: TFloriaJSTypedArray;
-  i, offset, count: Integer;
+  i, offset, count: Int32;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSTypedArray) then
     Exit(JSMakeUndefined());
@@ -1183,7 +1211,7 @@ function TFloriaJSBinaryHelper.TypedSubarray(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   source: TFloriaJSTypedArray;
-  start, finish: Integer;
+  start, finish: Int32;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSTypedArray) then
     Exit(JSMakeUndefined());
@@ -1204,7 +1232,7 @@ function TFloriaJSBinaryHelper.TypedSlice(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   source, copy: TFloriaJSTypedArray;
-  start, finish, count, i: Integer;
+  start, finish, count, i: Int32;
   buffer: TFloriaJSArrayBuffer;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSTypedArray) then
@@ -1231,7 +1259,7 @@ function TFloriaJSBinaryHelper.TypedFill(
   const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   target: TFloriaJSTypedArray;
-  start, finish, i: Integer;
+  start, finish, i: Int32;
   value: TFloriaJSValue;
 begin
   if not AThis.IsObject() or not (AThis.ObjVal is TFloriaJSTypedArray) then
@@ -1252,18 +1280,18 @@ function TFloriaJSBinaryHelper.DataViewGetInt8(const AArgs: array of TFloriaJSVa
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
-  Result := JSMakeNumber(ShortInt(ReadRaw(buffer, offset, 1, False)));
+  Result := JSMakeNumber(Int8(ReadRaw(buffer, offset, 1, False)));
 end;
 
 function TFloriaJSBinaryHelper.DataViewGetUint8(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
@@ -1274,57 +1302,57 @@ function TFloriaJSBinaryHelper.DataViewGetInt16(const AArgs: array of TFloriaJSV
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
-  Result := JSMakeNumber(SmallInt(ReadRaw(buffer, offset, 2, BigEndianArg(AArgs, 1))));
+  Result := JSMakeNumber(Int16(ReadRaw(buffer, offset, 2, BigEndianArg(AArgs, 1))));
 end;
 
 function TFloriaJSBinaryHelper.DataViewGetUint16(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
-  Result := JSMakeNumber(Word(ReadRaw(buffer, offset, 2, BigEndianArg(AArgs, 1))));
+  Result := JSMakeNumber(UInt16(ReadRaw(buffer, offset, 2, BigEndianArg(AArgs, 1))));
 end;
 
 function TFloriaJSBinaryHelper.DataViewGetInt32(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
-  Result := JSMakeNumber(LongInt(ReadRaw(buffer, offset, 4, BigEndianArg(AArgs, 1))));
+  Result := JSMakeNumber(Int32(ReadRaw(buffer, offset, 4, BigEndianArg(AArgs, 1))));
 end;
 
 function TFloriaJSBinaryHelper.DataViewGetUint32(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
-  Result := JSMakeNumber(LongWord(ReadRaw(buffer, offset, 4, BigEndianArg(AArgs, 1))));
+  Result := JSMakeNumber(UInt32(ReadRaw(buffer, offset, 4, BigEndianArg(AArgs, 1))));
 end;
 
 function TFloriaJSBinaryHelper.DataViewGetFloat32(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
-  raw: LongWord;
-  s: Single;
+  offset: Int32;
+  raw: UInt32;
+  s: Float32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
-  raw := LongWord(ReadRaw(buffer, offset, 4, BigEndianArg(AArgs, 1)));
+  raw := UInt32(ReadRaw(buffer, offset, 4, BigEndianArg(AArgs, 1)));
   Move(raw, s, 4);
   Result := JSMakeNumber(s);
 end;
@@ -1333,9 +1361,9 @@ function TFloriaJSBinaryHelper.DataViewGetFloat64(const AArgs: array of TFloriaJ
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
   raw: UInt64;
-  d: Double;
+  d: Float64;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
@@ -1348,12 +1376,12 @@ function TFloriaJSBinaryHelper.DataViewSetInt8(const AArgs: array of TFloriaJSVa
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
   if Length(AArgs) < 2 then Exit(JSMakeUndefined());
-  WriteRaw(buffer, offset, 1, Byte(ShortInt(Trunc(AArgs[1].ToNumber()))), False);
+  WriteRaw(buffer, offset, 1, Byte(Int8(Trunc(AArgs[1].ToNumber()))), False);
   Result := JSMakeUndefined();
 end;
 
@@ -1361,7 +1389,7 @@ function TFloriaJSBinaryHelper.DataViewSetUint8(const AArgs: array of TFloriaJSV
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
@@ -1374,12 +1402,12 @@ function TFloriaJSBinaryHelper.DataViewSetInt16(const AArgs: array of TFloriaJSV
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
   if Length(AArgs) < 2 then Exit(JSMakeUndefined());
-  WriteRaw(buffer, offset, 2, Word(SmallInt(Trunc(AArgs[1].ToNumber()))),
+  WriteRaw(buffer, offset, 2, UInt16(Int16(Trunc(AArgs[1].ToNumber()))),
     BigEndianArg(AArgs, 2));
   Result := JSMakeUndefined();
 end;
@@ -1388,12 +1416,12 @@ function TFloriaJSBinaryHelper.DataViewSetUint16(const AArgs: array of TFloriaJS
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
   if Length(AArgs) < 2 then Exit(JSMakeUndefined());
-  WriteRaw(buffer, offset, 2, Word(Trunc(AArgs[1].ToNumber())), BigEndianArg(AArgs, 2));
+  WriteRaw(buffer, offset, 2, UInt16(Trunc(AArgs[1].ToNumber())), BigEndianArg(AArgs, 2));
   Result := JSMakeUndefined();
 end;
 
@@ -1401,12 +1429,12 @@ function TFloriaJSBinaryHelper.DataViewSetInt32(const AArgs: array of TFloriaJSV
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
   if Length(AArgs) < 2 then Exit(JSMakeUndefined());
-  WriteRaw(buffer, offset, 4, LongWord(LongInt(Trunc(AArgs[1].ToNumber()))),
+  WriteRaw(buffer, offset, 4, UInt32(Int32(Trunc(AArgs[1].ToNumber()))),
     BigEndianArg(AArgs, 2));
   Result := JSMakeUndefined();
 end;
@@ -1415,12 +1443,12 @@ function TFloriaJSBinaryHelper.DataViewSetUint32(const AArgs: array of TFloriaJS
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
+  offset: Int32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
   if Length(AArgs) < 2 then Exit(JSMakeUndefined());
-  WriteRaw(buffer, offset, 4, LongWord(Trunc(AArgs[1].ToNumber())), BigEndianArg(AArgs, 2));
+  WriteRaw(buffer, offset, 4, UInt32(Trunc(AArgs[1].ToNumber())), BigEndianArg(AArgs, 2));
   Result := JSMakeUndefined();
 end;
 
@@ -1428,9 +1456,9 @@ function TFloriaJSBinaryHelper.DataViewSetFloat32(const AArgs: array of TFloriaJ
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
-  s: Single;
-  raw: LongWord;
+  offset: Int32;
+  s: Float32;
+  raw: UInt32;
 begin
   buffer := BufferArg(AThis);
   offset := TFloriaJSDataView(AThis.ObjVal).Offset + OffsetArg(AArgs, 0, 0);
@@ -1446,8 +1474,8 @@ function TFloriaJSBinaryHelper.DataViewSetFloat64(const AArgs: array of TFloriaJ
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
   buffer: TFloriaJSArrayBuffer;
-  offset: Integer;
-  d: Double;
+  offset: Int32;
+  d: Float64;
   raw: UInt64;
 begin
   buffer := BufferArg(AThis);
@@ -1472,7 +1500,7 @@ var
   arrayBufferCtor, sharedCtor, dataViewCtor, typedCtor: TFloriaJSFunction;
   arrayBufferProto, sharedProto, dataViewProto, typedProto, kindProto: TFloriaJSObject;
   atomicsObj: TFloriaJSObject;
-  i: Integer;
+  i: Int32;
   names: array[0..10] of string;
   kinds: array[0..10] of TFloriaJSBinaryKind;
 begin

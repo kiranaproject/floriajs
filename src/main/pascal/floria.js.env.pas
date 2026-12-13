@@ -12,7 +12,6 @@
 
 unit floria.js.env;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -48,15 +47,15 @@ type
   TFloriaJSEnvironment = class
   private
     FParent: TFloriaJSEnvironment;
-    FHeap: TFloriaJSHeap;
+    [Unretained] FHeap: TFloriaJSHeap;
     FDelegateObject: TFloriaJSObject;
     FBindings: array of TFloriaJSBinding;
-    FBindingCount: Integer;
+    FBindingCount: Int32;
     FCaptured: Boolean;
     FDetached: Boolean;
     FPinned: Boolean;
 
-    function FindLocalIndex(const AName: string): Integer;
+    function FindLocalIndex(const AName: string): Int32;
   public
     constructor Create(AParent: TFloriaJSEnvironment = nil; AHeap: TFloriaJSHeap = nil);
     destructor Destroy(); override;
@@ -89,17 +88,18 @@ type
       even though the scope that created it has already been left. }
     procedure Pin();
     procedure Unpin();
+    procedure ClearReferences();
     { Counts how many bindings of the environment hold the given object. }
-    function  CountReferences(AObj: TFloriaJSObject): Integer;
+    function  CountReferences(AObj: TFloriaJSObject): Int32;
     function  Assign(const AName: string; const AValue: TFloriaJSValue; AStrict: Boolean = False): Boolean;
     function  Get(const AName: string; out AValue: TFloriaJSValue): Boolean;
     function  GetDefault(const AName: string; const ADefault: TFloriaJSValue): TFloriaJSValue;
     function  Has(const AName: string): Boolean;
     function  HasLocal(const AName: string): Boolean;
 
-    function  GetBindingCount(): Integer;
-    function  GetBindingName(AIndex: Integer): string;
-    function  GetBindingValue(AIndex: Integer): TFloriaJSValue;
+    function  GetBindingCount(): Int32;
+    function  GetBindingName(AIndex: Int32): string;
+    function  GetBindingValue(AIndex: Int32): TFloriaJSValue;
 
     property Parent: TFloriaJSEnvironment read FParent;
     property Heap: TFloriaJSHeap read FHeap write FHeap;
@@ -131,7 +131,7 @@ end;
 
 destructor TFloriaJSEnvironment.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   { Every binding holds a reference to the value it stores. }
   for i := 0 to FBindingCount - 1 do
@@ -170,9 +170,26 @@ begin
   FPinned := False;
 end;
 
-function TFloriaJSEnvironment.CountReferences(AObj: TFloriaJSObject): Integer;
+procedure TFloriaJSEnvironment.ClearReferences();
 var
-  i: Integer;
+  i: Int32;
+begin
+  FParent := nil;
+  FDelegateObject := nil;
+  for i := 0 to FBindingCount - 1 do
+  begin
+    JSReleaseValue(FBindings[i].Value);
+    FBindings[i].Value := JSMakeUndefined();
+    FBindings[i].ImportModule := nil;
+    FBindings[i].ImportReader := nil;
+  end;
+  SetLength(FBindings, 0);
+  FBindingCount := 0;
+end;
+
+function TFloriaJSEnvironment.CountReferences(AObj: TFloriaJSObject): Int32;
+var
+  i: Int32;
 begin
   Result := 0;
   if AObj = nil then Exit;
@@ -181,9 +198,9 @@ begin
       Inc(Result);
 end;
 
-function TFloriaJSEnvironment.FindLocalIndex(const AName: string): Integer;
+function TFloriaJSEnvironment.FindLocalIndex(const AName: string): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FBindingCount - 1 do
   begin
@@ -207,7 +224,7 @@ end;
 procedure TFloriaJSEnvironment.DefineImport(const AName: string;
   AModule: TObject; const AImportName: string; AReader: TFloriaJSImportReader);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindLocalIndex(AName);
   if idx >= 0 then
@@ -243,7 +260,7 @@ end;
 
 procedure TFloriaJSEnvironment.Define(const AName: string; const AValue: TFloriaJSValue; AIsConst: Boolean; AKind: TFloriaJSBindingKind);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   { Global var/function bindings are properties of the live global object. The
     object is the delegate of the root environment; lexical let/const and
@@ -300,7 +317,7 @@ end;
 procedure TFloriaJSEnvironment.DeclareLexical(const AName: string;
   AIsConst: Boolean; AKind: TFloriaJSBindingKind);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindLocalIndex(AName);
   if idx >= 0 then
@@ -336,7 +353,7 @@ end;
 function TFloriaJSEnvironment.InitializeLexical(const AName: string;
   const AValue: TFloriaJSValue): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindLocalIndex(AName);
   if idx < 0 then
@@ -353,7 +370,7 @@ end;
 
 procedure TFloriaJSEnvironment.DeclareVar(const AName: string);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if (FDelegateObject <> nil) and (FParent = nil) then
   begin
@@ -372,7 +389,7 @@ end;
 
 procedure TFloriaJSEnvironment.Undefine(const AName: string);
 var
-  idx, i: Integer;
+  idx, i: Int32;
 begin
   idx := FindLocalIndex(AName);
   if idx < 0 then Exit;
@@ -406,7 +423,7 @@ end;
 
 function TFloriaJSEnvironment.Assign(const AName: string; const AValue: TFloriaJSValue; AStrict: Boolean): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindLocalIndex(AName);
   if idx >= 0 then
@@ -458,7 +475,8 @@ end;
 
 function TFloriaJSEnvironment.Get(const AName: string; out AValue: TFloriaJSValue): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
+  reader: TFloriaJSImportReader;
 begin
   idx := FindLocalIndex(AName);
   if idx >= 0 then
@@ -467,8 +485,10 @@ begin
       RaiseTemporalDeadZone(FHeap, AName);
     if (FBindings[idx].Kind = bkImport) and
        Assigned(FBindings[idx].ImportReader) then
-      AValue := FBindings[idx].ImportReader(FBindings[idx].ImportModule,
-        FBindings[idx].ImportName)
+    begin
+      reader := FBindings[idx].ImportReader;
+      AValue := reader(FBindings[idx].ImportModule, FBindings[idx].ImportName);
+    end
     else
       AValue := FBindings[idx].Value;
     Exit(True);
@@ -527,12 +547,12 @@ begin
   Result := (FindLocalIndex(AName) >= 0);
 end;
 
-function TFloriaJSEnvironment.GetBindingCount(): Integer;
+function TFloriaJSEnvironment.GetBindingCount(): Int32;
 begin
   Result := FBindingCount;
 end;
 
-function TFloriaJSEnvironment.GetBindingName(AIndex: Integer): string;
+function TFloriaJSEnvironment.GetBindingName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FBindingCount) then
     Result := FBindings[AIndex].Name
@@ -540,7 +560,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSEnvironment.GetBindingValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSEnvironment.GetBindingValue(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FBindingCount) then
     Result := FBindings[AIndex].Value

@@ -12,10 +12,6 @@
 
 program reactive_ftml_demo;
 
-{$mode objfpc}{$H+}
-{$interfaces corba}
-{$modeswitch advancedrecords}
-
 uses
   SysUtils, floriajs;
 
@@ -75,7 +71,7 @@ const
 
 procedure PrintComponentHierarchy(AItem: TFloriaFTMLItem; AIndent: string = '');
 var
-  i: Integer;
+  i: Int32;
   child: TFloriaFTMLItem;
   idStr: string;
 begin
@@ -159,6 +155,6 @@ begin
 
     WriteLn('Success! Declarative FTML engine and reactive property bindings verified.');
   finally
-    engine.Free();
+    engine := nil;
   end;
 end.

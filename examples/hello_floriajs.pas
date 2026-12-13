@@ -9,8 +9,6 @@
 
 program hello_floriajs;
 
-{$mode objfpc}{$H+}
-
 uses
   Classes, SysUtils, floriajs;
 
@@ -26,7 +24,7 @@ var
   Engine: TFloriaJSEngine;
   Ctx: TFloriaJSContext;
   Res: TFloriaJSResult;
-  i: Integer;
+  i: Int32;
 
 begin
   WriteLn('=== Floria JS — Pure Pascal JavaScript Engine Demo ===');
@@ -65,7 +63,7 @@ begin
     else
       WriteLn('Execution Error: ', Res.ErrorMessage);
   finally
-    Engine.Free();
+    Engine := nil;
   end;
   WriteLn();
   WriteLn('Floria JS Engine: Cleaned up successfully.');

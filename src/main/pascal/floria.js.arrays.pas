@@ -14,12 +14,11 @@
 
 unit floria.js.arrays;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.types, floria.js.value, floria.js.env,
+  Classes, SysUtils, StrUtils, Math, floria.js.types, floria.js.value, floria.js.env,
   floria.js.collections, floria.js.utf16;
 
 procedure FloriaJSRegisterArray(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);
@@ -34,7 +33,7 @@ end;
 { Copies the receiver, preserving holes, into a fresh array. }
 function CopyArray(AArr: TFloriaJSArray): TFloriaJSArray;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := AArr.Heap.NewArray();
   for i := 0 to AArr.Length() - 1 do
@@ -47,9 +46,9 @@ begin
 end;
 
 { ToLength for a generic array-like receiver. }
-function ArrayLikeLength(const AThis: TFloriaJSValue): Integer;
+function ArrayLikeLength(const AThis: TFloriaJSValue): Int32;
 var
-  d: Double;
+  d: Float64;
   heap: TFloriaJSHeap;
 begin
   if AThis.IsArray() then
@@ -85,7 +84,7 @@ begin
   Result := Trunc(d);
 end;
 
-function ArrayLikeGet(const AThis: TFloriaJSValue; AIndex: Integer): TFloriaJSValue;
+function ArrayLikeGet(const AThis: TFloriaJSValue; AIndex: Int32): TFloriaJSValue;
 begin
   if AThis.IsArray() then
     Exit(AThis.AsArray().GetElement(AIndex));
@@ -99,7 +98,7 @@ end;
 { ToLength for findLast/findLastIndex: clamped to 2^53 - 1, not 2^32 - 1. }
 function ArrayLikeLength64(const AThis: TFloriaJSValue): Int64;
 var
-  d: Double;
+  d: Float64;
 begin
   if AThis.IsArray() then
     Exit(AThis.AsArray().Length());
@@ -122,7 +121,7 @@ end;
   holes; any other receiver has no holes. }
 function MaterializeArrayLike(const AThis: TFloriaJSValue): TFloriaJSArray;
 var
-  len, i: Integer;
+  len, i: Int32;
   heap: TFloriaJSHeap;
   arr: TFloriaJSArray;
 begin
@@ -154,9 +153,9 @@ begin
     Result.Push(ArrayLikeGet(AThis, i));
 end;
 
-function NumberToInt(const AValue: TFloriaJSValue): Integer;
+function NumberToInt(const AValue: TFloriaJSValue): Int32;
 var
-  d: Double;
+  d: Float64;
 begin
   d := AValue.ToNumber();
   if IsNaN(d) then
@@ -168,7 +167,7 @@ begin
   Result := Trunc(d);
 end;
 
-function IntArg(const AArgs: array of TFloriaJSValue; AIndex, ADefault: Integer): Integer;
+function IntArg(const AArgs: array of TFloriaJSValue; AIndex, ADefault: Int32): Int32;
 begin
   if AIndex > High(AArgs) then
     Exit(ADefault);
@@ -177,7 +176,7 @@ begin
   Result := NumberToInt(AArgs[AIndex]);
 end;
 
-function NormalizeIndex(AIndex, ALen: Integer): Integer;
+function NormalizeIndex(AIndex, ALen: Int32): Int32;
 begin
   if AIndex < 0 then
   begin
@@ -207,7 +206,7 @@ end;
   another realm's Array intrinsic, ECMAScript falls back to the current realm's
   Array.prototype; that case is preserved here. }
 function ArraySpeciesCreate(AHeap: TFloriaJSHeap; AArr: TFloriaJSArray;
-  const ALength: Integer): TFloriaJSArray;
+  const ALength: Int32): TFloriaJSArray;
 var
   ctorVal, speciesVal, realmArray, speciesSymbol: TFloriaJSValue;
   speciesFn: TFloriaJSFunction;
@@ -238,7 +237,10 @@ begin
   begin
     speciesSymbol := AHeap.RealmGlobal.GetProperty('Symbol');
     if speciesSymbol.IsFunction() then
-      speciesSymbol := speciesSymbol.AsFunction().GetProperty('species');
+    begin
+      speciesFn := speciesSymbol.AsFunction();
+      speciesSymbol := speciesFn.GetProperty('species');
+    end;
   end;
 
   if speciesSymbol.IsSymbol() then
@@ -263,10 +265,10 @@ begin
 end;
 
 function CompareValues(AHeap: TFloriaJSHeap; const AComparator: TFloriaJSValue;
-  const ALeft, ARight: TFloriaJSValue): Integer;
+  const ALeft, ARight: TFloriaJSValue): Int32;
 var
   res: TFloriaJSValue;
-  d: Double;
+  d: Float64;
   args: array[0..1] of TFloriaJSValue;
 begin
   if AComparator.IsFunction() then
@@ -293,7 +295,7 @@ end;
 function JSArrayPush(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -325,7 +327,7 @@ end;
 function JSArrayUnshift(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -340,7 +342,7 @@ end;
 function JSArrayReverse(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  i, j: Integer;
+  i, j: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -363,7 +365,7 @@ var
   arr: TFloriaJSArray;
   comparator: TFloriaJSValue;
   values: array of TFloriaJSValue;
-  n, present, count, i, j: Integer;
+  n, present, count, i, j: Int32;
   key: TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -417,7 +419,7 @@ end;
 function JSArraySplice(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr, removed: TFloriaJSArray;
-  start, deleteCount, count, i: Integer;
+  start, deleteCount, count, i: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -454,9 +456,9 @@ end;
 { Non-mutating accessors }
 
 { ToLength for the generic array-like path: negative and NaN become 0. }
-function JoinLength(const AValue: TFloriaJSValue): Integer;
+function JoinLength(const AValue: TFloriaJSValue): Int32;
 var
-  d: Double;
+  d: Float64;
 begin
   d := AValue.ToNumber();
   if IsNaN(d) or (d <= 0) then
@@ -471,7 +473,7 @@ var
   arr: TFloriaJSArray;
   separator: string;
   obj: TFloriaJSObject;
-  len, i: Integer;
+  len, i: Int32;
   elem: TFloriaJSValue;
   sb: TStringBuilder;
   heap: TFloriaJSHeap;
@@ -541,7 +543,7 @@ end;
 function JSArrayConcat(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr, res, other: TFloriaJSArray;
-  i, k: Integer;
+  i, k: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -580,7 +582,7 @@ end;
 function JSArraySlice(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr, res: TFloriaJSArray;
-  start, finish, i: Integer;
+  start, finish, i: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -605,7 +607,7 @@ function JSArrayIndexOf(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSVa
 var
   arr: TFloriaJSArray;
   needle: TFloriaJSValue;
-  i, start: Integer;
+  i, start: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -631,7 +633,7 @@ function JSArrayLastIndexOf(const AArgs: array of TFloriaJSValue; AThis: TFloria
 var
   arr: TFloriaJSArray;
   needle: TFloriaJSValue;
-  i, start: Integer;
+  i, start: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -657,7 +659,7 @@ function JSArrayIncludes(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSV
 var
   arr: TFloriaJSArray;
   needle: TFloriaJSValue;
-  i, start: Integer;
+  i, start: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -686,11 +688,11 @@ end;
 function JSArrayFlat(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  depth: Integer;
+  depth: Int32;
 
-  procedure FlattenInto(const ASource: TFloriaJSArray; ALevel: Integer; ATarget: TFloriaJSArray);
+  procedure FlattenInto(const ASource: TFloriaJSArray; ALevel: Int32; ATarget: TFloriaJSArray);
   var
-    i: Integer;
+    i: Int32;
     item: TFloriaJSValue;
   begin
     for i := 0 to ASource.Length() - 1 do
@@ -724,7 +726,7 @@ var
   arr: TFloriaJSArray;
   res: TFloriaJSArray;
   callback: TFloriaJSValue;
-  i, j: Integer;
+  i, j: Int32;
   mapped: TFloriaJSValue;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
@@ -761,7 +763,7 @@ end;
 function JSArrayFill(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  i, startIdx, endIdx, len: Integer;
+  i, startIdx, endIdx, len: Int32;
   value: TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -803,9 +805,9 @@ end;
 function JSArrayCopyWithin(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  i, target, startIdx, endIdx, len: Integer;
+  i, target, startIdx, endIdx, len: Int32;
   temp: TFloriaJSValueArray;
-  count: Integer;
+  count: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -864,7 +866,7 @@ end;
 function JSArrayAt(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  idx: Integer;
+  idx: Int32;
 begin
   arr := ThisArray(AThis);
   if arr = nil then Exit(JSMakeUndefined());
@@ -882,7 +884,7 @@ var
   arr: TFloriaJSArray;
   res: TFloriaJSArray;
   callback, thisArg: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -918,7 +920,7 @@ var
   arr: TFloriaJSArray;
   res: TFloriaJSArray;
   callback, thisArg, element: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -951,7 +953,7 @@ function JSArrayForEach(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSVa
 var
   arr: TFloriaJSArray;
   callback, thisArg: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -981,7 +983,7 @@ function JSArraySome(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue
 var
   arr: TFloriaJSArray;
   callback, thisArg: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -1012,7 +1014,7 @@ function JSArrayEvery(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValu
 var
   arr: TFloriaJSArray;
   callback, thisArg: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -1043,7 +1045,7 @@ function JSArrayFind(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue
 var
   arr: TFloriaJSArray;
   callback, thisArg, element: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -1073,7 +1075,7 @@ function JSArrayFindIndex(const AArgs: array of TFloriaJSValue; AThis: TFloriaJS
 var
   arr: TFloriaJSArray;
   callback, thisArg: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   cbArgs: array[0..2] of TFloriaJSValue;
 begin
   arr := ThisArray(AThis);
@@ -1178,7 +1180,7 @@ end;
 function JSArrayToReversed(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   src, res: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
 begin
   src := MaterializeArrayLike(AThis);
   if src = nil then Exit(JSMakeUndefined());
@@ -1200,14 +1202,14 @@ begin
   if res = nil then Exit(JSMakeUndefined());
   comparator := JSMakeUndefined();
   if Length(AArgs) > 0 then comparator := AArgs[0];
-  JSArraySort([comparator], JSMakeArray(res));
+  JSArraySort(JSArgs1(comparator), JSMakeArray(res));
   Result := JSMakeArray(res);
 end;
 
 function JSArrayToSpliced(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   res: TFloriaJSArray;
-  start, deleteCount, i: Integer;
+  start, deleteCount, i: Int32;
   spliceArgs: array of TFloriaJSValue;
 begin
   res := MaterializeArrayLike(AThis);
@@ -1237,7 +1239,7 @@ end;
 function JSArrayWith(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   res: TFloriaJSArray;
-  idx, len: Integer;
+  idx, len: Int32;
   heap: TFloriaJSHeap;
 begin
   res := MaterializeArrayLike(AThis);
@@ -1263,7 +1265,7 @@ function JSArrayReduce(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSVal
 var
   arr: TFloriaJSArray;
   callback, accumulator: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   hasAccumulator: Boolean;
   cbArgs: array[0..3] of TFloriaJSValue;
 begin
@@ -1312,7 +1314,7 @@ function JSArrayReduceRight(const AArgs: array of TFloriaJSValue; AThis: TFloria
 var
   arr: TFloriaJSArray;
   callback, accumulator: TFloriaJSValue;
-  i: Integer;
+  i: Int32;
   hasAccumulator: Boolean;
   cbArgs: array[0..3] of TFloriaJSValue;
 begin
@@ -1363,7 +1365,7 @@ begin
 end;
 
 function MaybeMap(AHeap: TFloriaJSHeap; const AMapFn, AMapThis, AItem: TFloriaJSValue;
-  AIndex: Integer): TFloriaJSValue;
+  AIndex: Int32): TFloriaJSValue;
 var
   cbArgs: array[0..1] of TFloriaJSValue;
 begin
@@ -1379,7 +1381,7 @@ var
   heap: TFloriaJSHeap;
   res: TFloriaJSArray;
   source, mapFn, mapThis, item: TFloriaJSValue;
-  i, len: Integer;
+  i, len: Int32;
   obj: TFloriaJSObject;
   iter: TFloriaJSIterator;
 begin
@@ -1431,7 +1433,7 @@ function JSArrayOf(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue):
 var
   heap: TFloriaJSHeap;
   res: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
 begin
   if AThis.IsFunction() then
     heap := AThis.AsFunction().Heap
@@ -1448,7 +1450,7 @@ begin
 end;
 
 procedure RegisterMethod(AHeap: TFloriaJSHeap; AProto: TFloriaJSObject;
-  const AName: string; AProc: TFloriaJSNativeProc; ALength: Integer = -1);
+  const AName: string; AProc: TFloriaJSNativeProc; ALength: Int32 = -1);
 var
   fn: TFloriaJSFunction;
 begin
@@ -1509,9 +1511,9 @@ begin
   { Publish the shared array prototype on the constructor, so instanceof and
     Array.prototype access go through the same object the arrays use. }
   arrayObj.SetProperty('prototype', JSMakeObject(proto));
-  { Array.prototype is itself array-like: it has a non-enumerable length and a
-    constructor back-reference. `new Proxy(Object.create(Array.prototype), {})`
-    relies on `"length" in target` walking to this property. }
+  // Array.prototype is itself array-like: it has a non-enumerable length and a
+  // constructor back-reference. `new Proxy(Object.create(Array.prototype), {})`
+  // relies on `"length" in target` walking to this property.
   proto.DefineDataProperty('length', JSMakeNumber(0), True, False, False);
   proto.DefineDataProperty('constructor', JSMakeFunction(arrayObj), True, False, True);
   arrayObj.SetProperty('isArray', JSMakeFunction(AHeap.NewNativeFunction('isArray', @JSArrayIsArray)));

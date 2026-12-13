@@ -12,12 +12,11 @@
 
 unit floria.js.bytecode;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, floria.js.types, floria.js.value;
+  Classes, SysUtils, StrUtils, Generics.Collections, floria.js.types, floria.js.value;
 
 type
   { VM Opcode Enumeration }
@@ -177,14 +176,14 @@ type
   private
     FName: string;
     FCode: array of TFloriaJSInstruction;
-    FCodeCount: Integer;
-    FCodeCapacity: Integer;
+    FCodeCount: Int32;
+    FCodeCapacity: Int32;
     FConstants: array of TFloriaJSValue;
-    FConstCount: Integer;
-    FConstCapacity: Integer;
+    FConstCount: Int32;
+    FConstCapacity: Int32;
     FLocalNames: TStringList;
     FArgNames: TStringList;
-    FSubFunctions: TFPList;
+    FSubFunctions: TList<TFloriaJSBytecode>;
     { One inline property cache per instruction index. The shape token makes
       the cached index valid only while the object's key sequence is unchanged. }
     FPropCacheShape: array of Int64;
@@ -211,8 +210,8 @@ type
     { False when no code in this function can observe the arguments object. }
     FNeedsArguments: Boolean;
     FIsStrict: Boolean;
-    FFunctionLength: Integer;
-    FRefCount: Integer;
+    FFunctionLength: Int32;
+    FRefCount: Int32;
 
     procedure EnsureCodeCapacity();
     procedure EnsureConstCapacity();
@@ -224,48 +223,48 @@ type
     procedure Release();
 
     { Instruction Emission }
-    function  Emit(AOp: TFloriaJSOpcode; AImm: Int32 = 0; ALine: Int32 = 0): Integer;
-    procedure PatchJump(AIndex: Integer; ATarget: Integer);
-    function  CurrentIP(): Integer;
+    function  Emit(AOp: TFloriaJSOpcode; AImm: Int32 = 0; ALine: Int32 = 0): Int32;
+    procedure PatchJump(AIndex: Int32; ATarget: Int32);
+    function  CurrentIP(): Int32;
 
     { Constant Pool }
-    function  AddConstant(const AValue: TFloriaJSValue): Integer;
-    function  AddStringConstant(const AStr: string): Integer;
-    function  AddNumberConstant(ANum: Double): Integer;
-    function  GetConstant(AIndex: Integer): TFloriaJSValue;
-    function  GetConstantCount(): Integer;
+    function  AddConstant(const AValue: TFloriaJSValue): Int32;
+    function  AddStringConstant(const AStr: string): Int32;
+    function  AddNumberConstant(ANum: Float64): Int32;
+    function  GetConstant(AIndex: Int32): TFloriaJSValue;
+    function  GetConstantCount(): Int32;
 
     { Local Variables & Parameters }
-    function  AddLocal(const AName: string): Integer;
-    function  AddNewLocal(const APrefix: string = ''): Integer;
-    function  FindLocal(const AName: string): Integer;
-    function  GetLocalCount(): Integer;
-    function  GetLocalName(AIndex: Integer): string;
+    function  AddLocal(const AName: string): Int32;
+    function  AddNewLocal(const APrefix: string = ''): Int32;
+    function  FindLocal(const AName: string): Int32;
+    function  GetLocalCount(): Int32;
+    function  GetLocalName(AIndex: Int32): string;
 
-    function  AddArgument(const AName: string): Integer;
-    function  GetArgumentCount(): Integer;
-    function  GetArgumentName(AIndex: Integer): string;
+    function  AddArgument(const AName: string): Int32;
+    function  GetArgumentCount(): Int32;
+    function  GetArgumentName(AIndex: Int32): string;
 
     { Sub-function Prototypes }
-    function  AddSubFunction(AFunc: TFloriaJSBytecode): Integer;
-    function  GetSubFunction(AIndex: Integer): TFloriaJSBytecode;
-    function  GetSubFunctionCount(): Integer;
+    function  AddSubFunction(AFunc: TFloriaJSBytecode): Int32;
+    function  GetSubFunction(AIndex: Int32): TFloriaJSBytecode;
+    function  GetSubFunctionCount(): Int32;
 
     { Instruction Access }
-    function  GetInstruction(AIndex: Integer): TFloriaJSInstruction;
-    function  GetInstructionCount(): Integer;
+    function  GetInstruction(AIndex: Int32): TFloriaJSInstruction;
+    function  GetInstructionCount(): Int32;
 
-    function  LookupPropertyCache(AIP: Integer; AShape: Int64;
-      out AIndex: Integer): Boolean;
-    procedure StorePropertyCache(AIP: Integer; AShape: Int64; AIndex: Integer);
-    function  LookupKeyPropertyCache(AIP: Integer; AShape: Int64;
-      const AKey: string; out AIndex: Integer): Boolean;
-    procedure StoreKeyPropertyCache(AIP: Integer; AShape: Int64;
-      const AKey: string; AIndex: Integer);
+    function  LookupPropertyCache(AIP: Int32; AShape: Int64;
+      out AIndex: Int32): Boolean;
+    procedure StorePropertyCache(AIP: Int32; AShape: Int64; AIndex: Int32);
+    function  LookupKeyPropertyCache(AIP: Int32; AShape: Int64;
+      const AKey: string; out AIndex: Int32): Boolean;
+    procedure StoreKeyPropertyCache(AIP: Int32; AShape: Int64;
+      const AKey: string; AIndex: Int32);
 
     { Disassembly / Debug }
     function  Disassemble(): string;
-    function  DisassembleInstruction(AIndex: Integer): string;
+    function  DisassembleInstruction(AIndex: Int32): string;
 
     property Name: string read FName write FName;
     property IsArrow: Boolean read FIsArrow write FIsArrow;
@@ -281,7 +280,7 @@ type
     property IsGenerator: Boolean read FIsGenerator write FIsGenerator;
     property IsStrict: Boolean read FIsStrict write FIsStrict;
     { Number of formal parameters before the first default or rest parameter. }
-    property FunctionLength: Integer read FFunctionLength write FFunctionLength;
+    property FunctionLength: Int32 read FFunctionLength write FFunctionLength;
   end;
 
 function FloriaJSOpcodeToString(AOp: TFloriaJSOpcode): string;
@@ -430,7 +429,7 @@ begin
 
   FLocalNames := TStringList.Create();
   FArgNames := TStringList.Create();
-  FSubFunctions := TFPList.Create();
+  FSubFunctions := TList<TFloriaJSBytecode>.Create();
   FIsArrow := False;
   FIsAsync := False;
   FIsGenerator := False;
@@ -443,21 +442,12 @@ begin
 end;
 
 destructor TFloriaJSBytecode.Destroy();
-var
-  i: Integer;
 begin
   SetLength(FCode, 0);
   SetLength(FConstants, 0);
-  FreeAndNil(FLocalNames);
-  FreeAndNil(FArgNames);
-
-  if FSubFunctions <> nil then
-  begin
-    for i := 0 to FSubFunctions.Count - 1 do
-      TFloriaJSBytecode(FSubFunctions[i]).Release();
-    FreeAndNil(FSubFunctions);
-  end;
-
+  FLocalNames := nil;
+  FArgNames := nil;
+  FSubFunctions := nil;
   inherited Destroy();
 end;
 
@@ -469,8 +459,6 @@ end;
 procedure TFloriaJSBytecode.Release();
 begin
   Dec(FRefCount);
-  if FRefCount <= 0 then
-    Free();
 end;
 
 procedure TFloriaJSBytecode.EnsureCodeCapacity();
@@ -491,7 +479,7 @@ begin
   end;
 end;
 
-function TFloriaJSBytecode.Emit(AOp: TFloriaJSOpcode; AImm: Int32; ALine: Int32): Integer;
+function TFloriaJSBytecode.Emit(AOp: TFloriaJSOpcode; AImm: Int32; ALine: Int32): Int32;
 begin
   EnsureCodeCapacity();
   FCode[FCodeCount].Op := AOp;
@@ -501,20 +489,20 @@ begin
   Inc(FCodeCount);
 end;
 
-procedure TFloriaJSBytecode.PatchJump(AIndex: Integer; ATarget: Integer);
+procedure TFloriaJSBytecode.PatchJump(AIndex: Int32; ATarget: Int32);
 begin
   if (AIndex >= 0) and (AIndex < FCodeCount) then
     FCode[AIndex].Imm := ATarget;
 end;
 
-function TFloriaJSBytecode.CurrentIP(): Integer;
+function TFloriaJSBytecode.CurrentIP(): Int32;
 begin
   Result := FCodeCount;
 end;
 
-function TFloriaJSBytecode.AddConstant(const AValue: TFloriaJSValue): Integer;
+function TFloriaJSBytecode.AddConstant(const AValue: TFloriaJSValue): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   // De-duplicate primitives
   for i := 0 to FConstCount - 1 do
@@ -529,17 +517,17 @@ begin
   Inc(FConstCount);
 end;
 
-function TFloriaJSBytecode.AddStringConstant(const AStr: string): Integer;
+function TFloriaJSBytecode.AddStringConstant(const AStr: string): Int32;
 begin
   Result := AddConstant(JSMakeString(AStr));
 end;
 
-function TFloriaJSBytecode.AddNumberConstant(ANum: Double): Integer;
+function TFloriaJSBytecode.AddNumberConstant(ANum: Float64): Int32;
 begin
   Result := AddConstant(JSMakeNumber(ANum));
 end;
 
-function TFloriaJSBytecode.GetConstant(AIndex: Integer): TFloriaJSValue;
+function TFloriaJSBytecode.GetConstant(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FConstCount) then
     Result := FConstants[AIndex]
@@ -547,12 +535,12 @@ begin
     Result := JSMakeUndefined();
 end;
 
-function TFloriaJSBytecode.GetConstantCount(): Integer;
+function TFloriaJSBytecode.GetConstantCount(): Int32;
 begin
   Result := FConstCount;
 end;
 
-function TFloriaJSBytecode.AddLocal(const AName: string): Integer;
+function TFloriaJSBytecode.AddLocal(const AName: string): Int32;
 begin
   Result := FindLocal(AName);
   if Result >= 0 then Exit;
@@ -560,7 +548,7 @@ begin
   Result := FLocalNames.Add(AName);
 end;
 
-function TFloriaJSBytecode.AddNewLocal(const APrefix: string): Integer;
+function TFloriaJSBytecode.AddNewLocal(const APrefix: string): Int32;
 begin
   if APrefix <> '' then
     Result := FLocalNames.Add(APrefix + '_' + IntToStr(FLocalNames.Count))
@@ -568,17 +556,17 @@ begin
     Result := FLocalNames.Add('$tmp_' + IntToStr(FLocalNames.Count));
 end;
 
-function TFloriaJSBytecode.FindLocal(const AName: string): Integer;
+function TFloriaJSBytecode.FindLocal(const AName: string): Int32;
 begin
   Result := FLocalNames.IndexOf(AName);
 end;
 
-function TFloriaJSBytecode.GetLocalCount(): Integer;
+function TFloriaJSBytecode.GetLocalCount(): Int32;
 begin
   Result := FLocalNames.Count;
 end;
 
-function TFloriaJSBytecode.GetLocalName(AIndex: Integer): string;
+function TFloriaJSBytecode.GetLocalName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FLocalNames.Count) then
     Result := FLocalNames[AIndex]
@@ -586,19 +574,19 @@ begin
     Result := '';
 end;
 
-function TFloriaJSBytecode.AddArgument(const AName: string): Integer;
+function TFloriaJSBytecode.AddArgument(const AName: string): Int32;
 begin
   Result := FArgNames.Add(AName);
   Inc(FFunctionLength);
   AddLocal(AName);
 end;
 
-function TFloriaJSBytecode.GetArgumentCount(): Integer;
+function TFloriaJSBytecode.GetArgumentCount(): Int32;
 begin
   Result := FArgNames.Count;
 end;
 
-function TFloriaJSBytecode.GetArgumentName(AIndex: Integer): string;
+function TFloriaJSBytecode.GetArgumentName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FArgNames.Count) then
     Result := FArgNames[AIndex]
@@ -606,17 +594,18 @@ begin
     Result := '';
 end;
 
-function TFloriaJSBytecode.AddSubFunction(AFunc: TFloriaJSBytecode): Integer;
+function TFloriaJSBytecode.AddSubFunction(AFunc: TFloriaJSBytecode): Int32;
 begin
   { The parent owns a reference to each sub-function, and releases it on
     destroy. Retaining here means a sub-function held elsewhere (a generator's
     saved bytecode, for example) survives the parent's release. }
   if AFunc <> nil then
     AFunc.Retain();
-  Result := FSubFunctions.Add(AFunc);
+  FSubFunctions.Add(AFunc);
+  Result := FSubFunctions.Count - 1;
 end;
 
-function TFloriaJSBytecode.GetSubFunction(AIndex: Integer): TFloriaJSBytecode;
+function TFloriaJSBytecode.GetSubFunction(AIndex: Int32): TFloriaJSBytecode;
 begin
   if (AIndex >= 0) and (AIndex < FSubFunctions.Count) then
     Result := TFloriaJSBytecode(FSubFunctions[AIndex])
@@ -624,12 +613,12 @@ begin
     Result := nil;
 end;
 
-function TFloriaJSBytecode.GetSubFunctionCount(): Integer;
+function TFloriaJSBytecode.GetSubFunctionCount(): Int32;
 begin
   Result := FSubFunctions.Count;
 end;
 
-function TFloriaJSBytecode.GetInstruction(AIndex: Integer): TFloriaJSInstruction;
+function TFloriaJSBytecode.GetInstruction(AIndex: Int32): TFloriaJSInstruction;
 begin
   if (AIndex >= 0) and (AIndex < FCodeCount) then
     Result := FCode[AIndex]
@@ -641,15 +630,15 @@ begin
   end;
 end;
 
-function TFloriaJSBytecode.GetInstructionCount(): Integer;
+function TFloriaJSBytecode.GetInstructionCount(): Int32;
 begin
   Result := FCodeCount;
 end;
 
-function TFloriaJSBytecode.LookupPropertyCache(AIP: Integer; AShape: Int64;
-  out AIndex: Integer): Boolean;
+function TFloriaJSBytecode.LookupPropertyCache(AIP: Int32; AShape: Int64;
+  out AIndex: Int32): Boolean;
 var
-  i, oldLen: Integer;
+  i, oldLen: Int32;
 begin
   AIndex := -1;
   if AIP < 0 then
@@ -667,10 +656,10 @@ begin
     AIndex := FPropCacheIndex[AIP];
 end;
 
-procedure TFloriaJSBytecode.StorePropertyCache(AIP: Integer; AShape: Int64;
-  AIndex: Integer);
+procedure TFloriaJSBytecode.StorePropertyCache(AIP: Int32; AShape: Int64;
+  AIndex: Int32);
 var
-  i, oldLen: Integer;
+  i, oldLen: Int32;
 begin
   if AIP < 0 then
     Exit;
@@ -686,10 +675,10 @@ begin
   FPropCacheIndex[AIP] := AIndex;
 end;
 
-function TFloriaJSBytecode.LookupKeyPropertyCache(AIP: Integer; AShape: Int64;
-  const AKey: string; out AIndex: Integer): Boolean;
+function TFloriaJSBytecode.LookupKeyPropertyCache(AIP: Int32; AShape: Int64;
+  const AKey: string; out AIndex: Int32): Boolean;
 var
-  i, oldLen: Integer;
+  i, oldLen: Int32;
 begin
   AIndex := -1;
   if AIP < 0 then
@@ -709,10 +698,10 @@ begin
     AIndex := FKeyCacheIndex[AIP];
 end;
 
-procedure TFloriaJSBytecode.StoreKeyPropertyCache(AIP: Integer; AShape: Int64;
-  const AKey: string; AIndex: Integer);
+procedure TFloriaJSBytecode.StoreKeyPropertyCache(AIP: Int32; AShape: Int64;
+  const AKey: string; AIndex: Int32);
 var
-  i, oldLen: Integer;
+  i, oldLen: Int32;
 begin
   if AIP < 0 then
     Exit;
@@ -733,7 +722,7 @@ end;
 function TFloriaJSBytecode.Disassemble(): string;
 var
   sb: TStringBuilder;
-  i: Integer;
+  i: Int32;
 begin
   sb := TStringBuilder.Create();
   try
@@ -749,11 +738,11 @@ begin
 
     Result := sb.ToString();
   finally
-    sb.Free();
+    sb := nil;
   end;
 end;
 
-function TFloriaJSBytecode.DisassembleInstruction(AIndex: Integer): string;
+function TFloriaJSBytecode.DisassembleInstruction(AIndex: Int32): string;
 var
   inst: TFloriaJSInstruction;
   opStr, comment: string;

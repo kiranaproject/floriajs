@@ -12,12 +12,11 @@
 
 unit floria.js.stdlib;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.types, floria.js.value, floria.js.env,
+  Classes, SysUtils, StrUtils, Math, floria.js.types, floria.js.value, floria.js.env,
   floria.js.arrays, floria.js.strings, floria.js.objects, floria.js.json,
   floria.js.symbol, floria.js.date, floria.js.uri, floria.js.collections,
   floria.js.number, floria.js.lexer, floria.js.ast, floria.js.parser,
@@ -34,17 +33,17 @@ type
   { Output Logging Callback }
   TFloriaJSLogHandler = procedure(const AMessage: string) of object;
 
-procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap; ALogOutput: TStrings = nil);
+procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap; ALogOutput: TStringList = nil);
 
 implementation
 
 var
-  GLogOutput: TStrings = nil;
+  GLogOutput: TStringList = nil;
 
 { Registers a global built-in function: not a constructor, no `prototype`
   property, a fixed `length`, and a non-enumerable global property. }
 function RegisterGlobalFunction(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap;
-  const AName: string; AProc: TFloriaJSNativeProc; ALength: Integer): TFloriaJSFunction;
+  const AName: string; AProc: TFloriaJSNativeProc; ALength: Int32): TFloriaJSFunction;
 begin
   Result := AHeap.NewNativeFunction(AName, AProc);
   Result.NotConstructable := True;
@@ -56,7 +55,7 @@ end;
 function JoinArgs(const AArgs: array of TFloriaJSValue): string;
 var
   sb: TStringBuilder;
-  i: Integer;
+  i: Int32;
 begin
   if Length(AArgs) = 0 then Exit('');
   sb := TStringBuilder.Create();
@@ -68,7 +67,7 @@ begin
     end;
     Result := sb.ToString();
   finally
-    sb.Free();
+    sb := nil;
   end;
 end;
 
@@ -114,12 +113,12 @@ end;
 
 function JSGlobalNaN(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  Result := JSMakeNumber(NaN);
+  Result := JSMakeNumber(JSNaN());
 end;
 
 function JSGlobalInfinity(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  Result := JSMakeNumber(Infinity);
+  Result := JSMakeNumber(JSInfinity());
 end;
 
 { Registers a Math function: not a constructor, no `prototype`, length 1. }
@@ -137,7 +136,7 @@ end;
 
 function JSNumberConst(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
   if Length(AArgs) = 0 then
     Exit(JSMakeNumber(0));
@@ -145,7 +144,7 @@ begin
   begin
     if JSTryStrToNumber(AArgs[0].StrVal, d) then
       Exit(JSMakeNumber(d));
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
   end;
   Result := JSMakeNumber(AArgs[0].ToNumber());
 end;
@@ -203,75 +202,75 @@ end;
 
 function JSMathAbs(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Abs(AArgs[0].ToNumber()));
 end;
 
 function JSMathAcos(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(ArcCos(AArgs[0].ToNumber()));
 end;
 
 function JSMathAsin(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(ArcSin(AArgs[0].ToNumber()));
 end;
 
 function JSMathAtan(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(ArcTan(AArgs[0].ToNumber()));
 end;
 
 function JSMathAtan2(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) < 2 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) < 2 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(ArcTan2(AArgs[0].ToNumber(), AArgs[1].ToNumber()));
 end;
 
 function JSMathCeil(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Ceil(AArgs[0].ToNumber()));
 end;
 
 function JSMathCos(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Cos(AArgs[0].ToNumber()));
 end;
 
 function JSMathExp(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Exp(AArgs[0].ToNumber()));
 end;
 
 function JSMathFloor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Floor(AArgs[0].ToNumber()));
 end;
 
 function JSMathLog(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Ln(AArgs[0].ToNumber()));
 end;
 
 function JSMathMax(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  i: Integer;
-  m, v: Double;
+  i: Int32;
+  m, v: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(-Infinity));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(-JSInfinity()));
   m := AArgs[0].ToNumber();
   for i := 1 to High(AArgs) do
   begin
     v := AArgs[i].ToNumber();
-    if IsNaN(v) then Exit(JSMakeNumber(NaN));
+    if IsNaN(v) then Exit(JSMakeNumber(JSNaN()));
     if v > m then m := v;
   end;
   Result := JSMakeNumber(m);
@@ -279,15 +278,15 @@ end;
 
 function JSMathMin(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  i: Integer;
-  m, v: Double;
+  i: Int32;
+  m, v: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(Infinity));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSInfinity()));
   m := AArgs[0].ToNumber();
   for i := 1 to High(AArgs) do
   begin
     v := AArgs[i].ToNumber();
-    if IsNaN(v) then Exit(JSMakeNumber(NaN));
+    if IsNaN(v) then Exit(JSMakeNumber(JSNaN()));
     if v < m then m := v;
   end;
   Result := JSMakeNumber(m);
@@ -295,7 +294,7 @@ end;
 
 function JSMathPow(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) < 2 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) < 2 then Exit(JSMakeNumber(JSNaN()));
   Result := JSPower(AArgs[0], AArgs[1]);
 end;
 
@@ -306,9 +305,9 @@ end;
 
 function JSMathRound(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  v: Double;
+  v: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   v := AArgs[0].ToNumber();
   { Pascal's Round uses banker's rounding, so 2.5 becomes 2; JavaScript rounds
     halves toward +Infinity. Floor(x + 0.5) is the specified behaviour. }
@@ -317,27 +316,27 @@ end;
 
 function JSMathSin(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Sin(AArgs[0].ToNumber()));
 end;
 
 function JSMathSqrt(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Sqrt(AArgs[0].ToNumber()));
 end;
 
 function JSMathTan(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Tan(AArgs[0].ToNumber()));
 end;
 
 function JSMathTrunc(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
   if IsNaN(d) or IsInfinite(d) then
     Exit(JSMakeNumber(d));
@@ -349,23 +348,23 @@ end;
 
 function JSMathLog2(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Log2(AArgs[0].ToNumber()));
 end;
 
 function JSMathLog10(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Log10(AArgs[0].ToNumber()));
 end;
 
 function JSMathSign(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) then Exit(JSMakeNumber(NaN));
+  if IsNaN(d) then Exit(JSMakeNumber(JSNaN()));
   if d > 0 then Exit(JSMakeNumber(1));
   if d < 0 then Exit(JSMakeNumber(-1));
   Exit(JSMakeNumber(0));
@@ -373,14 +372,14 @@ end;
 
 function JSMathCbrt(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   Result := JSMakeNumber(Power(AArgs[0].ToNumber(), 1.0 / 3.0));
 end;
 
 function JSMathHypot(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  i: Integer;
-  d, s: Double;
+  i: Int32;
+  d, s: Float64;
 begin
   if Length(AArgs) = 0 then Exit(JSMakeNumber(0));
   s := 0;
@@ -394,29 +393,29 @@ end;
 
 function JSMathImul(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  da, db: Double;
-  a, b: LongInt;
+  da, db: Float64;
+  a, b: Int32;
 begin
   if Length(AArgs) < 2 then Exit(JSMakeNumber(0));
   da := AArgs[0].ToNumber();
   db := AArgs[1].ToNumber();
   if IsNaN(da) or IsInfinite(da) then da := 0;
   if IsNaN(db) or IsInfinite(db) then db := 0;
-  a := LongInt(Cardinal(Trunc(da)));
-  b := LongInt(Cardinal(Trunc(db)));
-  Result := JSMakeNumber(LongInt(a * b));
+  a := Int32(UInt32(Trunc(da)));
+  b := Int32(UInt32(Trunc(db)));
+  Result := JSMakeNumber(Int32(a * b));
 end;
 
 function JSMathClz32(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
-  u: Cardinal;
-  n: Integer;
+  d: Float64;
+  u: UInt32;
+  n: Int32;
 begin
   if Length(AArgs) = 0 then Exit(JSMakeNumber(32));
   d := AArgs[0].ToNumber();
   if IsNaN(d) or IsInfinite(d) then d := 0;
-  u := Cardinal(LongInt(Trunc(d)));
+  u := UInt32(Int32(Trunc(d)));
   if u = 0 then Exit(JSMakeNumber(32));
   n := 0;
   if (u and $FFFF0000) = 0 then begin Inc(n, 16); u := u shl 16; end;
@@ -430,27 +429,27 @@ end;
 { Rounds to the nearest IEEE-754 single-precision value. }
 function JSMathFround(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
   if IsNaN(d) or IsInfinite(d) then
     Exit(JSMakeNumber(d));
-  Result := JSMakeNumber(Single(d));
+  Result := JSMakeNumber(Float32(d));
 end;
 
 function JSMathExpm1(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) then Exit(JSMakeNumber(NaN));
+  if IsNaN(d) then Exit(JSMakeNumber(JSNaN()));
   { expm1 preserves the sign of zero and the infinities. }
   if d = 0.0 then Exit(JSMakeNumber(d));
   if IsInfinite(d) then
   begin
-    if d > 0 then Exit(JSMakeNumber(Infinity));
+    if d > 0 then Exit(JSMakeNumber(JSInfinity()));
     Exit(JSMakeNumber(-1));
   end;
   Result := JSMakeNumber(Exp(d) - 1.0);
@@ -458,22 +457,22 @@ end;
 
 function JSMathLog1p(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) or (d < -1.0) then Exit(JSMakeNumber(NaN));
-  if d = -1.0 then Exit(JSMakeNumber(-Infinity));
+  if IsNaN(d) or (d < -1.0) then Exit(JSMakeNumber(JSNaN()));
+  if d = -1.0 then Exit(JSMakeNumber(-JSInfinity()));
   if d = 0.0 then Exit(JSMakeNumber(d));
-  if IsInfinite(d) then Exit(JSMakeNumber(Infinity));
+  if IsInfinite(d) then Exit(JSMakeNumber(JSInfinity()));
   Result := JSMakeNumber(Ln(1.0 + d));
 end;
 
 function JSMathSinh(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
   if IsNaN(d) or IsInfinite(d) then Exit(JSMakeNumber(d));
   if d = 0.0 then Exit(JSMakeNumber(d));
@@ -482,22 +481,22 @@ end;
 
 function JSMathCosh(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) then Exit(JSMakeNumber(NaN));
-  if IsInfinite(d) then Exit(JSMakeNumber(Infinity));
+  if IsNaN(d) then Exit(JSMakeNumber(JSNaN()));
+  if IsInfinite(d) then Exit(JSMakeNumber(JSInfinity()));
   Result := JSMakeNumber(Cosh(d));
 end;
 
 function JSMathTanh(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) then Exit(JSMakeNumber(NaN));
+  if IsNaN(d) then Exit(JSMakeNumber(JSNaN()));
   if IsInfinite(d) then
   begin
     if d > 0 then Exit(JSMakeNumber(1));
@@ -509,9 +508,9 @@ end;
 
 function JSMathAsinh(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
   if IsNaN(d) or IsInfinite(d) then Exit(JSMakeNumber(d));
   if d = 0.0 then Exit(JSMakeNumber(d));
@@ -524,24 +523,24 @@ end;
 
 function JSMathAcosh(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) or (d < 1.0) then Exit(JSMakeNumber(NaN));
-  if IsInfinite(d) then Exit(JSMakeNumber(Infinity));
+  if IsNaN(d) or (d < 1.0) then Exit(JSMakeNumber(JSNaN()));
+  if IsInfinite(d) then Exit(JSMakeNumber(JSInfinity()));
   Result := JSMakeNumber(Ln(d + Sqrt(d * d - 1.0)));
 end;
 
 function JSMathAtanh(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   d := AArgs[0].ToNumber();
-  if IsNaN(d) or (d < -1.0) or (d > 1.0) then Exit(JSMakeNumber(NaN));
-  if d = 1.0 then Exit(JSMakeNumber(Infinity));
-  if d = -1.0 then Exit(JSMakeNumber(-Infinity));
+  if IsNaN(d) or (d < -1.0) or (d > 1.0) then Exit(JSMakeNumber(JSNaN()));
+  if d = 1.0 then Exit(JSMakeNumber(JSInfinity()));
+  if d = -1.0 then Exit(JSMakeNumber(-JSInfinity()));
   if d = 0.0 then Exit(JSMakeNumber(d));
   Result := JSMakeNumber(0.5 * Ln((1.0 + d) / (1.0 - d)));
 end;
@@ -569,8 +568,8 @@ function JSBigIntCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValu
 var
   v, fn, converted: TFloriaJSValue;
   text: string;
-  d: Double;
-  i, start, radix: Integer;
+  d: Float64;
+  i, start, radix: Int32;
 begin
   if Length(AArgs) = 0 then
     raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('TypeError',
@@ -582,7 +581,7 @@ begin
 
   if v.IsBoolean() then
   begin
-    if v.BoolVal then Exit(JSMakeBigInt('1')) else Exit(JSMakeBigInt('0'));
+    if v.GetBoolVal() then Exit(JSMakeBigInt('1')) else Exit(JSMakeBigInt('0'));
   end;
 
   if v.IsNumber() then
@@ -602,16 +601,16 @@ begin
     fn := v.AsObject().GetProperty('valueOf');
     if fn.IsFunction() and (v.ObjVal.Heap <> nil) then
     begin
-      converted := v.ObjVal.Heap.InvokeFunction(fn, [], v);
+      converted := v.ObjVal.Heap.InvokeFunction(fn, JSEmptyArgs(), v);
       if not converted.IsObject() then
-        Exit(JSBigIntCtor([converted], AThis));
+        Exit(JSBigIntCtor(JSArgs1(converted), AThis));
     end;
     fn := v.AsObject().GetProperty('toString');
     if fn.IsFunction() and (v.ObjVal.Heap <> nil) then
     begin
-      converted := v.ObjVal.Heap.InvokeFunction(fn, [], v);
+      converted := v.ObjVal.Heap.InvokeFunction(fn, JSEmptyArgs(), v);
       if not converted.IsObject() then
-        Exit(JSBigIntCtor([converted], AThis));
+        Exit(JSBigIntCtor(JSArgs1(converted), AThis));
     end;
   end;
 
@@ -623,43 +622,44 @@ begin
     text := JSTrimWhitespace(v.StrVal);
     if text = '' then
       Exit(JSMakeBigInt('0'));
-    i := 1;
-    if text[1] in ['+', '-'] then
+    i := 0;
+    if (Length(text) > 0) and ((text[0] = Ord('+')) or (text[0] = Ord('-'))) then
       Inc(i);
-    start := i;
     radix := 10;
-    if (i = 1) and (Length(text) >= 2) and (text[1] = '0') then
-      case text[2] of
-        'x', 'X':
+    if (i = 0) and (Length(text) >= 2) and (text[0] = Ord('0')) then
+      case text[1] of
+        Ord('x'), Ord('X'):
           begin
             radix := 16;
             Inc(i, 2);
           end;
-        'o', 'O':
+        Ord('o'), Ord('O'):
           begin
             radix := 8;
             Inc(i, 2);
           end;
-        'b', 'B':
+        Ord('b'), Ord('B'):
           begin
             radix := 2;
             Inc(i, 2);
           end;
       end;
     start := i;
-    while (i <= Length(text)) and
-      (((radix = 10) and (text[i] in ['0'..'9'])) or
-       ((radix = 16) and (text[i] in ['0'..'9', 'a'..'f', 'A'..'F'])) or
-       ((radix = 8) and (text[i] in ['0'..'7'])) or
-       ((radix = 2) and (text[i] in ['0', '1']))) do
+    while (i < Length(text)) and
+      (((radix = 10) and (text[i] >= Ord('0')) and (text[i] <= Ord('9'))) or
+       ((radix = 16) and (((text[i] >= Ord('0')) and (text[i] <= Ord('9'))) or
+                          ((text[i] >= Ord('a')) and (text[i] <= Ord('f'))) or
+                          ((text[i] >= Ord('A')) and (text[i] <= Ord('F'))))) or
+       ((radix = 8) and (text[i] >= Ord('0')) and (text[i] <= Ord('7'))) or
+       ((radix = 2) and ((text[i] = Ord('0')) or (text[i] = Ord('1'))))) do
       Inc(i);
-    if (i = start) or (i <= Length(text)) then
+    if (i = start) or (i < Length(text)) then
       raise EFloriaJSThrow.Create(JSMakeObject(BigIntConversionError('SyntaxError',
         'Cannot convert ' + text + ' to a BigInt')));
     if radix = 10 then
     begin
-      if text[1] = '+' then
-        Exit(JSMakeBigInt(BigIntNormalize(Copy(text, 2, Length(text) - 1))));
+      if text[0] = Ord('+') then
+        Exit(JSMakeBigInt(BigIntNormalize(Copy(text, 1, Length(text) - 1))));
       Exit(JSMakeBigInt(BigIntNormalize(text)));
     end;
     Exit(JSMakeBigInt(BigIntFromRadix(Copy(text, start, i - start), radix)));
@@ -678,7 +678,7 @@ end;
 function JSFunctionCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   params, body, source: string;
-  i: Integer;
+  i: Int32;
   lexer: TFloriaJSLexer;
   parser: TFloriaJSParser;
   prog: TFloriaJSProgram;
@@ -736,12 +736,12 @@ begin
         code.Release();
       end;
     finally
-      prog.Free();
+      prog := nil;
     end;
   finally
-    comp.Free();
-    parser.Free();
-    lexer.Free();
+    comp := nil;
+    parser := nil;
+    lexer := nil;
   end;
 end;
 
@@ -749,26 +749,47 @@ end;
 { `String.fromCharCode(...codes)` — builds a string from UTF-16 code units. }
 function JSStringFromCharCode(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  i, code: Integer;
-  units: UnicodeString;
+  i, code, nextCode, n: Int32;
+  units: array of UInt16;
+  cp: UInt32;
+  sb: TStringBuilder;
 begin
-  { Build the whole UTF-16 sequence before encoding, so an adjacent
-    high/low surrogate pair becomes one astral code point. Encoding each
-    unit separately would drop both halves. }
-  SetLength(units, Length(AArgs));
-  for i := 0 to Length(AArgs) - 1 do
-  begin
-    code := Trunc(AArgs[i].ToNumber()) and $FFFF;
-    units[i + 1] := WideChar(code);
+  n := Length(AArgs);
+  SetLength(units, n);
+  for i := 0 to n - 1 do
+    units[i] := UInt16(Trunc(AArgs[i].ToNumber()) and $FFFF);
+
+  sb := TStringBuilder.Create();
+  try
+    i := 0;
+    while i < n do
+    begin
+      code := units[i];
+      if (code >= $D800) and (code <= $DBFF) and (i + 1 < n) then
+      begin
+        nextCode := units[i + 1];
+        if (nextCode >= $DC00) and (nextCode <= $DFFF) then
+        begin
+          cp := $10000 + (UInt32(code - $D800) shl 10) + UInt32(nextCode - $DC00);
+          sb.Append(JSUTF16FromCodePoint(cp));
+          Inc(i, 2);
+          Continue;
+        end;
+      end;
+      sb.Append(JSUTF16FromCharCode(UInt32(code)));
+      Inc(i);
+    end;
+    Result := JSMakeString(sb.ToString());
+  finally
+    sb := nil;
   end;
-  Result := JSMakeString(UTF8Encode(units));
 end;
 
 { `String.fromCodePoint(...points)` — builds a string from Unicode code points,
   encoding anything above the BMP as a surrogate pair. }
 function JSStringFromCodePoint(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  i: Integer;
+  i: Int32;
   cp: Int64;
   sb: string;
 begin
@@ -778,7 +799,7 @@ begin
     cp := Trunc(AArgs[i].ToNumber());
     if (cp < 0) or (cp > $10FFFF) then
       raise EFloriaJSThrow.Create(JSMakeString('RangeError: Invalid code point ' + IntToStr(cp)));
-    sb := sb + JSUTF16FromCodePoint(LongWord(cp));
+    sb := sb + JSUTF16FromCodePoint(UInt32(cp));
   end;
   Result := JSMakeString(sb);
 end;
@@ -786,24 +807,21 @@ end;
 function JSParseInt(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s: string;
-  radixVal: Double;
-  radix: Integer;
-  i: Integer;
-  sign: Integer;
-  n: Double;
-  c: Char;
-  digit: Integer;
+  radixVal: Float64;
+  radix, i, sign, digit: Int32;
+  n: Float64;
+  c: Byte;
   hasDigits: Boolean;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   s := JSTrimWhitespace(JSToString(AArgs[0]));
-  if s = '' then Exit(JSMakeNumber(NaN));
+  if s = '' then Exit(JSMakeNumber(JSNaN()));
 
   sign := 1;
-  i := 1;
-  if s[1] = '+' then
+  i := 0;
+  if s[0] = Ord('+') then
     Inc(i)
-  else if s[1] = '-' then
+  else if s[0] = Ord('-') then
   begin
     sign := -1;
     Inc(i);
@@ -819,29 +837,32 @@ begin
 
   if (radix = 0) or (radix = 16) then
   begin
-    if (i + 1 <= Length(s)) and (s[i] = '0') and ((s[i + 1] = 'x') or (s[i + 1] = 'X')) then
+    if (i + 1 < Length(s)) and (s[i] = Ord('0')) and
+       ((s[i + 1] = Ord('x')) or (s[i + 1] = Ord('X'))) then
     begin
       radix := 16;
-      i := i + 2;
+      Inc(i, 2);
     end
     else if radix = 0 then
       radix := 10;
   end;
 
   if (radix < 2) or (radix > 36) then
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
 
   { Accumulate as a Double: an Int64 overflows past 2^63, and the result is a
     Number anyway. Integers up to 2^53 stay exact. }
   n := 0.0;
   hasDigits := False;
-  while i <= Length(s) do
+  while i < Length(s) do
   begin
-    c := UpCase(s[i]);
-    if (c >= '0') and (c <= '9') then
-      digit := Ord(c) - Ord('0')
-    else if (c >= 'A') and (c <= 'Z') then
-      digit := Ord(c) - Ord('A') + 10
+    c := s[i];
+    if (c >= Ord('0')) and (c <= Ord('9')) then
+      digit := c - Ord('0')
+    else if (c >= Ord('A')) and (c <= Ord('Z')) then
+      digit := c - Ord('A') + 10
+    else if (c >= Ord('a')) and (c <= Ord('z')) then
+      digit := c - Ord('a') + 10
     else
       Break;
 
@@ -854,7 +875,7 @@ begin
   end;
 
   if not hasDigits then
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
 
   Result := JSMakeNumber(sign * n);
 end;
@@ -862,40 +883,40 @@ end;
 function JSParseFloat(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   s, part: string;
-  d: Double;
-  i, j: Integer;
+  d: Float64;
+  i, j: Int32;
   hasInt, hasFrac: Boolean;
 begin
-  if Length(AArgs) = 0 then Exit(JSMakeNumber(NaN));
+  if Length(AArgs) = 0 then Exit(JSMakeNumber(JSNaN()));
   s := JSTrimWhitespace(JSToString(AArgs[0]));
-  if s = '' then Exit(JSMakeNumber(NaN));
+  if s = '' then Exit(JSMakeNumber(JSNaN()));
 
-  i := 1;
-  if (i <= Length(s)) and ((s[i] = '+') or (s[i] = '-')) then
+  i := 0;
+  if (i < Length(s)) and ((s[i] = Ord('+')) or (s[i] = Ord('-'))) then
     Inc(i);
 
   { Infinity is a complete StrDecimalLiteral. }
   if Copy(s, i, 8) = 'Infinity' then
   begin
-    if s[1] = '-' then
-      Exit(JSMakeNumber(-Infinity));
-    Exit(JSMakeNumber(Infinity));
+    if s[0] = Ord('-') then
+      Exit(JSMakeNumber(-JSInfinity()));
+    Exit(JSMakeNumber(JSInfinity()));
   end;
 
   { Scan the longest prefix that is a StrDecimalLiteral: digits, an optional
     fraction, and an optional exponent whose digits are present. }
   hasInt := False;
-  while (i <= Length(s)) and (s[i] >= '0') and (s[i] <= '9') do
+  while (i < Length(s)) and (s[i] >= Ord('0')) and (s[i] <= Ord('9')) do
   begin
     hasInt := True;
     Inc(i);
   end;
 
   hasFrac := False;
-  if (i <= Length(s)) and (s[i] = '.') then
+  if (i < Length(s)) and (s[i] = Ord('.')) then
   begin
     Inc(i);
-    while (i <= Length(s)) and (s[i] >= '0') and (s[i] <= '9') do
+    while (i < Length(s)) and (s[i] >= Ord('0')) and (s[i] <= Ord('9')) do
     begin
       hasFrac := True;
       Inc(i);
@@ -903,26 +924,26 @@ begin
   end;
 
   if not (hasInt or hasFrac) then
-    Exit(JSMakeNumber(NaN));
+    Exit(JSMakeNumber(JSNaN()));
 
-  if (i <= Length(s)) and ((s[i] = 'e') or (s[i] = 'E')) then
+  if (i < Length(s)) and ((s[i] = Ord('e')) or (s[i] = Ord('E'))) then
   begin
     j := i + 1;
-    if (j <= Length(s)) and ((s[j] = '+') or (s[j] = '-')) then
+    if (j < Length(s)) and ((s[j] = Ord('+')) or (s[j] = Ord('-'))) then
       Inc(j);
-    if (j <= Length(s)) and (s[j] >= '0') and (s[j] <= '9') then
+    if (j < Length(s)) and (s[j] >= Ord('0')) and (s[j] <= Ord('9')) then
     begin
-      while (j <= Length(s)) and (s[j] >= '0') and (s[j] <= '9') do
+      while (j < Length(s)) and (s[j] >= Ord('0')) and (s[j] <= Ord('9')) do
         Inc(j);
       i := j;
     end;
   end;
 
-  part := Copy(s, 1, i - 1);
+  part := Copy(s, 0, i);
   if JSTryStrToNumber(part, d) then
     Result := JSMakeNumber(d)
   else
-    Result := JSMakeNumber(NaN);
+    Result := JSMakeNumber(JSNaN());
 end;
 
 function JSQueueMicrotask(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
@@ -956,14 +977,14 @@ type
   end;
 
 function CloneValue(AHeap: TFloriaJSHeap; const AValue: TFloriaJSValue;
-  var ASeen: array of TCloneEntry; var ACount: Integer): TFloriaJSValue;
+  var ASeen: array of TCloneEntry; var ACount: Int32): TFloriaJSValue;
 var
   obj, cloneObj: TFloriaJSObject;
   arr, cloneArr: TFloriaJSArray;
   map, cloneMap: TFloriaJSMap;
   setObj, cloneSet: TFloriaJSSet;
   re, cloneRe: TFloriaJSRegExp;
-  i: Integer;
+  i: Int32;
   dateMs: TFloriaJSValue;
 begin
   if not AValue.IsObject() then
@@ -1060,7 +1081,7 @@ function JSStructuredClone(const AArgs: array of TFloriaJSValue; AThis: TFloriaJ
 var
   heap: TFloriaJSHeap;
   seen: array of TCloneEntry;
-  count: Integer;
+  count: Int32;
 begin
   heap := JSActiveRealmHeap();
   if heap = nil then
@@ -1080,7 +1101,7 @@ end;
 
 function JSIsFinite(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  d: Double;
+  d: Float64;
 begin
   if Length(AArgs) = 0 then Exit(JSMakeBoolean(False));
   d := AArgs[0].ToNumber();
@@ -1106,13 +1127,13 @@ begin
   Result := heap.EvaluateSource(AArgs[0].StrVal);
 end;
 
-procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap; ALogOutput: TStrings);
+procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap; ALogOutput: TStringList);
 var
   consoleObj, mathObj, promiseObj, globalObj: TFloriaJSObject;
   promiseCtor, bigIntFn, methodFn, booleanObj, aggErrCtor: TFloriaJSFunction;
   numberObj, stringObj, funcObj, evalObj: TFloriaJSFunction;
   errCtor, typeErrCtor, rangeErrCtor, refErrCtor, syntaxErrCtor: TFloriaJSFunction;
-  i: Integer;
+  i: Int32;
 begin
   if (AEnv = nil) or (AHeap = nil) then Exit;
 
@@ -1289,8 +1310,8 @@ begin
   AEnv.Define('isFinite', JSMakeFunction(AHeap.NewNativeFunction('isFinite', @JSIsFinite)));
   RegisterGlobalFunction(AEnv, AHeap, 'queueMicrotask', @JSQueueMicrotask, 1);
   RegisterGlobalFunction(AEnv, AHeap, 'structuredClone', @JSStructuredClone, 1);
-  AEnv.Define('NaN', JSMakeNumber(NaN));
-  AEnv.Define('Infinity', JSMakeNumber(Infinity));
+  AEnv.Define('NaN', JSMakeNumber(JSNaN()));
+  AEnv.Define('Infinity', JSMakeNumber(JSInfinity()));
   AEnv.Define('undefined', JSMakeUndefined());
 
   // 6. Number constructor and static methods
@@ -1306,9 +1327,9 @@ begin
   numberObj.DefineDataProperty('isSafeInteger', JSMakeFunction(methodFn), True, False, True);
   numberObj.SetProperty('parseInt', JSMakeFunction(AHeap.NewNativeFunction('parseInt', @JSParseInt)));
   numberObj.SetProperty('parseFloat', JSMakeFunction(AHeap.NewNativeFunction('parseFloat', @JSParseFloat)));
-  numberObj.SetProperty('NaN', JSMakeNumber(NaN));
-  numberObj.SetProperty('POSITIVE_INFINITY', JSMakeNumber(Infinity));
-  numberObj.SetProperty('NEGATIVE_INFINITY', JSMakeNumber(-Infinity));
+  numberObj.SetProperty('NaN', JSMakeNumber(JSNaN()));
+  numberObj.SetProperty('POSITIVE_INFINITY', JSMakeNumber(JSInfinity()));
+  numberObj.SetProperty('NEGATIVE_INFINITY', JSMakeNumber(-JSInfinity()));
   numberObj.SetProperty('MAX_VALUE', JSMakeNumber(1.7976931348623157e+308));
   numberObj.SetProperty('MIN_VALUE', JSMakeNumber(5e-324));
   numberObj.SetProperty('MAX_SAFE_INTEGER', JSMakeNumber(9007199254740991.0));
@@ -1371,4 +1392,7 @@ begin
   end;
 end;
 
+finalization
+  GSharedStdLibHeap := nil;
+  GLogOutput := nil;
 end.

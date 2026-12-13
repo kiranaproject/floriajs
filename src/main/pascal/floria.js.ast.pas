@@ -12,12 +12,11 @@
 
 unit floria.js.ast;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, floria.js.lexer, floria.js.types;
+  Classes, SysUtils, Generics.Collections, floria.js.lexer, floria.js.types;
 
 type
   { Forward Declarations }
@@ -29,13 +28,13 @@ type
   { Base AST Node }
   TFloriaJSASTNode = class
   private
-    FLine: Integer;
-    FColumn: Integer;
-    FRefCount: Integer;
-    FSourceStart: Integer;
-    FSourceEnd: Integer;
+    FLine: Int32;
+    FColumn: Int32;
+    FRefCount: Int32;
+    FSourceStart: Int32;
+    FSourceEnd: Int32;
   public
-    constructor Create(ALine, AColumn: Integer);
+    constructor Create(ALine, AColumn: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); virtual; abstract;
@@ -48,13 +47,13 @@ type
     procedure Retain;
     procedure Release;
 
-    property Line: Integer read FLine write FLine;
-    property Column: Integer read FColumn write FColumn;
+    property Line: Int32 read FLine write FLine;
+    property Column: Int32 read FColumn write FColumn;
     { The byte span of the node in the original source, when the parser recorded
       it. Used by `Function.prototype.toString`. }
-    property SourceStart: Integer read FSourceStart write FSourceStart;
-    property SourceEnd: Integer read FSourceEnd write FSourceEnd;
-    property RefCount: Integer read FRefCount;
+    property SourceStart: Int32 read FSourceStart write FSourceStart;
+    property SourceEnd: Int32 read FSourceEnd write FSourceEnd;
+    property RefCount: Int32 read FRefCount;
   end;
 
   { Base Expression Node }
@@ -74,23 +73,23 @@ type
   private
     FValueType: TFloriaJSType;
     FStringVal: string;
-    FNumberVal: Double;
+    FNumberVal: Float64;
     FBoolVal: Boolean;
     FIsLegacyOctal: Boolean;
     FIsLegacyOctalEscape: Boolean;
   public
-    constructor CreateNumber(ANum: Double; ALine, ACol: Integer);
-    constructor CreateBigInt(const ADigits: string; ALine, ACol: Integer);
-    constructor CreateString(const AStr: string; ALine, ACol: Integer);
-    constructor CreateBoolean(ABool: Boolean; ALine, ACol: Integer);
-    constructor CreateNull(ALine, ACol: Integer);
-    constructor CreateUndefined(ALine, ACol: Integer);
+    constructor CreateNumber(ANum: Float64; ALine, ACol: Int32);
+    constructor CreateBigInt(const ADigits: string; ALine, ACol: Int32);
+    constructor CreateString(const AStr: string; ALine, ACol: Int32);
+    constructor CreateBoolean(ABool: Boolean; ALine, ACol: Int32);
+    constructor CreateNull(ALine, ACol: Int32);
+    constructor CreateUndefined(ALine, ACol: Int32);
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
     property ValueType: TFloriaJSType read FValueType;
     property StringVal: string read FStringVal;
-    property NumberVal: Double read FNumberVal;
+    property NumberVal: Float64 read FNumberVal;
     property IsLegacyOctal: Boolean read FIsLegacyOctal write FIsLegacyOctal;
     property IsLegacyOctalEscape: Boolean read FIsLegacyOctalEscape write FIsLegacyOctalEscape;
     property BoolVal: Boolean read FBoolVal;
@@ -101,7 +100,7 @@ type
   private
     FName: string;
   public
-    constructor Create(const AName: string; ALine, ACol: Integer);
+    constructor Create(const AName: string; ALine, ACol: Int32);
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -115,7 +114,7 @@ type
     FOperand: TFloriaJSExprNode;
     FIsPrefix: Boolean;
   public
-    constructor Create(AOp: TFloriaJSTokenKind; AOperand: TFloriaJSExprNode; AIsPrefix: Boolean; ALine, ACol: Integer);
+    constructor Create(AOp: TFloriaJSTokenKind; AOperand: TFloriaJSExprNode; AIsPrefix: Boolean; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -133,7 +132,7 @@ type
     FOperator: TFloriaJSTokenKind;
     FRight: TFloriaJSExprNode;
   public
-    constructor Create(ALeft: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; ARight: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(ALeft: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; ARight: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -154,7 +153,7 @@ type
     FConsequent: TFloriaJSExprNode;
     FAlternate: TFloriaJSExprNode;
   public
-    constructor Create(ACond, AConsequent, AAlternate: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(ACond, AConsequent, AAlternate: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -171,7 +170,7 @@ type
     FOperator: TFloriaJSTokenKind;
     FValue: TFloriaJSExprNode;
   public
-    constructor Create(ATarget: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; AValue: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(ATarget: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; AValue: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -195,8 +194,8 @@ type
     FIsOptional: Boolean;
     FIsPrivate: Boolean;
   public
-    constructor CreateNamed(ATarget: TFloriaJSExprNode; const APropName: string; ALine, ACol: Integer; AIsOptional: Boolean = False);
-    constructor CreateComputed(ATarget, APropExpr: TFloriaJSExprNode; ALine, ACol: Integer; AIsOptional: Boolean = False);
+    constructor CreateNamed(ATarget: TFloriaJSExprNode; const APropName: string; ALine, ACol: Int32; AIsOptional: Boolean = False);
+    constructor CreateComputed(ATarget, APropExpr: TFloriaJSExprNode; ALine, ACol: Int32; AIsOptional: Boolean = False);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -215,21 +214,21 @@ type
   TFloriaJSCallExpr = class(TFloriaJSExprNode)
   private
     FCallee: TFloriaJSExprNode;
-    FArguments: TFPList;
+    FArguments: TList<TFloriaJSExprNode>;
     FIsNew: Boolean;
     FIsOptional: Boolean;
   public
-    constructor Create(ACallee: TFloriaJSExprNode; ALine, ACol: Integer; AIsNew: Boolean = False; AIsOptional: Boolean = False);
+    constructor Create(ACallee: TFloriaJSExprNode; ALine, ACol: Int32; AIsNew: Boolean = False; AIsOptional: Boolean = False);
     destructor Destroy(); override;
 
     procedure AddArgument(AArg: TFloriaJSExprNode);
-    function  GetArgumentCount(): Integer;
-    function  GetArgument(AIndex: Integer): TFloriaJSExprNode;
+    function  GetArgumentCount(): Int32;
+    function  GetArgument(AIndex: Int32): TFloriaJSExprNode;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
     property Callee: TFloriaJSExprNode read FCallee;
-    property Arguments: TFPList read FArguments;
+    property Arguments: TList<TFloriaJSExprNode> read FArguments;
     { True when the call constructs a new object with the new operator. }
     property IsNew: Boolean read FIsNew;
     property IsOptional: Boolean read FIsOptional;
@@ -238,18 +237,18 @@ type
   { Array Literal: [1, 2, 3] }
   TFloriaJSArrayExpr = class(TFloriaJSExprNode)
   private
-    FElements: TFPList;
+    FElements: TList<TFloriaJSExprNode>;
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddElement(AElem: TFloriaJSExprNode);
-    function  GetElementCount(): Integer;
-    function  GetElement(AIndex: Integer): TFloriaJSExprNode;
+    function  GetElementCount(): Int32;
+    function  GetElement(AIndex: Int32): TFloriaJSExprNode;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
-    property Elements: TFPList read FElements;
+    property Elements: TList<TFloriaJSExprNode> read FElements;
   end;
 
   { Spread Expression: ...expr }
@@ -257,7 +256,7 @@ type
   private
     FExpression: TFloriaJSExprNode;
   public
-    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
     function  ExtractExpression(): TFloriaJSExprNode;
@@ -269,7 +268,7 @@ type
   private
     FExpression: TFloriaJSExprNode;
   public
-    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
     function  ExtractExpression(): TFloriaJSExprNode;
@@ -291,9 +290,9 @@ type
   TFloriaJSObjectExpr = class(TFloriaJSExprNode)
   private
     FProperties: array of TFloriaJSPropertyEntry;
-    FCount: Integer;
+    FCount: Int32;
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddProperty(const AKey: string; AValue: TFloriaJSExprNode);
@@ -301,11 +300,11 @@ type
     procedure AddSpreadProperty(ASpreadExpr: TFloriaJSExprNode);
     procedure AddGetter(const AKey: string; AGetter: TFloriaJSExprNode; AKeyExpr: TFloriaJSExprNode = nil);
     procedure AddSetter(const AKey: string; ASetter: TFloriaJSExprNode; AKeyExpr: TFloriaJSExprNode = nil);
-    function  GetPropertyCount(): Integer;
-    function  GetPropertyKey(AIndex: Integer): string;
-    function  GetPropertyValue(AIndex: Integer): TFloriaJSExprNode;
-    function  GetPropertyKeyExpr(AIndex: Integer): TFloriaJSExprNode;
-    function  GetPropertyKind(AIndex: Integer): TFloriaJSPropertyKind;
+    function  GetPropertyCount(): Int32;
+    function  GetPropertyKey(AIndex: Int32): string;
+    function  GetPropertyValue(AIndex: Int32): TFloriaJSExprNode;
+    function  GetPropertyKeyExpr(AIndex: Int32): TFloriaJSExprNode;
+    function  GetPropertyKind(AIndex: Int32): TFloriaJSPropertyKind;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
   end;
@@ -315,13 +314,14 @@ type
   private
     FName: string;
     FParameters: TStringList;
+    FParamDefaults: TList<TFloriaJSExprNode>;
     FBody: TFloriaJSStmtNode;
     FIsArrow: Boolean;
     FIsAsync: Boolean;
     FIsGenerator: Boolean;
     FSourceText: string;
   public
-    constructor Create(const AName: string; AIsArrow: Boolean; ALine, ACol: Integer; AIsAsync: Boolean = False);
+    constructor Create(const AName: string; AIsArrow: Boolean; ALine, ACol: Int32; AIsAsync: Boolean = False);
     destructor Destroy(); override;
 
     procedure AddParameter(const AParamName: string; ADefaultExpr: TFloriaJSExprNode = nil);
@@ -332,6 +332,7 @@ type
 
     property Name: string read FName write FName;
     property Parameters: TStringList read FParameters;
+    property ParamDefaults: TList<TFloriaJSExprNode> read FParamDefaults;
     property Body: TFloriaJSStmtNode read FBody;
     property IsArrow: Boolean read FIsArrow;
     property IsAsync: Boolean read FIsAsync write FIsAsync;
@@ -349,7 +350,7 @@ type
   private
     FExpression: TFloriaJSExprNode;
   public
-    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -369,17 +370,17 @@ type
   private
     FKind: TFloriaJSTokenKind; { tkLet, tkConst, tkVar }
     FDeclarators: array of TFloriaJSVarDeclarator;
-    FCount: Integer;
+    FCount: Int32;
   public
-    constructor Create(AKind: TFloriaJSTokenKind; ALine, ACol: Integer);
+    constructor Create(AKind: TFloriaJSTokenKind; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddDeclarator(const AName: string; AInit: TFloriaJSExprNode);
     procedure AddDestructDeclarator(APattern: TFloriaJSExprNode; AInit: TFloriaJSExprNode);
-    function  GetDeclaratorCount(): Integer;
-    function  GetDeclaratorName(AIndex: Integer): string;
-    function  GetDeclaratorPattern(AIndex: Integer): TFloriaJSExprNode;
-    function  GetDeclaratorInit(AIndex: Integer): TFloriaJSExprNode;
+    function  GetDeclaratorCount(): Int32;
+    function  GetDeclaratorName(AIndex: Int32): string;
+    function  GetDeclaratorPattern(AIndex: Int32): TFloriaJSExprNode;
+    function  GetDeclaratorInit(AIndex: Int32): TFloriaJSExprNode;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -389,18 +390,18 @@ type
   // Block Statement: { stmt1; stmt2; }
   TFloriaJSBlockStmt = class(TFloriaJSStmtNode)
   private
-    FStatements: TFPList;
+    FStatements: TList<TFloriaJSStmtNode>;
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddStatement(AStmt: TFloriaJSStmtNode);
-    function  GetStatementCount(): Integer;
-    function  GetStatement(AIndex: Integer): TFloriaJSStmtNode;
+    function  GetStatementCount(): Int32;
+    function  GetStatement(AIndex: Int32): TFloriaJSStmtNode;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
-    property Statements: TFPList read FStatements;
+    property Statements: TList<TFloriaJSStmtNode> read FStatements;
   end;
 
   { If Statement: if (cond) thenStmt else elseStmt }
@@ -410,7 +411,7 @@ type
     FConsequent: TFloriaJSStmtNode;
     FAlternate: TFloriaJSStmtNode;
   public
-    constructor Create(ACond: TFloriaJSExprNode; AConsequent: TFloriaJSStmtNode; AAlternate: TFloriaJSStmtNode; ALine, ACol: Integer);
+    constructor Create(ACond: TFloriaJSExprNode; AConsequent: TFloriaJSStmtNode; AAlternate: TFloriaJSStmtNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -425,7 +426,7 @@ type
   private
     FArgument: TFloriaJSExprNode;
   public
-    constructor Create(AArg: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(AArg: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -441,7 +442,7 @@ type
     FIsDoWhile: Boolean;
     FLabel: string;
   public
-    constructor Create(ACond: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; AIsDoWhile: Boolean; ALine, ACol: Integer);
+    constructor Create(ACond: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; AIsDoWhile: Boolean; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -461,7 +462,7 @@ type
     FBody: TFloriaJSStmtNode;
     FLabel: string;
   public
-    constructor Create(AInit: TFloriaJSASTNode; ATest, AUpdate: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+    constructor Create(AInit: TFloriaJSASTNode; ATest, AUpdate: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -487,7 +488,7 @@ type
       `for (const [k, v] of map)`. VarName is empty in that case. }
     FPattern: TFloriaJSExprNode;
   public
-    constructor Create(AVarKind: TFloriaJSTokenKind; const AVarName: string; AIsOf: Boolean; AIterable: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+    constructor Create(AVarKind: TFloriaJSTokenKind; const AVarName: string; AIsOf: Boolean; AIterable: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -506,38 +507,38 @@ type
   TFloriaJSSwitchCase = class
   private
     FTest: TFloriaJSExprNode; { nil for the default clause }
-    FBody: TFPList;
+    FBody: TList<TFloriaJSStmtNode>;
     FIsDefault: Boolean;
   public
     constructor Create(ATest: TFloriaJSExprNode; AIsDefault: Boolean);
     destructor Destroy(); override;
 
     procedure AddStatement(AStmt: TFloriaJSStmtNode);
-    function  GetStatementCount(): Integer;
-    function  GetStatement(AIndex: Integer): TFloriaJSStmtNode;
+    function  GetStatementCount(): Int32;
+    function  GetStatement(AIndex: Int32): TFloriaJSStmtNode;
 
     property Test: TFloriaJSExprNode read FTest;
     property IsDefault: Boolean read FIsDefault;
-    property Body: TFPList read FBody;
+    property Body: TList<TFloriaJSStmtNode> read FBody;
   end;
 
   { Switch Statement: switch (expr) with case and default clauses }
   TFloriaJSSwitchStmt = class(TFloriaJSStmtNode)
   private
     FDiscriminant: TFloriaJSExprNode;
-    FCases: TFPList;
+    FCases: TList<TFloriaJSSwitchCase>;
   public
-    constructor Create(ADiscriminant: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(ADiscriminant: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddCase(ACase: TFloriaJSSwitchCase);
-    function  GetCaseCount(): Integer;
-    function  GetCase(AIndex: Integer): TFloriaJSSwitchCase;
+    function  GetCaseCount(): Int32;
+    function  GetCase(AIndex: Int32): TFloriaJSSwitchCase;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
     property Discriminant: TFloriaJSExprNode read FDiscriminant;
-    property Cases: TFPList read FCases;
+    property Cases: TList<TFloriaJSSwitchCase> read FCases;
   end;
 
   { Try Statement: try block with an optional catch and finally clause }
@@ -548,7 +549,7 @@ type
     FCatchBlock: TFloriaJSBlockStmt;
     FFinallyBlock: TFloriaJSBlockStmt;
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure SetBlock(ABlock: TFloriaJSBlockStmt);
@@ -568,7 +569,7 @@ type
   private
     FExpression: TFloriaJSExprNode;
   public
-    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -576,24 +577,23 @@ type
     property Expression: TFloriaJSExprNode read FExpression;
   end;
 
-  { Tagged template: tag`a${b}c`
-
-    The tag receives the cooked strings array (with a `raw` property holding the
-    raw text) followed by the substitution values. }
+  // Tagged template: tag`a${b}c`
+  // The tag receives the cooked strings array (with a `raw` property holding the
+  // raw text) followed by the substitution values.
   TFloriaJSTaggedTemplateExpr = class(TFloriaJSExprNode)
   private
     FTag: TFloriaJSExprNode;
     FCooked: TStringList;
     FRaw: TStringList;
-    FExprs: TList;
+    FExprs: TList<TFloriaJSExprNode>;
   public
-    constructor Create(ATag: TFloriaJSExprNode; ALine, ACol: Integer);
+    constructor Create(ATag: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddPart(const ACooked, ARaw: string);
     procedure AddExpression(AExpr: TFloriaJSExprNode);
-    function  GetExpressionCount(): Integer;
-    function  GetExpression(AIndex: Integer): TFloriaJSExprNode;
+    function  GetExpressionCount(): Int32;
+    function  GetExpression(AIndex: Int32): TFloriaJSExprNode;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -604,7 +604,7 @@ type
 
   { One member of a class body. }
   TFloriaJSClassMemberKind = (fjcmMethod, fjcmGetter, fjcmSetter, fjcmField,
-    { A `static { ... }` initializer block. It has a function body and no name. }
+    // A `static { ... }` initializer block. It has a function body and no name.
     fjcmStaticBlock);
 
   TFloriaJSClassMember = class
@@ -620,11 +620,11 @@ type
     FNameExpr: TFloriaJSExprNode;
     FFunction: TFloriaJSFunctionExpr;
     FInitializer: TFloriaJSExprNode;
-    FLine: Integer;
-    FColumn: Integer;
+    FLine: Int32;
+    FColumn: Int32;
   public
     constructor Create(const AName: string; AKind: TFloriaJSClassMemberKind;
-      AIsStatic: Boolean; AFunc: TFloriaJSFunctionExpr; ALine, ACol: Integer);
+      AIsStatic: Boolean; AFunc: TFloriaJSFunctionExpr; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     property Name: string read FName;
@@ -637,30 +637,30 @@ type
     property NameExpr: TFloriaJSExprNode read FNameExpr write FNameExpr;
     property Function_: TFloriaJSFunctionExpr read FFunction;
     property Initializer: TFloriaJSExprNode read FInitializer write FInitializer;
-    property Line: Integer read FLine write FLine;
-    property Column: Integer read FColumn write FColumn;
+    property Line: Int32 read FLine write FLine;
+    property Column: Int32 read FColumn write FColumn;
   end;
 
-  { Class declaration or expression: class Name extends Base { ... } }
+  // Class declaration or expression: class Name extends Base { ... }
   TFloriaJSClassNode = class(TFloriaJSExprNode)
   private
     FName: string;
     FSuperClass: TFloriaJSExprNode;
-    FMembers: TList;
+    FMembers: TList<TFloriaJSClassMember>;
     FIsDeclaration: Boolean;
     FSourceText: string;
   public
     constructor Create(const AName: string; ASuperClass: TFloriaJSExprNode;
-      ALine, ACol: Integer);
+      ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddMember(AMember: TFloriaJSClassMember);
-    function  GetMemberCount(): Integer;
-    function  GetMember(AIndex: Integer): TFloriaJSClassMember;
+    function  GetMemberCount(): Int32;
+    function  GetMember(AIndex: Int32): TFloriaJSClassMember;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
-    { Writable so `export default class {}` can infer the name `default`. }
+    // Writable so `export default class {}` can infer the name `default`.
     property Name: string read FName write FName;
     property SuperClass: TFloriaJSExprNode read FSuperClass;
     property IsDeclaration: Boolean read FIsDeclaration write FIsDeclaration;
@@ -674,7 +674,7 @@ type
     check from turning it into a ReferenceError. }
   TFloriaJSDebuggerStmt = class(TFloriaJSStmtNode)
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
   end;
 
@@ -685,7 +685,7 @@ type
     FBody: TFloriaJSStmtNode;
   public
     constructor Create(AObjectExpr: TFloriaJSExprNode; ABody: TFloriaJSStmtNode;
-      ALine, ACol: Integer);
+      ALine, ACol: Int32);
     destructor Destroy(); override;
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
     property ObjectExpr: TFloriaJSExprNode read FObjectExpr;
@@ -697,7 +697,7 @@ type
   private
     FLabel: string;
   public
-    constructor Create(ALine, ACol: Integer; const ALabel: string = '');
+    constructor Create(ALine, ACol: Int32; const ALabel: string = '');
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
     property LabelName: string read FLabel;
   end;
@@ -707,7 +707,7 @@ type
   private
     FLabel: string;
   public
-    constructor Create(ALine, ACol: Integer; const ALabel: string = '');
+    constructor Create(ALine, ACol: Int32; const ALabel: string = '');
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
     property LabelName: string read FLabel;
   end;
@@ -718,7 +718,7 @@ type
     FLabel: string;
     FBody: TFloriaJSStmtNode;
   public
-    constructor Create(const ALabel: string; ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+    constructor Create(const ALabel: string; ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
@@ -732,12 +732,13 @@ type
   private
     FName: string;
     FParameters: TStringList;
+    FParamDefaults: TList<TFloriaJSExprNode>;
     FBody: TFloriaJSBlockStmt;
     FIsAsync: Boolean;
     FIsGenerator: Boolean;
     FSourceText: string;
   public
-    constructor Create(const AName: string; ALine, ACol: Integer; AIsAsync: Boolean = False);
+    constructor Create(const AName: string; ALine, ACol: Int32; AIsAsync: Boolean = False);
     destructor Destroy(); override;
 
     procedure AddParameter(const AParamName: string; ADefaultExpr: TFloriaJSExprNode = nil);
@@ -748,6 +749,7 @@ type
 
     property Name: string read FName;
     property Parameters: TStringList read FParameters;
+    property ParamDefaults: TList<TFloriaJSExprNode> read FParamDefaults;
     property Body: TFloriaJSBlockStmt read FBody;
     property IsAsync: Boolean read FIsAsync;
     property IsGenerator: Boolean read FIsGenerator write FIsGenerator;
@@ -777,19 +779,19 @@ type
   private
     FModuleSpecifier: string;
     FEntries: array of TFloriaJSImportSpecifier;
-    FCount: Integer;
+    FCount: Int32;
     FIsBare: Boolean;
     FAttributeKeys: TStringList;
   public
-    constructor Create(const AModuleSpecifier: string; ALine, ACol: Integer);
+    constructor Create(const AModuleSpecifier: string; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddEntry(const AImportName, ALocalName: string;
       AKind: TFloriaJSImportKind);
-    function  GetEntryCount(): Integer;
-    function  GetEntryImportName(AIndex: Integer): string;
-    function  GetEntryLocalName(AIndex: Integer): string;
-    function  GetEntryKind(AIndex: Integer): TFloriaJSImportKind;
+    function  GetEntryCount(): Int32;
+    function  GetEntryImportName(AIndex: Int32): string;
+    function  GetEntryLocalName(AIndex: Int32): string;
+    function  GetEntryKind(AIndex: Int32): TFloriaJSImportKind;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -797,11 +799,11 @@ type
     property ModuleSpecifier: string read FModuleSpecifier write FModuleSpecifier;
     { True for a side-effect-only import: import "m"; }
     property IsBare: Boolean read FIsBare write FIsBare;
-    { The attribute keys of a `with { ... }` clause. The loader decides whether
-      they describe a representation it can provide. }
+    // The attribute keys of a `with { ... }` clause. The loader decides whether
+    // they describe a representation it can provide.
     procedure AddAttributeKey(const AKey: string);
-    function  GetAttributeKeyCount(): Integer;
-    function  GetAttributeKey(AIndex: Integer): string;
+    function  GetAttributeKeyCount(): Int32;
+    function  GetAttributeKey(AIndex: Int32): string;
   end;
 
   { One (LocalName, ExportName) pair of a local export clause. }
@@ -837,14 +839,14 @@ type
     FDeclaration: TFloriaJSStmtNode;
     FExpression: TFloriaJSExprNode;
     FLocalExports: array of TFloriaJSExportSpecifier;
-    FLocalCount: Integer;
+    FLocalCount: Int32;
     FIndirectExports: array of TFloriaJSIndirectExportSpecifier;
-    FIndirectCount: Integer;
+    FIndirectCount: Int32;
     FStarExports: array of TFloriaJSStarExportSpecifier;
-    FStarCount: Integer;
+    FStarCount: Int32;
     FIsDefault: Boolean;
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure SetDeclaration(ADecl: TFloriaJSStmtNode);
@@ -855,22 +857,22 @@ type
     procedure AddStarExport(const AModuleSpecifier: string;
       const AStarName: string = '');
 
-    function  GetLocalExportCount(): Integer;
-    function  GetLocalExportLocalName(AIndex: Integer): string;
-    function  GetLocalExportExportName(AIndex: Integer): string;
-    function  GetIndirectExportCount(): Integer;
-    function  GetIndirectExportExportName(AIndex: Integer): string;
-    function  GetIndirectExportImportName(AIndex: Integer): string;
-    function  GetIndirectExportModuleSpecifier(AIndex: Integer): string;
-    function  GetStarExportCount(): Integer;
-    function  GetStarExportModuleSpecifier(AIndex: Integer): string;
-    function  GetStarExportName(AIndex: Integer): string;
+    function  GetLocalExportCount(): Int32;
+    function  GetLocalExportLocalName(AIndex: Int32): string;
+    function  GetLocalExportExportName(AIndex: Int32): string;
+    function  GetIndirectExportCount(): Int32;
+    function  GetIndirectExportExportName(AIndex: Int32): string;
+    function  GetIndirectExportImportName(AIndex: Int32): string;
+    function  GetIndirectExportModuleSpecifier(AIndex: Int32): string;
+    function  GetStarExportCount(): Int32;
+    function  GetStarExportModuleSpecifier(AIndex: Int32): string;
+    function  GetStarExportName(AIndex: Int32): string;
 
     { Alias accessors for consumers that read the clause by role. }
-    function  GetLocalExportName(AIndex: Integer): string;
-    function  GetLocalExportAsName(AIndex: Integer): string;
-    function  GetIndirectExportFrom(AIndex: Integer): string;
-    function  GetStarExportFrom(AIndex: Integer): string;
+    function  GetLocalExportName(AIndex: Int32): string;
+    function  GetLocalExportAsName(AIndex: Int32): string;
+    function  GetIndirectExportFrom(AIndex: Int32): string;
+    function  GetStarExportFrom(AIndex: Int32): string;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -882,18 +884,18 @@ type
   { Program / Script Root: Collection of top-level statements }
   TFloriaJSProgram = class(TFloriaJSASTNode)
   private
-    FStatements: TFPList;
+    FStatements: TList<TFloriaJSStmtNode>;
   public
-    constructor Create(ALine, ACol: Integer);
+    constructor Create(ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddStatement(AStmt: TFloriaJSStmtNode);
-    function  GetStatementCount(): Integer;
-    function  GetStatement(AIndex: Integer): TFloriaJSStmtNode;
+    function  GetStatementCount(): Int32;
+    function  GetStatement(AIndex: Int32): TFloriaJSStmtNode;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
-    property Statements: TFPList read FStatements;
+    property Statements: TList<TFloriaJSStmtNode> read FStatements;
   end;
 
   { ────────────────────────────────────────────────────────────────────────── }
@@ -928,8 +930,8 @@ type
   TFloriaFTMLImportEntry = record
     Specifier: string;
     Alias: string;
-    Line: Integer;
-    Column: Integer;
+    Line: Int32;
+    Column: Int32;
   end;
 
   // Declarative Component: Rectangle { width: 100; ... }
@@ -938,18 +940,18 @@ type
     FComponentType: string;
     FId: string;
     FProperties: array of TFloriaFTMLProperty;
-    FPropCount: Integer;
+    FPropCount: Int32;
     FSignals: array of TFloriaFTMLSignal;
-    FSignalCount: Integer;
+    FSignalCount: Int32;
     FSignalDecls: array of TFloriaFTMLSignalDecl;
-    FSignalDeclCount: Integer;
-    FFunctions: TFPList;
-    FChildren: TFPList;
-    FJSImports: TFPList;
+    FSignalDeclCount: Int32;
+    FFunctions: TList<TFloriaJSFunctionDecl>;
+    FChildren: TList<TFloriaFTMLComponent>;
+    FJSImports: TList<TFloriaJSImportDecl>;
     FFTMLImports: array of TFloriaFTMLImportEntry;
-    FFTMLImportCount: Integer;
+    FFTMLImportCount: Int32;
   public
-    constructor Create(const AComponentType: string; ALine, ACol: Integer);
+    constructor Create(const AComponentType: string; ALine, ACol: Int32);
     destructor Destroy(); override;
 
     procedure AddProperty(const AName: string; AExpr: TFloriaJSExprNode);
@@ -960,30 +962,30 @@ type
     procedure AddFunction(AFunc: TFloriaJSFunctionDecl);
     procedure AddChild(AChild: TFloriaFTMLComponent);
     procedure AddJSImport(ADecl: TFloriaJSImportDecl);
-    procedure AddFTMLImport(const ASpecifier, AAlias: string; ALine: Integer = 0; ACol: Integer = 0);
+    procedure AddFTMLImport(const ASpecifier, AAlias: string; ALine: Int32 = 0; ACol: Int32 = 0);
 
-    function  GetPropertyCount(): Integer;
-    function  GetPropertyName(AIndex: Integer): string;
-    function  GetPropertySpec(AIndex: Integer): TFloriaFTMLProperty;
-    function  GetPropertyExpr(AIndex: Integer): TFloriaJSExprNode;
+    function  GetPropertyCount(): Int32;
+    function  GetPropertyName(AIndex: Int32): string;
+    function  GetPropertySpec(AIndex: Int32): TFloriaFTMLProperty;
+    function  GetPropertyExpr(AIndex: Int32): TFloriaJSExprNode;
     function  HasPropertyName(const AName: string): Boolean;
 
-    function  GetSignalCount(): Integer;
-    function  GetSignalName(AIndex: Integer): string;
-    function  GetSignalHandler(AIndex: Integer): TFloriaJSStmtNode;
-    function  GetSignalDeclCount(): Integer;
-    function  GetSignalDecl(AIndex: Integer): TFloriaFTMLSignalDecl;
+    function  GetSignalCount(): Int32;
+    function  GetSignalName(AIndex: Int32): string;
+    function  GetSignalHandler(AIndex: Int32): TFloriaJSStmtNode;
+    function  GetSignalDeclCount(): Int32;
+    function  GetSignalDecl(AIndex: Int32): TFloriaFTMLSignalDecl;
 
-    function  GetFunctionCount(): Integer;
-    function  GetFunction(AIndex: Integer): TFloriaJSFunctionDecl;
+    function  GetFunctionCount(): Int32;
+    function  GetFunction(AIndex: Int32): TFloriaJSFunctionDecl;
 
-    function  GetChildCount(): Integer;
-    function  GetChild(AIndex: Integer): TFloriaFTMLComponent;
+    function  GetChildCount(): Int32;
+    function  GetChild(AIndex: Int32): TFloriaFTMLComponent;
 
-    function  GetJSImportCount(): Integer;
-    function  GetJSImport(AIndex: Integer): TFloriaJSImportDecl;
-    function  GetFTMLImportCount(): Integer;
-    function  GetFTMLImport(AIndex: Integer): TFloriaFTMLImportEntry;
+    function  GetJSImportCount(): Int32;
+    function  GetJSImport(AIndex: Int32): TFloriaJSImportDecl;
+    function  GetFTMLImportCount(): Int32;
+    function  GetFTMLImport(AIndex: Int32): TFloriaFTMLImportEntry;
 
     procedure Accept(AVisitor: IFloriaJSASTVisitor); override;
 
@@ -996,7 +998,6 @@ type
   { ────────────────────────────────────────────────────────────────────────── }
 
   IFloriaJSASTVisitor = interface
-    ['{B9D90618-97F7-410A-9EC2-8E3D78A86CA8}']
     procedure VisitLiteral(ANode: TFloriaJSLiteralExpr);
     procedure VisitIdentifier(ANode: TFloriaJSIdentifierExpr);
     procedure VisitUnary(ANode: TFloriaJSUnaryExpr);
@@ -1041,7 +1042,7 @@ implementation
 
 { TFloriaJSASTNode }
 
-constructor TFloriaJSASTNode.Create(ALine, AColumn: Integer);
+constructor TFloriaJSASTNode.Create(ALine, AColumn: Int32);
 begin
   inherited Create();
   FLine := ALine;
@@ -1066,13 +1067,11 @@ begin
   if Self = nil then
     Exit;
   Dec(FRefCount);
-  if FRefCount <= 0 then
-    Free;
 end;
 
 { TFloriaJSLiteralExpr }
 
-constructor TFloriaJSLiteralExpr.CreateBigInt(const ADigits: string; ALine, ACol: Integer);
+constructor TFloriaJSLiteralExpr.CreateBigInt(const ADigits: string; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FValueType := fjstBigInt;
@@ -1081,7 +1080,7 @@ begin
   FBoolVal := ADigits <> '0';
 end;
 
-constructor TFloriaJSLiteralExpr.CreateNumber(ANum: Double; ALine, ACol: Integer);
+constructor TFloriaJSLiteralExpr.CreateNumber(ANum: Float64; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FValueType := fjstNumber;
@@ -1090,7 +1089,7 @@ begin
   FBoolVal := False;
 end;
 
-constructor TFloriaJSLiteralExpr.CreateString(const AStr: string; ALine, ACol: Integer);
+constructor TFloriaJSLiteralExpr.CreateString(const AStr: string; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FValueType := fjstString;
@@ -1099,7 +1098,7 @@ begin
   FBoolVal := False;
 end;
 
-constructor TFloriaJSLiteralExpr.CreateBoolean(ABool: Boolean; ALine, ACol: Integer);
+constructor TFloriaJSLiteralExpr.CreateBoolean(ABool: Boolean; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FValueType := fjstBoolean;
@@ -1108,7 +1107,7 @@ begin
   FStringVal := '';
 end;
 
-constructor TFloriaJSLiteralExpr.CreateNull(ALine, ACol: Integer);
+constructor TFloriaJSLiteralExpr.CreateNull(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FValueType := fjstNull;
@@ -1117,7 +1116,7 @@ begin
   FBoolVal := False;
 end;
 
-constructor TFloriaJSLiteralExpr.CreateUndefined(ALine, ACol: Integer);
+constructor TFloriaJSLiteralExpr.CreateUndefined(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FValueType := fjstUndefined;
@@ -1133,7 +1132,7 @@ end;
 
 { TFloriaJSIdentifierExpr }
 
-constructor TFloriaJSIdentifierExpr.Create(const AName: string; ALine, ACol: Integer);
+constructor TFloriaJSIdentifierExpr.Create(const AName: string; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FName := AName;
@@ -1146,7 +1145,7 @@ end;
 
 { TFloriaJSUnaryExpr }
 
-constructor TFloriaJSUnaryExpr.Create(AOp: TFloriaJSTokenKind; AOperand: TFloriaJSExprNode; AIsPrefix: Boolean; ALine, ACol: Integer);
+constructor TFloriaJSUnaryExpr.Create(AOp: TFloriaJSTokenKind; AOperand: TFloriaJSExprNode; AIsPrefix: Boolean; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FOperator := AOp;
@@ -1156,7 +1155,7 @@ end;
 
 destructor TFloriaJSUnaryExpr.Destroy();
 begin
-  FreeAndNil(FOperand);
+  FOperand := nil;
   inherited Destroy();
 end;
 
@@ -1167,7 +1166,7 @@ end;
 
 { TFloriaJSBinaryExpr }
 
-constructor TFloriaJSBinaryExpr.Create(ALeft: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; ARight: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSBinaryExpr.Create(ALeft: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; ARight: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FLeft := ALeft;
@@ -1177,8 +1176,8 @@ end;
 
 destructor TFloriaJSBinaryExpr.Destroy();
 begin
-  FreeAndNil(FLeft);
-  FreeAndNil(FRight);
+  FLeft := nil;
+  FRight := nil;
   inherited Destroy();
 end;
 
@@ -1201,7 +1200,7 @@ end;
 
 { TFloriaJSConditionalExpr }
 
-constructor TFloriaJSConditionalExpr.Create(ACond, AConsequent, AAlternate: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSConditionalExpr.Create(ACond, AConsequent, AAlternate: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FCondition := ACond;
@@ -1211,9 +1210,9 @@ end;
 
 destructor TFloriaJSConditionalExpr.Destroy();
 begin
-  FreeAndNil(FCondition);
-  FreeAndNil(FConsequent);
-  FreeAndNil(FAlternate);
+  FCondition := nil;
+  FConsequent := nil;
+  FAlternate := nil;
   inherited Destroy();
 end;
 
@@ -1224,7 +1223,7 @@ end;
 
 { TFloriaJSAssignExpr }
 
-constructor TFloriaJSAssignExpr.Create(ATarget: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; AValue: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSAssignExpr.Create(ATarget: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; AValue: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FTarget := ATarget;
@@ -1268,7 +1267,7 @@ end;
 
 { TFloriaJSMemberExpr }
 
-constructor TFloriaJSMemberExpr.CreateNamed(ATarget: TFloriaJSExprNode; const APropName: string; ALine, ACol: Integer; AIsOptional: Boolean);
+constructor TFloriaJSMemberExpr.CreateNamed(ATarget: TFloriaJSExprNode; const APropName: string; ALine, ACol: Int32; AIsOptional: Boolean);
 begin
   inherited Create(ALine, ACol);
   FTarget := ATarget;
@@ -1279,7 +1278,7 @@ begin
   FIsOptional := AIsOptional;
 end;
 
-constructor TFloriaJSMemberExpr.CreateComputed(ATarget, APropExpr: TFloriaJSExprNode; ALine, ACol: Integer; AIsOptional: Boolean);
+constructor TFloriaJSMemberExpr.CreateComputed(ATarget, APropExpr: TFloriaJSExprNode; ALine, ACol: Int32; AIsOptional: Boolean);
 begin
   inherited Create(ALine, ACol);
   FTarget := ATarget;
@@ -1292,8 +1291,8 @@ end;
 
 destructor TFloriaJSMemberExpr.Destroy();
 begin
-  FreeAndNil(FTarget);
-  FreeAndNil(FPropertyExpr);
+  FTarget := nil;
+  FPropertyExpr := nil;
   inherited Destroy();
 end;
 
@@ -1304,26 +1303,19 @@ end;
 
 { TFloriaJSCallExpr }
 
-constructor TFloriaJSCallExpr.Create(ACallee: TFloriaJSExprNode; ALine, ACol: Integer; AIsNew: Boolean; AIsOptional: Boolean);
+constructor TFloriaJSCallExpr.Create(ACallee: TFloriaJSExprNode; ALine, ACol: Int32; AIsNew: Boolean; AIsOptional: Boolean);
 begin
   inherited Create(ALine, ACol);
   FCallee := ACallee;
-  FArguments := TFPList.Create();
+  FArguments := TList<TFloriaJSExprNode>.Create();
   FIsNew := AIsNew;
   FIsOptional := AIsOptional;
 end;
 
 destructor TFloriaJSCallExpr.Destroy();
-var
-  i: Integer;
 begin
-  FreeAndNil(FCallee);
-  if FArguments <> nil then
-  begin
-    for i := FArguments.Count - 1 downto 0 do
-      TFloriaJSExprNode(FArguments[i]).Free();
-    FreeAndNil(FArguments);
-  end;
+  FCallee := nil;
+  FArguments := nil;
   inherited Destroy();
 end;
 
@@ -1333,7 +1325,7 @@ begin
     FArguments.Add(AArg);
 end;
 
-function TFloriaJSCallExpr.GetArgumentCount(): Integer;
+function TFloriaJSCallExpr.GetArgumentCount(): Int32;
 begin
   if FArguments <> nil then
     Result := FArguments.Count
@@ -1341,7 +1333,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSCallExpr.GetArgument(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSCallExpr.GetArgument(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (FArguments <> nil) and (AIndex >= 0) and (AIndex < FArguments.Count) then
     Result := TFloriaJSExprNode(FArguments[AIndex])
@@ -1356,22 +1348,15 @@ end;
 
 { TFloriaJSArrayExpr }
 
-constructor TFloriaJSArrayExpr.Create(ALine, ACol: Integer);
+constructor TFloriaJSArrayExpr.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
-  FElements := TFPList.Create();
+  FElements := TList<TFloriaJSExprNode>.Create();
 end;
 
 destructor TFloriaJSArrayExpr.Destroy();
-var
-  i: Integer;
 begin
-  if FElements <> nil then
-  begin
-    for i := FElements.Count - 1 downto 0 do
-      TFloriaJSExprNode(FElements[i]).Free();
-    FreeAndNil(FElements);
-  end;
+  FElements := nil;
   inherited Destroy();
 end;
 
@@ -1381,7 +1366,7 @@ begin
     FElements.Add(AElem);
 end;
 
-function TFloriaJSArrayExpr.GetElementCount(): Integer;
+function TFloriaJSArrayExpr.GetElementCount(): Int32;
 begin
   if FElements <> nil then
     Result := FElements.Count
@@ -1389,7 +1374,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSArrayExpr.GetElement(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSArrayExpr.GetElement(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (FElements <> nil) and (AIndex >= 0) and (AIndex < FElements.Count) then
     Result := TFloriaJSExprNode(FElements[AIndex])
@@ -1404,7 +1389,7 @@ end;
 
 { TFloriaJSSpreadExpr }
 
-constructor TFloriaJSSpreadExpr.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSSpreadExpr.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FExpression := AExpr;
@@ -1413,7 +1398,7 @@ end;
 destructor TFloriaJSSpreadExpr.Destroy();
 begin
   if FExpression <> nil then
-    FreeAndNil(FExpression);
+    FExpression := nil;
   inherited Destroy();
 end;
 
@@ -1431,7 +1416,7 @@ end;
 
 { TFloriaJSGroupExpr }
 
-constructor TFloriaJSGroupExpr.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSGroupExpr.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FExpression := AExpr;
@@ -1440,7 +1425,7 @@ end;
 destructor TFloriaJSGroupExpr.Destroy();
 begin
   if FExpression <> nil then
-    FreeAndNil(FExpression);
+    FExpression := nil;
   inherited Destroy();
 end;
 
@@ -1458,7 +1443,7 @@ end;
 
 { TFloriaJSObjectExpr }
 
-constructor TFloriaJSObjectExpr.Create(ALine, ACol: Integer);
+constructor TFloriaJSObjectExpr.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FCount := 0;
@@ -1467,14 +1452,14 @@ end;
 
 destructor TFloriaJSObjectExpr.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
   begin
     if FProperties[i].Value <> nil then
-      FreeAndNil(FProperties[i].Value);
+      FProperties[i].Value := nil;
     if FProperties[i].KeyExpr <> nil then
-      FreeAndNil(FProperties[i].KeyExpr);
+      FProperties[i].KeyExpr := nil;
   end;
   SetLength(FProperties, 0);
   inherited Destroy();
@@ -1535,12 +1520,12 @@ begin
   Inc(FCount);
 end;
 
-function TFloriaJSObjectExpr.GetPropertyCount(): Integer;
+function TFloriaJSObjectExpr.GetPropertyCount(): Int32;
 begin
   Result := FCount;
 end;
 
-function TFloriaJSObjectExpr.GetPropertyKey(AIndex: Integer): string;
+function TFloriaJSObjectExpr.GetPropertyKey(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FProperties[AIndex].Key
@@ -1548,7 +1533,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSObjectExpr.GetPropertyValue(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSObjectExpr.GetPropertyValue(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FProperties[AIndex].Value
@@ -1556,7 +1541,7 @@ begin
     Result := nil;
 end;
 
-function TFloriaJSObjectExpr.GetPropertyKeyExpr(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSObjectExpr.GetPropertyKeyExpr(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FProperties[AIndex].KeyExpr
@@ -1564,7 +1549,7 @@ begin
     Result := nil;
 end;
 
-function TFloriaJSObjectExpr.GetPropertyKind(AIndex: Integer): TFloriaJSPropertyKind;
+function TFloriaJSObjectExpr.GetPropertyKind(AIndex: Int32): TFloriaJSPropertyKind;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FProperties[AIndex].Kind
@@ -1579,7 +1564,7 @@ end;
 
 { TFloriaJSFunctionExpr }
 
-constructor TFloriaJSFunctionExpr.Create(const AName: string; AIsArrow: Boolean; ALine, ACol: Integer; AIsAsync: Boolean);
+constructor TFloriaJSFunctionExpr.Create(const AName: string; AIsArrow: Boolean; ALine, ACol: Int32; AIsAsync: Boolean);
 begin
   inherited Create(ALine, ACol);
   FName := AName;
@@ -1587,23 +1572,14 @@ begin
   FIsAsync := AIsAsync;
   FIsGenerator := False;
   FParameters := TStringList.Create();
+  FParamDefaults := TList<TFloriaJSExprNode>.Create();
   FBody := nil;
 end;
 
 destructor TFloriaJSFunctionExpr.Destroy();
-var
-  i: Integer;
 begin
-  if FParameters <> nil then
-  begin
-    for i := 0 to FParameters.Count - 1 do
-      if FParameters.Objects[i] <> nil then
-        TFloriaJSASTNode(FParameters.Objects[i]).Release();
-    FreeAndNil(FParameters);
-  end;
-  { The body is shared with every closure created from this expression, so it
-    is released instead of being freed: a closure keeps a valid body even
-    after the script that declared it has been discarded. }
+  FParameters := nil;
+  FParamDefaults := nil;
   if FBody <> nil then
   begin
     FBody.Release();
@@ -1615,17 +1591,24 @@ end;
 procedure TFloriaJSFunctionExpr.AddParameter(const AParamName: string; ADefaultExpr: TFloriaJSExprNode = nil);
 begin
   if FParameters <> nil then
+  begin
+    FParamDefaults.Add(ADefaultExpr);
     FParameters.AddObject(AParamName, ADefaultExpr);
+  end;
 end;
 
 procedure TFloriaJSFunctionExpr.AddDestructParameter(APattern: TFloriaJSExprNode; ADefaultExpr: TFloriaJSExprNode = nil);
+var
+  node: TFloriaJSExprNode;
 begin
   if FParameters <> nil then
   begin
     if ADefaultExpr <> nil then
-      FParameters.AddObject('', TFloriaJSAssignExpr.Create(APattern, tkAssign, ADefaultExpr, APattern.Line, APattern.Column))
+      node := TFloriaJSAssignExpr.Create(APattern, tkAssign, ADefaultExpr, APattern.Line, APattern.Column)
     else
-      FParameters.AddObject('', APattern);
+      node := APattern;
+    FParamDefaults.Add(node);
+    FParameters.AddObject('', node);
   end;
 end;
 
@@ -1633,7 +1616,7 @@ procedure TFloriaJSFunctionExpr.SetBody(ABody: TFloriaJSStmtNode);
 begin
   if FBody <> nil then
   begin
-    FBody.Release;
+    FBody.Release();
     FBody := nil;
   end;
   FBody := ABody;
@@ -1646,7 +1629,7 @@ end;
 
 { TFloriaJSExprStmt }
 
-constructor TFloriaJSExprStmt.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSExprStmt.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FExpression := AExpr;
@@ -1654,7 +1637,7 @@ end;
 
 destructor TFloriaJSExprStmt.Destroy();
 begin
-  FreeAndNil(FExpression);
+  FExpression := nil;
   inherited Destroy();
 end;
 
@@ -1665,7 +1648,7 @@ end;
 
 { TFloriaJSVarStmt }
 
-constructor TFloriaJSVarStmt.Create(AKind: TFloriaJSTokenKind; ALine, ACol: Integer);
+constructor TFloriaJSVarStmt.Create(AKind: TFloriaJSTokenKind; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FKind := AKind;
@@ -1675,14 +1658,14 @@ end;
 
 destructor TFloriaJSVarStmt.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
   begin
     if FDeclarators[i].Pattern <> nil then
-      FreeAndNil(FDeclarators[i].Pattern);
+      FDeclarators[i].Pattern := nil;
     if FDeclarators[i].Initializer <> nil then
-      FreeAndNil(FDeclarators[i].Initializer);
+      FDeclarators[i].Initializer := nil;
   end;
   SetLength(FDeclarators, 0);
   inherited Destroy();
@@ -1708,12 +1691,12 @@ begin
   Inc(FCount);
 end;
 
-function TFloriaJSVarStmt.GetDeclaratorCount(): Integer;
+function TFloriaJSVarStmt.GetDeclaratorCount(): Int32;
 begin
   Result := FCount;
 end;
 
-function TFloriaJSVarStmt.GetDeclaratorName(AIndex: Integer): string;
+function TFloriaJSVarStmt.GetDeclaratorName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FDeclarators[AIndex].Name
@@ -1721,7 +1704,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSVarStmt.GetDeclaratorPattern(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSVarStmt.GetDeclaratorPattern(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FDeclarators[AIndex].Pattern
@@ -1729,7 +1712,7 @@ begin
     Result := nil;
 end;
 
-function TFloriaJSVarStmt.GetDeclaratorInit(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSVarStmt.GetDeclaratorInit(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FDeclarators[AIndex].Initializer
@@ -1744,22 +1727,15 @@ end;
 
 { TFloriaJSBlockStmt }
 
-constructor TFloriaJSBlockStmt.Create(ALine, ACol: Integer);
+constructor TFloriaJSBlockStmt.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
-  FStatements := TFPList.Create();
+  FStatements := TList<TFloriaJSStmtNode>.Create();
 end;
 
 destructor TFloriaJSBlockStmt.Destroy();
-var
-  i: Integer;
 begin
-  if FStatements <> nil then
-  begin
-    for i := FStatements.Count - 1 downto 0 do
-      TFloriaJSStmtNode(FStatements[i]).Free();
-    FreeAndNil(FStatements);
-  end;
+  FStatements := nil;
   inherited Destroy();
 end;
 
@@ -1769,7 +1745,7 @@ begin
     FStatements.Add(AStmt);
 end;
 
-function TFloriaJSBlockStmt.GetStatementCount(): Integer;
+function TFloriaJSBlockStmt.GetStatementCount(): Int32;
 begin
   if FStatements <> nil then
     Result := FStatements.Count
@@ -1777,7 +1753,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSBlockStmt.GetStatement(AIndex: Integer): TFloriaJSStmtNode;
+function TFloriaJSBlockStmt.GetStatement(AIndex: Int32): TFloriaJSStmtNode;
 begin
   if (FStatements <> nil) and (AIndex >= 0) and (AIndex < FStatements.Count) then
     Result := TFloriaJSStmtNode(FStatements[AIndex])
@@ -1792,7 +1768,7 @@ end;
 
 { TFloriaJSIfStmt }
 
-constructor TFloriaJSIfStmt.Create(ACond: TFloriaJSExprNode; AConsequent: TFloriaJSStmtNode; AAlternate: TFloriaJSStmtNode; ALine, ACol: Integer);
+constructor TFloriaJSIfStmt.Create(ACond: TFloriaJSExprNode; AConsequent: TFloriaJSStmtNode; AAlternate: TFloriaJSStmtNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FCondition := ACond;
@@ -1802,9 +1778,9 @@ end;
 
 destructor TFloriaJSIfStmt.Destroy();
 begin
-  FreeAndNil(FCondition);
-  FreeAndNil(FConsequent);
-  FreeAndNil(FAlternate);
+  FCondition := nil;
+  FConsequent := nil;
+  FAlternate := nil;
   inherited Destroy();
 end;
 
@@ -1815,7 +1791,7 @@ end;
 
 { TFloriaJSReturnStmt }
 
-constructor TFloriaJSReturnStmt.Create(AArg: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSReturnStmt.Create(AArg: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FArgument := AArg;
@@ -1823,7 +1799,7 @@ end;
 
 destructor TFloriaJSReturnStmt.Destroy();
 begin
-  FreeAndNil(FArgument);
+  FArgument := nil;
   inherited Destroy();
 end;
 
@@ -1834,7 +1810,7 @@ end;
 
 { TFloriaJSWhileStmt }
 
-constructor TFloriaJSWhileStmt.Create(ACond: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; AIsDoWhile: Boolean; ALine, ACol: Integer);
+constructor TFloriaJSWhileStmt.Create(ACond: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; AIsDoWhile: Boolean; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FCondition := ACond;
@@ -1844,8 +1820,8 @@ end;
 
 destructor TFloriaJSWhileStmt.Destroy();
 begin
-  FreeAndNil(FCondition);
-  FreeAndNil(FBody);
+  FCondition := nil;
+  FBody := nil;
   inherited Destroy();
 end;
 
@@ -1856,7 +1832,7 @@ end;
 
 { TFloriaJSForStmt }
 
-constructor TFloriaJSForStmt.Create(AInit: TFloriaJSASTNode; ATest, AUpdate: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+constructor TFloriaJSForStmt.Create(AInit: TFloriaJSASTNode; ATest, AUpdate: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FInit := AInit;
@@ -1867,10 +1843,10 @@ end;
 
 destructor TFloriaJSForStmt.Destroy();
 begin
-  FreeAndNil(FInit);
-  FreeAndNil(FTest);
-  FreeAndNil(FUpdate);
-  FreeAndNil(FBody);
+  FInit := nil;
+  FTest := nil;
+  FUpdate := nil;
+  FBody := nil;
   inherited Destroy();
 end;
 
@@ -1881,7 +1857,7 @@ end;
 
 { TFloriaJSForInOfStmt }
 
-constructor TFloriaJSForInOfStmt.Create(AVarKind: TFloriaJSTokenKind; const AVarName: string; AIsOf: Boolean; AIterable: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+constructor TFloriaJSForInOfStmt.Create(AVarKind: TFloriaJSTokenKind; const AVarName: string; AIsOf: Boolean; AIterable: TFloriaJSExprNode; ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FVarKind := AVarKind;
@@ -1894,9 +1870,9 @@ end;
 
 destructor TFloriaJSForInOfStmt.Destroy();
 begin
-  FreeAndNil(FIterable);
-  FreeAndNil(FBody);
-  FreeAndNil(FPattern);
+  FIterable := nil;
+  FBody := nil;
+  FPattern := nil;
   inherited Destroy();
 end;
 
@@ -1912,20 +1888,13 @@ begin
   inherited Create();
   FTest := ATest;
   FIsDefault := AIsDefault;
-  FBody := TFPList.Create();
+  FBody := TList<TFloriaJSStmtNode>.Create();
 end;
 
 destructor TFloriaJSSwitchCase.Destroy();
-var
-  i: Integer;
 begin
-  if FBody <> nil then
-  begin
-    for i := FBody.Count - 1 downto 0 do
-      TFloriaJSStmtNode(FBody[i]).Free();
-    FreeAndNil(FBody);
-  end;
-  FreeAndNil(FTest);
+  FBody := nil;
+  FTest := nil;
   inherited Destroy();
 end;
 
@@ -1935,7 +1904,7 @@ begin
     FBody.Add(AStmt);
 end;
 
-function TFloriaJSSwitchCase.GetStatementCount(): Integer;
+function TFloriaJSSwitchCase.GetStatementCount(): Int32;
 begin
   if FBody <> nil then
     Result := FBody.Count
@@ -1943,7 +1912,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSSwitchCase.GetStatement(AIndex: Integer): TFloriaJSStmtNode;
+function TFloriaJSSwitchCase.GetStatement(AIndex: Int32): TFloriaJSStmtNode;
 begin
   if (FBody <> nil) and (AIndex >= 0) and (AIndex < FBody.Count) then
     Result := TFloriaJSStmtNode(FBody[AIndex])
@@ -1953,24 +1922,17 @@ end;
 
 { TFloriaJSSwitchStmt }
 
-constructor TFloriaJSSwitchStmt.Create(ADiscriminant: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSSwitchStmt.Create(ADiscriminant: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FDiscriminant := ADiscriminant;
-  FCases := TFPList.Create();
+  FCases := TList<TFloriaJSSwitchCase>.Create();
 end;
 
 destructor TFloriaJSSwitchStmt.Destroy();
-var
-  i: Integer;
 begin
-  if FCases <> nil then
-  begin
-    for i := FCases.Count - 1 downto 0 do
-      TFloriaJSSwitchCase(FCases[i]).Free();
-    FreeAndNil(FCases);
-  end;
-  FreeAndNil(FDiscriminant);
+  FCases := nil;
+  FDiscriminant := nil;
   inherited Destroy();
 end;
 
@@ -1980,7 +1942,7 @@ begin
     FCases.Add(ACase);
 end;
 
-function TFloriaJSSwitchStmt.GetCaseCount(): Integer;
+function TFloriaJSSwitchStmt.GetCaseCount(): Int32;
 begin
   if FCases <> nil then
     Result := FCases.Count
@@ -1988,7 +1950,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSSwitchStmt.GetCase(AIndex: Integer): TFloriaJSSwitchCase;
+function TFloriaJSSwitchStmt.GetCase(AIndex: Int32): TFloriaJSSwitchCase;
 begin
   if (FCases <> nil) and (AIndex >= 0) and (AIndex < FCases.Count) then
     Result := TFloriaJSSwitchCase(FCases[AIndex])
@@ -2003,7 +1965,7 @@ end;
 
 { TFloriaJSTryStmt }
 
-constructor TFloriaJSTryStmt.Create(ALine, ACol: Integer);
+constructor TFloriaJSTryStmt.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FBlock := nil;
@@ -2014,28 +1976,28 @@ end;
 
 destructor TFloriaJSTryStmt.Destroy();
 begin
-  FreeAndNil(FBlock);
-  FreeAndNil(FCatchBlock);
-  FreeAndNil(FFinallyBlock);
+  FBlock := nil;
+  FCatchBlock := nil;
+  FFinallyBlock := nil;
   inherited Destroy();
 end;
 
 procedure TFloriaJSTryStmt.SetBlock(ABlock: TFloriaJSBlockStmt);
 begin
-  FreeAndNil(FBlock);
+  FBlock := nil;
   FBlock := ABlock;
 end;
 
 procedure TFloriaJSTryStmt.SetCatch(const AParam: string; ABlock: TFloriaJSBlockStmt);
 begin
-  FreeAndNil(FCatchBlock);
+  FCatchBlock := nil;
   FCatchParam := AParam;
   FCatchBlock := ABlock;
 end;
 
 procedure TFloriaJSTryStmt.SetFinally(ABlock: TFloriaJSBlockStmt);
 begin
-  FreeAndNil(FFinallyBlock);
+  FFinallyBlock := nil;
   FFinallyBlock := ABlock;
 end;
 
@@ -2046,7 +2008,7 @@ end;
 
 { TFloriaJSThrowStmt }
 
-constructor TFloriaJSThrowStmt.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Integer);
+constructor TFloriaJSThrowStmt.Create(AExpr: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FExpression := AExpr;
@@ -2054,7 +2016,7 @@ end;
 
 destructor TFloriaJSThrowStmt.Destroy();
 begin
-  FreeAndNil(FExpression);
+  FExpression := nil;
   inherited Destroy();
 end;
 
@@ -2068,25 +2030,21 @@ end;
 { TFloriaJSTaggedTemplateExpr }
 
 constructor TFloriaJSTaggedTemplateExpr.Create(ATag: TFloriaJSExprNode;
-  ALine, ACol: Integer);
+  ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FTag := ATag;
   FCooked := TStringList.Create();
   FRaw := TStringList.Create();
-  FExprs := TList.Create();
+  FExprs := TList<TFloriaJSExprNode>.Create();
 end;
 
 destructor TFloriaJSTaggedTemplateExpr.Destroy();
-var
-  i: Integer;
 begin
-  FreeAndNil(FTag);
-  FreeAndNil(FCooked);
-  FreeAndNil(FRaw);
-  for i := 0 to FExprs.Count - 1 do
-    TFloriaJSExprNode(FExprs[i]).Free();
-  FreeAndNil(FExprs);
+  FTag := nil;
+  FCooked := nil;
+  FRaw := nil;
+  FExprs := nil;
   inherited Destroy();
 end;
 
@@ -2101,12 +2059,12 @@ begin
   FExprs.Add(AExpr);
 end;
 
-function TFloriaJSTaggedTemplateExpr.GetExpressionCount(): Integer;
+function TFloriaJSTaggedTemplateExpr.GetExpressionCount(): Int32;
 begin
   Result := FExprs.Count;
 end;
 
-function TFloriaJSTaggedTemplateExpr.GetExpression(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaJSTaggedTemplateExpr.GetExpression(AIndex: Int32): TFloriaJSExprNode;
 begin
   Result := TFloriaJSExprNode(FExprs[AIndex]);
 end;
@@ -2120,7 +2078,7 @@ end;
 
 constructor TFloriaJSClassMember.Create(const AName: string;
   AKind: TFloriaJSClassMemberKind; AIsStatic: Boolean;
-  AFunc: TFloriaJSFunctionExpr; ALine, ACol: Integer);
+  AFunc: TFloriaJSFunctionExpr; ALine, ACol: Int32);
 begin
   inherited Create();
   FName := AName;
@@ -2138,32 +2096,28 @@ end;
 
 destructor TFloriaJSClassMember.Destroy();
 begin
-  FreeAndNil(FFunction);
-  FreeAndNil(FNameExpr);
-  FreeAndNil(FInitializer);
+  FFunction := nil;
+  FNameExpr := nil;
+  FInitializer := nil;
   inherited Destroy();
 end;
 
 { TFloriaJSClassNode }
 
 constructor TFloriaJSClassNode.Create(const AName: string;
-  ASuperClass: TFloriaJSExprNode; ALine, ACol: Integer);
+  ASuperClass: TFloriaJSExprNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FName := AName;
   FSuperClass := ASuperClass;
-  FMembers := TList.Create();
+  FMembers := TList<TFloriaJSClassMember>.Create();
   FIsDeclaration := False;
 end;
 
 destructor TFloriaJSClassNode.Destroy();
-var
-  i: Integer;
 begin
-  for i := 0 to FMembers.Count - 1 do
-    TFloriaJSClassMember(FMembers[i]).Free();
-  FreeAndNil(FMembers);
-  FreeAndNil(FSuperClass);
+  FMembers := nil;
+  FSuperClass := nil;
   inherited Destroy();
 end;
 
@@ -2172,12 +2126,12 @@ begin
   FMembers.Add(AMember);
 end;
 
-function TFloriaJSClassNode.GetMemberCount(): Integer;
+function TFloriaJSClassNode.GetMemberCount(): Int32;
 begin
   Result := FMembers.Count;
 end;
 
-function TFloriaJSClassNode.GetMember(AIndex: Integer): TFloriaJSClassMember;
+function TFloriaJSClassNode.GetMember(AIndex: Int32): TFloriaJSClassMember;
 begin
   Result := TFloriaJSClassMember(FMembers[AIndex]);
 end;
@@ -2190,7 +2144,7 @@ end;
 { TFloriaJSDebuggerStmt }
 
 constructor TFloriaJSWithStmt.Create(AObjectExpr: TFloriaJSExprNode;
-  ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+  ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FObjectExpr := AObjectExpr;
@@ -2209,7 +2163,7 @@ begin
   AVisitor.VisitWithStmt(Self);
 end;
 
-constructor TFloriaJSDebuggerStmt.Create(ALine, ACol: Integer);
+constructor TFloriaJSDebuggerStmt.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
 end;
@@ -2221,7 +2175,7 @@ end;
 
 { TFloriaJSBreakStmt }
 
-constructor TFloriaJSBreakStmt.Create(ALine, ACol: Integer; const ALabel: string = '');
+constructor TFloriaJSBreakStmt.Create(ALine, ACol: Int32; const ALabel: string = '');
 begin
   inherited Create(ALine, ACol);
   FLabel := ALabel;
@@ -2234,7 +2188,7 @@ end;
 
 { TFloriaJSContinueStmt }
 
-constructor TFloriaJSContinueStmt.Create(ALine, ACol: Integer; const ALabel: string = '');
+constructor TFloriaJSContinueStmt.Create(ALine, ACol: Int32; const ALabel: string = '');
 begin
   inherited Create(ALine, ACol);
   FLabel := ALabel;
@@ -2247,7 +2201,7 @@ end;
 
 { TFloriaJSLabeledStmt }
 
-constructor TFloriaJSLabeledStmt.Create(const ALabel: string; ABody: TFloriaJSStmtNode; ALine, ACol: Integer);
+constructor TFloriaJSLabeledStmt.Create(const ALabel: string; ABody: TFloriaJSStmtNode; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FLabel := ALabel;
@@ -2256,7 +2210,7 @@ end;
 
 destructor TFloriaJSLabeledStmt.Destroy();
 begin
-  FreeAndNil(FBody);
+  FBody := nil;
   inherited Destroy();
 end;
 
@@ -2267,30 +2221,21 @@ end;
 
 { TFloriaJSFunctionDecl }
 
-constructor TFloriaJSFunctionDecl.Create(const AName: string; ALine, ACol: Integer; AIsAsync: Boolean);
+constructor TFloriaJSFunctionDecl.Create(const AName: string; ALine, ACol: Int32; AIsAsync: Boolean);
 begin
   inherited Create(ALine, ACol);
   FName := AName;
   FIsAsync := AIsAsync;
   FIsGenerator := False;
   FParameters := TStringList.Create();
+  FParamDefaults := TList<TFloriaJSExprNode>.Create();
   FBody := nil;
 end;
 
 destructor TFloriaJSFunctionDecl.Destroy();
-var
-  i: Integer;
 begin
-  if FParameters <> nil then
-  begin
-    for i := 0 to FParameters.Count - 1 do
-      if FParameters.Objects[i] <> nil then
-        TFloriaJSASTNode(FParameters.Objects[i]).Release();
-    FreeAndNil(FParameters);
-  end;
-  { The body is shared with every closure created from this declaration, so it
-    is released instead of being freed: a closure keeps a valid body even
-    after the script that declared it has been discarded. }
+  FParameters := nil;
+  FParamDefaults := nil;
   if FBody <> nil then
   begin
     FBody.Release();
@@ -2302,17 +2247,24 @@ end;
 procedure TFloriaJSFunctionDecl.AddParameter(const AParamName: string; ADefaultExpr: TFloriaJSExprNode = nil);
 begin
   if FParameters <> nil then
+  begin
+    FParamDefaults.Add(ADefaultExpr);
     FParameters.AddObject(AParamName, ADefaultExpr);
+  end;
 end;
 
 procedure TFloriaJSFunctionDecl.AddDestructParameter(APattern: TFloriaJSExprNode; ADefaultExpr: TFloriaJSExprNode = nil);
+var
+  node: TFloriaJSExprNode;
 begin
   if FParameters <> nil then
   begin
     if ADefaultExpr <> nil then
-      FParameters.AddObject('', TFloriaJSAssignExpr.Create(APattern, tkAssign, ADefaultExpr, APattern.Line, APattern.Column))
+      node := TFloriaJSAssignExpr.Create(APattern, tkAssign, ADefaultExpr, APattern.Line, APattern.Column)
     else
-      FParameters.AddObject('', APattern);
+      node := APattern;
+    FParamDefaults.Add(node);
+    FParameters.AddObject('', node);
   end;
 end;
 
@@ -2320,7 +2272,7 @@ procedure TFloriaJSFunctionDecl.SetBody(ABody: TFloriaJSBlockStmt);
 begin
   if FBody <> nil then
   begin
-    FBody.Release;
+    FBody.Release();
     FBody := nil;
   end;
   FBody := ABody;
@@ -2333,7 +2285,7 @@ end;
 
 { TFloriaJSImportDecl }
 
-constructor TFloriaJSImportDecl.Create(const AModuleSpecifier: string; ALine, ACol: Integer);
+constructor TFloriaJSImportDecl.Create(const AModuleSpecifier: string; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FModuleSpecifier := AModuleSpecifier;
@@ -2346,7 +2298,7 @@ end;
 
 destructor TFloriaJSImportDecl.Destroy();
 begin
-  FreeAndNil(FAttributeKeys);
+  FAttributeKeys := nil;
   SetLength(FEntries, 0);
   inherited Destroy();
 end;
@@ -2358,7 +2310,7 @@ begin
     FAttributeKeys.Add(AKey);
 end;
 
-function TFloriaJSImportDecl.GetAttributeKeyCount(): Integer;
+function TFloriaJSImportDecl.GetAttributeKeyCount(): Int32;
 begin
   if FAttributeKeys <> nil then
     Result := FAttributeKeys.Count
@@ -2366,7 +2318,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSImportDecl.GetAttributeKey(AIndex: Integer): string;
+function TFloriaJSImportDecl.GetAttributeKey(AIndex: Int32): string;
 begin
   if (FAttributeKeys <> nil) and (AIndex >= 0) and
      (AIndex < FAttributeKeys.Count) then
@@ -2386,12 +2338,12 @@ begin
   Inc(FCount);
 end;
 
-function TFloriaJSImportDecl.GetEntryCount(): Integer;
+function TFloriaJSImportDecl.GetEntryCount(): Int32;
 begin
   Result := FCount;
 end;
 
-function TFloriaJSImportDecl.GetEntryImportName(AIndex: Integer): string;
+function TFloriaJSImportDecl.GetEntryImportName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FEntries[AIndex].ImportName
@@ -2399,7 +2351,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSImportDecl.GetEntryLocalName(AIndex: Integer): string;
+function TFloriaJSImportDecl.GetEntryLocalName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FEntries[AIndex].LocalName
@@ -2407,7 +2359,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSImportDecl.GetEntryKind(AIndex: Integer): TFloriaJSImportKind;
+function TFloriaJSImportDecl.GetEntryKind(AIndex: Int32): TFloriaJSImportKind;
 begin
   if (AIndex >= 0) and (AIndex < FCount) then
     Result := FEntries[AIndex].Kind
@@ -2422,7 +2374,7 @@ end;
 
 { TFloriaJSExportDecl }
 
-constructor TFloriaJSExportDecl.Create(ALine, ACol: Integer);
+constructor TFloriaJSExportDecl.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FDeclaration := nil;
@@ -2438,8 +2390,8 @@ end;
 
 destructor TFloriaJSExportDecl.Destroy();
 begin
-  FreeAndNil(FDeclaration);
-  FreeAndNil(FExpression);
+  FDeclaration := nil;
+  FExpression := nil;
   SetLength(FLocalExports, 0);
   SetLength(FIndirectExports, 0);
   SetLength(FStarExports, 0);
@@ -2448,13 +2400,13 @@ end;
 
 procedure TFloriaJSExportDecl.SetDeclaration(ADecl: TFloriaJSStmtNode);
 begin
-  FreeAndNil(FDeclaration);
+  FDeclaration := nil;
   FDeclaration := ADecl;
 end;
 
 procedure TFloriaJSExportDecl.SetExpression(AExpr: TFloriaJSExprNode);
 begin
-  FreeAndNil(FExpression);
+  FExpression := nil;
   FExpression := AExpr;
 end;
 
@@ -2488,12 +2440,12 @@ begin
   Inc(FStarCount);
 end;
 
-function TFloriaJSExportDecl.GetLocalExportCount(): Integer;
+function TFloriaJSExportDecl.GetLocalExportCount(): Int32;
 begin
   Result := FLocalCount;
 end;
 
-function TFloriaJSExportDecl.GetLocalExportLocalName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetLocalExportLocalName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FLocalCount) then
     Result := FLocalExports[AIndex].LocalName
@@ -2501,7 +2453,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetLocalExportExportName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetLocalExportExportName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FLocalCount) then
     Result := FLocalExports[AIndex].ExportName
@@ -2509,12 +2461,12 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetIndirectExportCount(): Integer;
+function TFloriaJSExportDecl.GetIndirectExportCount(): Int32;
 begin
   Result := FIndirectCount;
 end;
 
-function TFloriaJSExportDecl.GetIndirectExportExportName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetIndirectExportExportName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FIndirectCount) then
     Result := FIndirectExports[AIndex].ExportName
@@ -2522,7 +2474,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetIndirectExportImportName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetIndirectExportImportName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FIndirectCount) then
     Result := FIndirectExports[AIndex].ImportName
@@ -2530,7 +2482,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetIndirectExportModuleSpecifier(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetIndirectExportModuleSpecifier(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FIndirectCount) then
     Result := FIndirectExports[AIndex].ModuleSpecifier
@@ -2538,12 +2490,12 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetStarExportCount(): Integer;
+function TFloriaJSExportDecl.GetStarExportCount(): Int32;
 begin
   Result := FStarCount;
 end;
 
-function TFloriaJSExportDecl.GetStarExportModuleSpecifier(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetStarExportModuleSpecifier(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FStarCount) then
     Result := FStarExports[AIndex].ModuleSpecifier
@@ -2551,7 +2503,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetStarExportName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetStarExportName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FStarCount) then
     Result := FStarExports[AIndex].StarName
@@ -2559,22 +2511,22 @@ begin
     Result := '';
 end;
 
-function TFloriaJSExportDecl.GetLocalExportName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetLocalExportName(AIndex: Int32): string;
 begin
   Result := GetLocalExportLocalName(AIndex);
 end;
 
-function TFloriaJSExportDecl.GetLocalExportAsName(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetLocalExportAsName(AIndex: Int32): string;
 begin
   Result := GetLocalExportExportName(AIndex);
 end;
 
-function TFloriaJSExportDecl.GetIndirectExportFrom(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetIndirectExportFrom(AIndex: Int32): string;
 begin
   Result := GetIndirectExportModuleSpecifier(AIndex);
 end;
 
-function TFloriaJSExportDecl.GetStarExportFrom(AIndex: Integer): string;
+function TFloriaJSExportDecl.GetStarExportFrom(AIndex: Int32): string;
 begin
   Result := GetStarExportModuleSpecifier(AIndex);
 end;
@@ -2586,22 +2538,15 @@ end;
 
 { TFloriaJSProgram }
 
-constructor TFloriaJSProgram.Create(ALine, ACol: Integer);
+constructor TFloriaJSProgram.Create(ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
-  FStatements := TFPList.Create();
+  FStatements := TList<TFloriaJSStmtNode>.Create();
 end;
 
 destructor TFloriaJSProgram.Destroy();
-var
-  i: Integer;
 begin
-  if FStatements <> nil then
-  begin
-    for i := FStatements.Count - 1 downto 0 do
-      TFloriaJSStmtNode(FStatements[i]).Free();
-    FreeAndNil(FStatements);
-  end;
+  FStatements := nil;
   inherited Destroy();
 end;
 
@@ -2611,7 +2556,7 @@ begin
     FStatements.Add(AStmt);
 end;
 
-function TFloriaJSProgram.GetStatementCount(): Integer;
+function TFloriaJSProgram.GetStatementCount(): Int32;
 begin
   if FStatements <> nil then
     Result := FStatements.Count
@@ -2619,7 +2564,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSProgram.GetStatement(AIndex: Integer): TFloriaJSStmtNode;
+function TFloriaJSProgram.GetStatement(AIndex: Int32): TFloriaJSStmtNode;
 begin
   if (FStatements <> nil) and (AIndex >= 0) and (AIndex < FStatements.Count) then
     Result := TFloriaJSStmtNode(FStatements[AIndex])
@@ -2634,7 +2579,7 @@ end;
 
 { TFloriaFTMLComponent }
 
-constructor TFloriaFTMLComponent.Create(const AComponentType: string; ALine, ACol: Integer);
+constructor TFloriaFTMLComponent.Create(const AComponentType: string; ALine, ACol: Int32);
 begin
   inherited Create(ALine, ACol);
   FComponentType := AComponentType;
@@ -2645,47 +2590,21 @@ begin
   SetLength(FSignals, 0);
   FSignalDeclCount := 0;
   SetLength(FSignalDecls, 0);
-  FFunctions := TFPList.Create();
-  FChildren := TFPList.Create();
-  FJSImports := TFPList.Create();
+  FFunctions := TList<TFloriaJSFunctionDecl>.Create();
+  FChildren := TList<TFloriaFTMLComponent>.Create();
+  FJSImports := TList<TFloriaJSImportDecl>.Create();
   FFTMLImportCount := 0;
   SetLength(FFTMLImports, 0);
 end;
 
 destructor TFloriaFTMLComponent.Destroy();
-var
-  i: Integer;
 begin
-  for i := 0 to FPropCount - 1 do
-    if FProperties[i].Expression <> nil then
-      FProperties[i].Expression.Free();
   SetLength(FProperties, 0);
-
-  for i := 0 to FSignalCount - 1 do
-    FSignals[i].Handler.Free();
   SetLength(FSignals, 0);
   SetLength(FSignalDecls, 0);
-
-  if FFunctions <> nil then
-  begin
-    for i := FFunctions.Count - 1 downto 0 do
-      TFloriaJSFunctionDecl(FFunctions[i]).Free();
-    FreeAndNil(FFunctions);
-  end;
-
-  if FChildren <> nil then
-  begin
-    for i := FChildren.Count - 1 downto 0 do
-      TFloriaFTMLComponent(FChildren[i]).Free();
-    FreeAndNil(FChildren);
-  end;
-
-  if FJSImports <> nil then
-  begin
-    for i := FJSImports.Count - 1 downto 0 do
-      TFloriaJSImportDecl(FJSImports[i]).Free();
-    FreeAndNil(FJSImports);
-  end;
+  FFunctions := nil;
+  FChildren := nil;
+  FJSImports := nil;
   SetLength(FFTMLImports, 0);
   inherited Destroy();
 end;
@@ -2722,7 +2641,7 @@ end;
 procedure TFloriaFTMLComponent.AddSignalDecl(const ASignalName: string;
   const AParamNames: array of string);
 var
-  k: Integer;
+  k: Int32;
 begin
   if FSignalDeclCount >= Length(FSignalDecls) then
     SetLength(FSignalDecls, (FSignalDeclCount + 1) * 2);
@@ -2746,7 +2665,7 @@ begin
 end;
 
 procedure TFloriaFTMLComponent.AddFTMLImport(const ASpecifier, AAlias: string;
-  ALine: Integer; ACol: Integer);
+  ALine: Int32; ACol: Int32);
 begin
   if ASpecifier = '' then Exit;
   if FFTMLImportCount >= Length(FFTMLImports) then
@@ -2760,7 +2679,7 @@ end;
 
 function TFloriaFTMLComponent.HasPropertyName(const AName: string): Boolean;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FPropCount - 1 do
   begin
@@ -2770,7 +2689,7 @@ begin
   Result := False;
 end;
 
-function TFloriaFTMLComponent.GetJSImportCount(): Integer;
+function TFloriaFTMLComponent.GetJSImportCount(): Int32;
 begin
   if FJSImports <> nil then
     Result := FJSImports.Count
@@ -2778,7 +2697,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaFTMLComponent.GetJSImport(AIndex: Integer): TFloriaJSImportDecl;
+function TFloriaFTMLComponent.GetJSImport(AIndex: Int32): TFloriaJSImportDecl;
 begin
   if (FJSImports <> nil) and (AIndex >= 0) and (AIndex < FJSImports.Count) then
     Result := TFloriaJSImportDecl(FJSImports[AIndex])
@@ -2786,25 +2705,30 @@ begin
     Result := nil;
 end;
 
-function TFloriaFTMLComponent.GetFTMLImportCount(): Integer;
+function TFloriaFTMLComponent.GetFTMLImportCount(): Int32;
 begin
   Result := FFTMLImportCount;
 end;
 
-function TFloriaFTMLComponent.GetFTMLImport(AIndex: Integer): TFloriaFTMLImportEntry;
+function TFloriaFTMLComponent.GetFTMLImport(AIndex: Int32): TFloriaFTMLImportEntry;
 begin
   if (AIndex >= 0) and (AIndex < FFTMLImportCount) then
     Result := FFTMLImports[AIndex]
   else
-    FillChar(Result, SizeOf(Result), 0);
+  begin
+    Result.Specifier := '';
+    Result.Alias := '';
+    Result.Line := 0;
+    Result.Column := 0;
+  end;
 end;
 
-function TFloriaFTMLComponent.GetPropertyCount(): Integer;
+function TFloriaFTMLComponent.GetPropertyCount(): Int32;
 begin
   Result := FPropCount;
 end;
 
-function TFloriaFTMLComponent.GetPropertyName(AIndex: Integer): string;
+function TFloriaFTMLComponent.GetPropertyName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex].Name
@@ -2812,15 +2736,22 @@ begin
     Result := '';
 end;
 
-function TFloriaFTMLComponent.GetPropertySpec(AIndex: Integer): TFloriaFTMLProperty;
+function TFloriaFTMLComponent.GetPropertySpec(AIndex: Int32): TFloriaFTMLProperty;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex]
   else
-    FillChar(Result, SizeOf(Result), 0);
+  begin
+    Result.Name := '';
+    Result.PropType := '';
+    Result.Flags := [];
+    Result.AliasTargetItem := '';
+    Result.AliasTargetProp := '';
+    Result.Expression := nil;
+  end;
 end;
 
-function TFloriaFTMLComponent.GetPropertyExpr(AIndex: Integer): TFloriaJSExprNode;
+function TFloriaFTMLComponent.GetPropertyExpr(AIndex: Int32): TFloriaJSExprNode;
 begin
   if (AIndex >= 0) and (AIndex < FPropCount) then
     Result := FProperties[AIndex].Expression
@@ -2828,12 +2759,12 @@ begin
     Result := nil;
 end;
 
-function TFloriaFTMLComponent.GetSignalCount(): Integer;
+function TFloriaFTMLComponent.GetSignalCount(): Int32;
 begin
   Result := FSignalCount;
 end;
 
-function TFloriaFTMLComponent.GetSignalName(AIndex: Integer): string;
+function TFloriaFTMLComponent.GetSignalName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FSignalCount) then
     Result := FSignals[AIndex].SignalName
@@ -2841,7 +2772,7 @@ begin
     Result := '';
 end;
 
-function TFloriaFTMLComponent.GetSignalHandler(AIndex: Integer): TFloriaJSStmtNode;
+function TFloriaFTMLComponent.GetSignalHandler(AIndex: Int32): TFloriaJSStmtNode;
 begin
   if (AIndex >= 0) and (AIndex < FSignalCount) then
     Result := FSignals[AIndex].Handler
@@ -2849,20 +2780,23 @@ begin
     Result := nil;
 end;
 
-function TFloriaFTMLComponent.GetSignalDeclCount(): Integer;
+function TFloriaFTMLComponent.GetSignalDeclCount(): Int32;
 begin
   Result := FSignalDeclCount;
 end;
 
-function TFloriaFTMLComponent.GetSignalDecl(AIndex: Integer): TFloriaFTMLSignalDecl;
+function TFloriaFTMLComponent.GetSignalDecl(AIndex: Int32): TFloriaFTMLSignalDecl;
 begin
   if (AIndex >= 0) and (AIndex < FSignalDeclCount) then
     Result := FSignalDecls[AIndex]
   else
-    FillChar(Result, SizeOf(Result), 0);
+  begin
+    Result.SignalName := '';
+    SetLength(Result.ParamNames, 0);
+  end;
 end;
 
-function TFloriaFTMLComponent.GetChildCount(): Integer;
+function TFloriaFTMLComponent.GetChildCount(): Int32;
 begin
   if FChildren <> nil then
     Result := FChildren.Count
@@ -2870,7 +2804,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaFTMLComponent.GetChild(AIndex: Integer): TFloriaFTMLComponent;
+function TFloriaFTMLComponent.GetChild(AIndex: Int32): TFloriaFTMLComponent;
 begin
   if (FChildren <> nil) and (AIndex >= 0) and (AIndex < FChildren.Count) then
     Result := TFloriaFTMLComponent(FChildren[AIndex])
@@ -2884,7 +2818,7 @@ begin
     FFunctions.Add(AFunc);
 end;
 
-function TFloriaFTMLComponent.GetFunctionCount(): Integer;
+function TFloriaFTMLComponent.GetFunctionCount(): Int32;
 begin
   if FFunctions <> nil then
     Result := FFunctions.Count
@@ -2892,7 +2826,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaFTMLComponent.GetFunction(AIndex: Integer): TFloriaJSFunctionDecl;
+function TFloriaFTMLComponent.GetFunction(AIndex: Int32): TFloriaJSFunctionDecl;
 begin
   if (FFunctions <> nil) and (AIndex >= 0) and (AIndex < FFunctions.Count) then
     Result := TFloriaJSFunctionDecl(FFunctions[AIndex])

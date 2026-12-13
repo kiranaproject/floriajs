@@ -12,7 +12,6 @@
 
 unit floria.js.timers;
 
-{$mode objfpc}{$H+}
 
 interface
 
@@ -22,11 +21,11 @@ uses
 type
   { Timer Record }
   TFloriaJSTimer = record
-    Id: Integer;
+    Id: Int32;
     Callback: TFloriaJSValue;
     Args: array of TFloriaJSValue;
-    DelayMS: Double;
-    DueMS: Double;
+    DelayMS: Float64;
+    DueMS: Float64;
     Active: Boolean;
     Repeats: Boolean;
     Running: Boolean;
@@ -37,13 +36,13 @@ type
     the queue of the context that created them. }
   TFloriaJSTimerRegistry = class
   private
-    FHeap: TFloriaJSHeap;
+    [Unretained] FHeap: TFloriaJSHeap;
     FTimers: array of TFloriaJSTimer;
-    FCount: Integer;
-    FNextId: Integer;
-    function CurrentMS(): Double;
-    function AllocTimerId(): Integer;
-    function FindIndex(AId: Integer): Integer;
+    FCount: Int32;
+    FNextId: Int32;
+    function CurrentMS(): Float64;
+    function AllocTimerId(): Int32;
+    function FindIndex(AId: Int32): Int32;
     procedure ReleaseEntry(var AEntry: TFloriaJSTimer);
     function Schedule(const AArgs: array of TFloriaJSValue; ARepeats: Boolean): TFloriaJSValue;
   public
@@ -56,11 +55,11 @@ type
 
     procedure Register(AEnv: TFloriaJSEnvironment);
     procedure ProcessDue();
-    function PendingCount(): Integer;
+    function PendingCount(): Int32;
     function HasPending(): Boolean;
     { -1 when no timer is pending, 0 when a timer is already due, otherwise
       the whole-millisecond delay to the next due timer. }
-    function NextDelayMS(): Integer;
+    function NextDelayMS(): Int32;
     procedure ClearAll();
   end;
 
@@ -84,12 +83,12 @@ begin
   inherited Destroy();
 end;
 
-function TFloriaJSTimerRegistry.CurrentMS(): Double;
+function TFloriaJSTimerRegistry.CurrentMS(): Float64;
 begin
-  Result := (Now() - 25569.0) * 86400000.0;
+  Result := InstantNow().Nanoseconds / 1000000.0;
 end;
 
-function TFloriaJSTimerRegistry.AllocTimerId(): Integer;
+function TFloriaJSTimerRegistry.AllocTimerId(): Int32;
 begin
   Result := FNextId;
   Inc(FNextId);
@@ -97,9 +96,9 @@ begin
     FNextId := 1;
 end;
 
-function TFloriaJSTimerRegistry.FindIndex(AId: Integer): Integer;
+function TFloriaJSTimerRegistry.FindIndex(AId: Int32): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := -1;
   for i := 0 to FCount - 1 do
@@ -109,7 +108,7 @@ end;
 
 procedure TFloriaJSTimerRegistry.ReleaseEntry(var AEntry: TFloriaJSTimer);
 var
-  i: Integer;
+  i: Int32;
 begin
   JSReleaseValue(AEntry.Callback);
   for i := 0 to High(AEntry.Args) do
@@ -122,8 +121,8 @@ end;
 function TFloriaJSTimerRegistry.Schedule(const AArgs: array of TFloriaJSValue;
   ARepeats: Boolean): TFloriaJSValue;
 var
-  id, i, argCount: Integer;
-  delay: Double;
+  id, i, argCount: Int32;
+  delay: Float64;
   entry: TFloriaJSTimer;
 begin
   if (Length(AArgs) = 0) or not AArgs[0].IsFunction() then
@@ -139,9 +138,9 @@ begin
 
   id := AllocTimerId();
 
-  entry := Default(TFloriaJSTimer);
   entry.Id := id;
   entry.Callback := AArgs[0];
+  SetLength(entry.Args, 0);
   JSRetainValue(AArgs[0]);
   entry.DelayMS := delay;
   entry.DueMS := CurrentMS() + delay;
@@ -185,7 +184,7 @@ end;
 function TFloriaJSTimerRegistry.ClearTimer(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  id, index: Integer;
+  id, index: Int32;
 begin
   if Length(AArgs) = 0 then
     Exit(JSMakeUndefined());
@@ -204,8 +203,8 @@ end;
 
 procedure TFloriaJSTimerRegistry.ProcessDue();
 var
-  nowTime: Double;
-  i, snapshot: Integer;
+  nowTime: Float64;
+  i, snapshot: Int32;
   callback: TFloriaJSValue;
   callbackArgs: array of TFloriaJSValue;
 begin
@@ -259,9 +258,9 @@ begin
   FCount := snapshot;
 end;
 
-function TFloriaJSTimerRegistry.PendingCount(): Integer;
+function TFloriaJSTimerRegistry.PendingCount(): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := 0;
   for i := 0 to FCount - 1 do
@@ -274,11 +273,11 @@ begin
   Result := PendingCount() > 0;
 end;
 
-function TFloriaJSTimerRegistry.NextDelayMS(): Integer;
+function TFloriaJSTimerRegistry.NextDelayMS(): Int32;
 var
-  i: Integer;
-  delay: Double;
-  best: Double;
+  i: Int32;
+  delay: Float64;
+  best: Float64;
 begin
   best := 0.0;
   Result := -1;
@@ -301,7 +300,7 @@ end;
 
 procedure TFloriaJSTimerRegistry.ClearAll();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FCount - 1 do
     ReleaseEntry(FTimers[i]);

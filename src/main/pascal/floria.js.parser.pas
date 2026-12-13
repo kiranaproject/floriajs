@@ -12,12 +12,11 @@
 
 unit floria.js.parser;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, floria.js.types, floria.js.lexer, floria.js.ast;
+  Classes, SysUtils, StrUtils, Generics.Collections, floria.js.types, floria.js.lexer, floria.js.ast;
 
 const
   { Operator Precedence Levels }
@@ -50,8 +49,8 @@ type
     FCurrent: TFloriaJSToken;
     FPrevious: TFloriaJSToken;
     FErrors: TStringList;
-    FErrorLines: array of Integer;
-    FErrorColumns: array of Integer;
+    FErrorLines: array of Int32;
+    FErrorColumns: array of Int32;
     { True when the source is parsed as a module, which permits import/export
       declarations and top-level await. }
     FIsModule: Boolean;
@@ -59,22 +58,22 @@ type
     FSuperAllowed: Boolean;
     { How many function bodies enclose the current position. `return` is an
       early error when this is zero, regardless of block nesting. }
-    FFunctionDepth: Integer;
+    FFunctionDepth: Int32;
     { Labels currently in scope. A label may not be nested inside a statement
       that already carries the same label, which is an early error. }
     FLabels: TStringList;
     { How many async function bodies enclose the current position. `await` is
       legal there, and at the top level of a module. }
-    FAsyncDepth: Integer;
-    { True while parsing a `static { ... }` block. `return`, `yield`, `await`,
-      `arguments` as a binding, and `super(...)` are early errors there. }
+    FAsyncDepth: Int32;
+    // True while parsing a `static { ... }` block. `return`, `yield`, `await`,
+    // `arguments` as a binding, and `super(...)` are early errors there.
     FInStaticBlock: Boolean;
     { The function depth on entering the current static block: `arguments` is
       illegal at that depth but legal inside a nested function. }
-    FStaticBlockDepth: Integer;
+    FStaticBlockDepth: Int32;
     { How many class bodies enclose the current position. A private name is only
       meaningful inside one. }
-    FClassDepth: Integer;
+    FClassDepth: Int32;
     { Set when parsing direct eval source that inherits a class brand: a private
       name is then accepted, because the enclosing class declares it. }
     FAllowPrivateNames: Boolean;
@@ -89,7 +88,7 @@ type
     FAllowEvalMeta: Boolean;
     { How many generator bodies enclose the current position. Inside one,
       `yield` is reserved and may not be an identifier reference. }
-    FGeneratorDepth: Integer;
+    FGeneratorDepth: Int32;
     { True while parsing the parameter list of a generator, where `yield` is
       not allowed at all. }
     FInGeneratorParams: Boolean;
@@ -100,11 +99,12 @@ type
       nested class may reach an enclosing class's private names, so validation
       waits until the outermost body has been parsed. }
     FDeclaredPrivates: TStringList;
-    FPendingPrivateClasses: TFPList;
+    FPendingPrivateClasses: TList<TFloriaJSClassNode>;
     { The classes currently being parsed, innermost last. }
-    FClassStack: TFPList;
-    { Class node -> its enclosing class, as an object pointer. }
-    FClassParents: TStringList;
+    FClassStack: TList<TFloriaJSClassNode>;
+    { Class node -> its enclosing class. }
+    FClassNodes: TList<TFloriaJSClassNode>;
+    FClassParentNodes: TList<TFloriaJSClassNode>;
     { True while parsing the direct body of the program. Import/export
       declarations are only legal there when the source is a module. }
     FAtTopLevel: Boolean;
@@ -133,8 +133,8 @@ type
       modifier (`static`, `async`, `get`, `set`, `*`) from a member named by
       that word. }
     function  StartsPropertyName(AKind: TFloriaJSTokenKind): Boolean;
-    function  GetInfixPrecedence(AKind: TFloriaJSTokenKind): Integer;
-    function  ParsePrecedence(APrec: Integer): TFloriaJSExprNode;
+    function  GetInfixPrecedence(AKind: TFloriaJSTokenKind): Int32;
+    function  ParsePrecedence(APrec: Int32): TFloriaJSExprNode;
     function  ParseAssignmentExpression(): TFloriaJSExprNode;
     function  ParsePrimary(): TFloriaJSExprNode;
     function  ParseUnaryPrefix(): TFloriaJSExprNode;
@@ -142,10 +142,10 @@ type
     function  ParseMemberTail(ALeft: TFloriaJSExprNode): TFloriaJSExprNode;
     function  ParseArrayLiteral(): TFloriaJSExprNode;
     function  ParseObjectLiteral(): TFloriaJSExprNode;
-    function  ParseMethodBody(const AName: string; AStartPos: Integer;
+    function  ParseMethodBody(const AName: string; AStartPos: Int32;
       AIsAsync: Boolean = False; AIsGenerator: Boolean = False): TFloriaJSFunctionExpr;
     { The original source text from AStartPos through the last consumed token. }
-    function  SourceSlice(AStartPos, AEndPos: Integer): string;
+    function  SourceSlice(AStartPos, AEndPos: Int32): string;
     function  ParseClassExpr(AIsDeclaration: Boolean): TFloriaJSClassNode;
     { Rejects a `#name` used in the class body that the body never declares. }
     procedure ValidatePrivateNames(ACls: TFloriaJSClassNode);
@@ -158,19 +158,19 @@ type
     function EvalPrivateNameAllowed(const AName: string): Boolean;
     function  ParseClassDeclaration(): TFloriaJSStmtNode;
     function  ParseTaggedTemplate(ATag: TFloriaJSExprNode): TFloriaJSExprNode;
-    function  ParseFunctionExpr(AIsAsync: Boolean = False; AStartPos: Integer = -1): TFloriaJSExprNode;
+    function  ParseFunctionExpr(AIsAsync: Boolean = False; AStartPos: Int32 = -1): TFloriaJSExprNode;
     function  ParseFunctionBlockBody(): TFloriaJSStmtNode;
     function  ParseAsyncFunctionBlockBody(): TFloriaJSStmtNode;
     function  ParseGeneratorBlockBody(): TFloriaJSStmtNode;
     procedure ParseArrowBody(AAsync: Boolean; AFnExpr: TFloriaJSFunctionExpr);
-    procedure ParseFormalParameters(AParams: TStringList);
-    function  ExtractParameters(var AExpr: TFloriaJSExprNode; AParams: TStrings): Boolean;
+    procedure ParseFormalParameters(AParams: TStringList; ADefaults: TList<TFloriaJSExprNode>);
+    function  ExtractParameters(var AExpr: TFloriaJSExprNode; AParams: TStringList; ADefaults: TList<TFloriaJSExprNode>): Boolean;
 
     { Statements & Declarations }
     function  ParseStatement(): TFloriaJSStmtNode;
     function  ParseDeclaration(): TFloriaJSStmtNode;
     function  ParseVarDeclaration(AKind: TFloriaJSTokenKind): TFloriaJSVarStmt;
-    function  ParseFunctionDeclaration(AIsAsync: Boolean = False; AIsGenerator: Boolean = False; AStartPos: Integer = -1; AAllowAnonymous: Boolean = False): TFloriaJSFunctionDecl;
+    function  ParseFunctionDeclaration(AIsAsync: Boolean = False; AIsGenerator: Boolean = False; AStartPos: Int32 = -1; AAllowAnonymous: Boolean = False): TFloriaJSFunctionDecl;
     function  ParseIfStatement(): TFloriaJSIfStmt;
     function  ParseWhileStatement(): TFloriaJSWhileStmt;
     function  ParseDoWhileStatement(): TFloriaJSWhileStmt;
@@ -207,11 +207,11 @@ type
     function  ParseImportClause(ADecl: TFloriaJSImportDecl): Boolean;
     function  ParseExportDeclaration(): TFloriaJSStmtNode;
     function  ParseExportDefault(ADecl: TFloriaJSExportDecl): Boolean;
-    function  ParseExportClause(ANames, AAliases, AKinds: TStrings): Boolean;
+    function  ParseExportClause(ANames, AAliases, AKinds: TStringList): Boolean;
 
   public
-    constructor Create(const ASource: string);
-    constructor Create(ALexer: TFloriaJSLexer);
+    constructor Create(const ASource: string); overload;
+    constructor Create(ALexer: TFloriaJSLexer); overload;
     destructor Destroy(); override;
 
     function  ParseProgram(): TFloriaJSProgram;
@@ -219,10 +219,10 @@ type
     function  ParseFTMLComponent(): TFloriaFTMLComponent;
 
     function  HasErrors(): Boolean;
-    function  GetErrorCount(): Integer;
-    function  GetError(AIndex: Integer): string;
-    function  GetErrorLine(AIndex: Integer): Integer;
-    function  GetErrorColumn(AIndex: Integer): Integer;
+    function  GetErrorCount(): Int32;
+    function  GetError(AIndex: Int32): string;
+    function  GetErrorLine(AIndex: Int32): Int32;
+    function  GetErrorColumn(AIndex: Int32): Int32;
 
     { Parse the program in module mode: import/export declarations and
       top-level await become legal. }
@@ -264,10 +264,10 @@ begin
   FYieldExprAllowed := False;
   FDeclaredPrivates := TStringList.Create();
   FDeclaredPrivates.CaseSensitive := True;
-  FPendingPrivateClasses := TFPList.Create();
-  FClassStack := TFPList.Create();
-  FClassParents := TStringList.Create();
-  FClassParents.Sorted := True;
+  FPendingPrivateClasses := TList<TFloriaJSClassNode>.Create();
+  FClassStack := TList<TFloriaJSClassNode>.Create();
+  FClassNodes := TList<TFloriaJSClassNode>.Create();
+  FClassParentNodes := TList<TFloriaJSClassNode>.Create();
   Advance();
 end;
 
@@ -294,23 +294,24 @@ begin
   FYieldExprAllowed := False;
   FDeclaredPrivates := TStringList.Create();
   FDeclaredPrivates.CaseSensitive := True;
-  FPendingPrivateClasses := TFPList.Create();
-  FClassStack := TFPList.Create();
-  FClassParents := TStringList.Create();
-  FClassParents.Sorted := True;
+  FPendingPrivateClasses := TList<TFloriaJSClassNode>.Create();
+  FClassStack := TList<TFloriaJSClassNode>.Create();
+  FClassNodes := TList<TFloriaJSClassNode>.Create();
+  FClassParentNodes := TList<TFloriaJSClassNode>.Create();
   Advance();
 end;
 
 destructor TFloriaJSParser.Destroy();
 begin
-  FreeAndNil(FClassParents);
-  FreeAndNil(FClassStack);
-  FreeAndNil(FPendingPrivateClasses);
-  FreeAndNil(FDeclaredPrivates);
-  FreeAndNil(FLabels);
-  FreeAndNil(FErrors);
+  FClassParentNodes := nil;
+  FClassNodes := nil;
+  FClassStack := nil;
+  FPendingPrivateClasses := nil;
+  FDeclaredPrivates := nil;
+  FLabels := nil;
+  FErrors := nil;
   if FOwnsLexer then
-    FreeAndNil(FLexer);
+    FLexer := nil;
   inherited Destroy();
 end;
 
@@ -403,7 +404,7 @@ begin
   Result := (FErrors <> nil) and (FErrors.Count > 0);
 end;
 
-function TFloriaJSParser.GetErrorCount(): Integer;
+function TFloriaJSParser.GetErrorCount(): Int32;
 begin
   if FErrors <> nil then
     Result := FErrors.Count
@@ -411,7 +412,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSParser.GetError(AIndex: Integer): string;
+function TFloriaJSParser.GetError(AIndex: Int32): string;
 begin
   if (FErrors <> nil) and (AIndex >= 0) and (AIndex < FErrors.Count) then
     Result := FErrors[AIndex]
@@ -419,7 +420,7 @@ begin
     Result := '';
 end;
 
-function TFloriaJSParser.GetErrorLine(AIndex: Integer): Integer;
+function TFloriaJSParser.GetErrorLine(AIndex: Int32): Int32;
 begin
   if (AIndex >= 0) and (AIndex < Length(FErrorLines)) then
     Result := FErrorLines[AIndex]
@@ -427,7 +428,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaJSParser.GetErrorColumn(AIndex: Integer): Integer;
+function TFloriaJSParser.GetErrorColumn(AIndex: Int32): Int32;
 begin
   if (AIndex >= 0) and (AIndex < Length(FErrorColumns)) then
     Result := FErrorColumns[AIndex]
@@ -452,7 +453,7 @@ begin
   Result := (AKind >= tkLet) and (AKind <= tkAs);
 end;
 
-function TFloriaJSParser.GetInfixPrecedence(AKind: TFloriaJSTokenKind): Integer;
+function TFloriaJSParser.GetInfixPrecedence(AKind: TFloriaJSTokenKind): Int32;
 begin
   case AKind of
     tkComma:
@@ -508,8 +509,8 @@ var
   callExpr: TFloriaJSCallExpr;
   brandExpr: TFloriaJSExprNode;
   paramName, pat, flags: string;
-  fnStartPos: Integer;
-  nullPos: Integer;
+  fnStartPos: Int32;
+  nullPos: Int32;
 begin
   tok := FCurrent;
 
@@ -517,10 +518,10 @@ begin
   if Match(tkRegExp) then
   begin
     nullPos := Pos(#0, tok.Text);
-    if nullPos > 0 then
+    if nullPos >= 0 then
     begin
-      pat := Copy(tok.Text, 1, nullPos - 1);
-      flags := Copy(tok.Text, nullPos + 1, Length(tok.Text) - nullPos);
+      pat := Copy(tok.Text, 0, nullPos);
+      flags := Copy(tok.Text, nullPos + 1, Length(tok.Text) - nullPos - 1);
     end
     else
     begin
@@ -647,8 +648,8 @@ begin
   { Identifier }
   if Match(tkIdentifier) then
   begin
-    { A `static { ... }` block has no `arguments`; only a nested function in it
-      does. }
+    // A `static { ... }` block has no `arguments`; only a nested function in it
+    // does.
     if FInStaticBlock and (FFunctionDepth = FStaticBlockDepth) and
        (FPrevious.Text = 'arguments') then
       ErrorAtCurrent('''arguments'' is not allowed in a static block');
@@ -770,7 +771,7 @@ begin
         if Match(tkArrow) then
         begin
           fnExpr := TFloriaJSFunctionExpr.Create('', True, tok.Line, tok.Column, True);
-          if not ExtractParameters(expr, fnExpr.Parameters) then
+          if not ExtractParameters(expr, fnExpr.Parameters, fnExpr.ParamDefaults) then
             ErrorAtCurrent('Invalid arrow function parameter');
           if expr <> nil then
             expr.Free();
@@ -836,7 +837,7 @@ begin
     if Match(tkArrow) then
     begin
       fnExpr := TFloriaJSFunctionExpr.Create('', True, tok.Line, tok.Column);
-      if not ExtractParameters(expr, fnExpr.Parameters) then
+      if not ExtractParameters(expr, fnExpr.Parameters, fnExpr.ParamDefaults) then
         ErrorAtCurrent('Invalid arrow function parameter');
       if expr <> nil then
         expr.Free();
@@ -1028,7 +1029,7 @@ function TFloriaJSParser.ParseArrayLiteral(): TFloriaJSExprNode;
 var
   arr: TFloriaJSArrayExpr;
   spreadElement: TFloriaJSExprNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -1064,20 +1065,20 @@ begin
 end;
 
 
-{ `class [Name] [extends Base] { members }`
-
-  Members are methods, `get`/`set` accessors, fields, private names, static
-  blocks, and `accessor x = ...` auto-accessor fields. }
-
-{ `class Name ... { }` as a statement.
-
-  Lowered to a `let` declaration whose initializer is the class expression, so
-  the class binding is block-scoped and behaves like any other declaration. }
+// `class [Name] [extends Base] { members }`
+//
+// Members are methods, `get`/`set` accessors, fields, private names, static
+// blocks, and `accessor x = ...` auto-accessor fields.
+//
+// `class Name ... { }` as a statement.
+//
+// Lowered to a `let` declaration whose initializer is the class expression, so
+// the class binding is block-scoped and behaves like any other declaration.
 function TFloriaJSParser.ParseClassDeclaration(): TFloriaJSStmtNode;
 var
   cls: TFloriaJSClassNode;
   varStmt: TFloriaJSVarStmt;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FCurrent.Line;
   startCol := FCurrent.Column;
@@ -1107,7 +1108,7 @@ end;
 function TFloriaJSParser.ParseTaggedTemplate(ATag: TFloriaJSExprNode): TFloriaJSExprNode;
 var
   node: TFloriaJSTaggedTemplateExpr;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FCurrent.Line;
   startCol := FCurrent.Column;
@@ -1147,7 +1148,7 @@ function StmtContainsArguments(AStmt: TFloriaJSStmtNode): Boolean; forward;
 
 function ExprContainsSuperCall(AExpr: TFloriaJSExprNode): Boolean;
 var
-  i: Integer;
+  i: Int32;
   target: TFloriaJSExprNode;
 begin
   Result := False;
@@ -1202,7 +1203,7 @@ end;
 
 function StmtContainsSuperCall(AStmt: TFloriaJSStmtNode): Boolean;
 var
-  i: Integer;
+  i: Int32;
   block: TFloriaJSBlockStmt;
 begin
   Result := False;
@@ -1222,7 +1223,7 @@ end;
 
 function ExprContainsArguments(AExpr: TFloriaJSExprNode): Boolean;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := False;
   if AExpr = nil then Exit;
@@ -1277,7 +1278,7 @@ end;
 
 function StmtContainsArguments(AStmt: TFloriaJSStmtNode): Boolean;
 var
-  i: Integer;
+  i: Int32;
   block: TFloriaJSBlockStmt;
 begin
   Result := False;
@@ -1297,15 +1298,15 @@ end;
 
 { Collects the `#name` of every private member access in an expression. Used to
   reject a private name that the class body never declares. }
-procedure CollectPrivateRefs(AExpr: TFloriaJSExprNode; AInto: TStrings);
+procedure CollectPrivateRefs(AExpr: TFloriaJSExprNode; AInto: TStringList);
 var
-  i: Integer;
+  i: Int32;
 begin
   if (AExpr = nil) or (AInto = nil) then Exit;
   if AExpr is TFloriaJSIdentifierExpr then
   begin
     if (Length(TFloriaJSIdentifierExpr(AExpr).Name) > 0) and
-       (TFloriaJSIdentifierExpr(AExpr).Name[1] = '#') then
+       (TFloriaJSIdentifierExpr(AExpr).Name[0] = Ord('#')) then
       AInto.Add(TFloriaJSIdentifierExpr(AExpr).Name);
     Exit;
   end;
@@ -1363,9 +1364,9 @@ end;
 { A `#name` used in a class member must be declared by that class body. }
 { Statement-level private-reference collection, so a `this.#x` inside a method
   body is checked against the class's declared names as well. }
-procedure CollectPrivateRefsStmt(AStmt: TFloriaJSStmtNode; AInto: TStrings);
+procedure CollectPrivateRefsStmt(AStmt: TFloriaJSStmtNode; AInto: TStringList);
 var
-  i: Integer;
+  i: Int32;
   block: TFloriaJSBlockStmt;
   ifStmt: TFloriaJSIfStmt;
   varStmt: TFloriaJSVarStmt;
@@ -1378,7 +1379,7 @@ var
   fnDecl: TFloriaJSFunctionDecl;
 
   procedure CaseBody(ACase: TFloriaJSSwitchCase);
-  var k: Integer;
+  var k: Int32;
   begin
     if ACase = nil then Exit;
     CollectPrivateRefs(ACase.Test, AInto);
@@ -1473,33 +1474,25 @@ end;
 
 function TFloriaJSParser.EvalPrivateNameAllowed(const AName: string): Boolean;
 var
-  names: TStringList;
-  i: Integer;
+  names: TList<string>;
+  i: Int32;
 begin
   Result := False;
   if (FEvalPrivateNames = '') or (AName = '') then Exit;
-  names := TStringList.Create();
-  try
-    names.CaseSensitive := True;
-    names.Delimiter := ' ';
-    names.StrictDelimiter := False;
-    names.DelimitedText := Trim(FEvalPrivateNames);
-    for i := 0 to names.Count - 1 do
-      if names[i] = AName then
-        Exit(True);
-  finally
-    names.Free();
-  end;
+  names := SplitChar(Trim(FEvalPrivateNames), Ord(' '));
+  for i := 0 to names.Count - 1 do
+    if names[i] = AName then
+      Exit(True);
 end;
 
 procedure TFloriaJSParser.ForgetClass(ACls: TFloriaJSClassNode);
 var
-  idx, i: Integer;
+  idx, i: Int32;
 begin
   if ACls = nil then Exit;
   if FClassStack <> nil then
     for i := FClassStack.Count - 1 downto 0 do
-      if TFloriaJSClassNode(FClassStack[i]) = ACls then
+      if FClassStack[i] = ACls then
         FClassStack.Delete(i);
   if FPendingPrivateClasses <> nil then
   begin
@@ -1507,17 +1500,20 @@ begin
     if idx >= 0 then
       FPendingPrivateClasses.Delete(idx);
   end;
-  if FClassParents <> nil then
+  if FClassNodes <> nil then
   begin
-    idx := FClassParents.IndexOf(IntToStr(PtrInt(ACls)));
+    idx := FClassNodes.IndexOf(ACls);
     if idx >= 0 then
-      FClassParents.Delete(idx);
+    begin
+      FClassNodes.Delete(idx);
+      FClassParentNodes.Delete(idx);
+    end;
   end;
 end;
 
 procedure TFloriaJSParser.ValidatePrivateNames(ACls: TFloriaJSClassNode);
 var
-  i, j, idx: Integer;
+  i, j, idx: Int32;
   refs, visible: TStringList;
   member: TFloriaJSClassMember;
   node, parent: TFloriaJSClassNode;
@@ -1538,10 +1534,10 @@ begin
         if node.GetMember(i).IsPrivate then
           if visible.IndexOf(node.GetMember(i).Name) < 0 then
             visible.Add(node.GetMember(i).Name);
-      idx := FClassParents.IndexOf(IntToStr(PtrInt(node)));
+      idx := FClassNodes.IndexOf(node);
       parent := nil;
-      if (idx >= 0) and (FClassParents.Objects[idx] <> nil) then
-        parent := TFloriaJSClassNode(FClassParents.Objects[idx]);
+      if idx >= 0 then
+        parent := FClassParentNodes[idx];
       node := parent;
     end;
 
@@ -1614,20 +1610,20 @@ end;
 function TFloriaJSParser.ParseClassExpr(AIsDeclaration: Boolean): TFloriaJSClassNode;
 var
   cls: TFloriaJSClassNode;
-  startLine, startCol, classStartPos: Integer;
+  startLine, startCol, classStartPos: Int32;
   clsName, memberName: string;
   superClass: TFloriaJSExprNode;
   isStatic: Boolean;
   kind: TFloriaJSClassMemberKind;
-  memberStartPos: Integer;
+  memberStartPos: Int32;
   fnExpr: TFloriaJSFunctionExpr;
   member: TFloriaJSClassMember;
   fieldInit: TFloriaJSExprNode;
   memberIsPrivate, memberIsAsync, memberIsGenerator, memberIsAccessor: Boolean;
   computedNameExpr: TFloriaJSExprNode;
   wasSuperAllowed, wasInStaticBlock: Boolean;
-  savedStaticDepth: Integer;
-  i, j: Integer;
+  savedStaticDepth: Int32;
+  i, j: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -1659,7 +1655,8 @@ begin
   begin
     FDeclaredPrivates.Clear();
     FPendingPrivateClasses.Clear();
-    FClassParents.Clear();
+    FClassNodes.Clear();
+    FClassParentNodes.Clear();
   end;
 
   while (not Check(tkRBrace)) and (not IsAtEnd()) do
@@ -1667,7 +1664,7 @@ begin
     if Match(tkSemicolon) then
       Continue;
 
-    { `static { ... }` is an initializer block, not a member. }
+    // `static { ... }` is an initializer block, not a member.
     if Check(tkStatic) and (FLexer.PeekToken().Kind = tkLBrace) then
     begin
       Advance(); { consume `static` }
@@ -1692,9 +1689,9 @@ begin
       Continue;
     end;
 
-    { A class member is `[static] [async] [*] PropertyName`, or a `get`/`set`
-      accessor. Each modifier is only a modifier when a property name follows
-      it, so `static()`, `async = 1`, and `get() {}` still name members. }
+    // A class member is `[static] [async] [*] PropertyName`, or a `get`/`set`
+    // accessor. Each modifier is only a modifier when a property name follows
+    // it, so `static()`, `async = 1`, and `get() {}` still name members.
     isStatic := False;
     if Check(tkStatic) and StartsPropertyName(FLexer.PeekToken().Kind) then
     begin
@@ -1741,7 +1738,7 @@ begin
     end
     else if Check(tkMultiply) then
     begin
-      { A generator method: `*m() {}`. }
+      // A generator method: `*m() {}`.
       Advance();
       memberIsGenerator := True;
     end;
@@ -1751,8 +1748,8 @@ begin
     computedNameExpr := nil;
     if Match(tkLBracket) then
     begin
-      { A computed member name: `[expr]() {}` or `[expr] = value`. The key is
-        evaluated at class-definition time, in source order. }
+      // A computed member name: `[expr]() {}` or `[expr] = value`. The key is
+      // evaluated at class-definition time, in source order.
       computedNameExpr := ParseAssignmentExpression();
       Consume(tkRBracket, 'Expected '']'' after a computed member name');
       memberName := '';
@@ -1766,7 +1763,7 @@ begin
       memberName := FPrevious.Text
     else if IsKeywordToken(FCurrent.Kind) then
     begin
-      { Keywords are legal member names: `class A { delete() {} }`. }
+      // Keywords are legal member names: `class A { delete() {} }`.
       memberName := FCurrent.Text;
       Advance();
     end
@@ -1821,9 +1818,9 @@ begin
     member.IsAccessor := memberIsAccessor;
     ValidateClassMember(member);
     cls.AddMember(member);
-    { A field declaration ends at a semicolon, the class body's close, or a line
-      terminator (ASI). Anything else is a syntax error, which is what makes
-      `\u0061sync* m(){}` invalid rather than two members. }
+    // A field declaration ends at a semicolon, the class body's close, or a line
+    // terminator (ASI). Anything else is a syntax error, which is what makes
+    // `\u0061sync* m(){}` invalid rather than two members.
     if (not Match(tkSemicolon)) and (not Check(tkRBrace)) and
        (not IsAtEnd()) and (not HasLineBreakBeforeCurrent()) then
       ErrorAtCurrent('Expected '';'' after a class field');
@@ -1856,11 +1853,11 @@ begin
   { Record this class and the class that encloses it. }
   if FClassStack.Count > 0 then
     FClassStack.Delete(FClassStack.Count - 1);
+  FClassNodes.Add(cls);
   if FClassStack.Count > 0 then
-    FClassParents.AddObject(IntToStr(PtrInt(cls)),
-      TObject(FClassStack[FClassStack.Count - 1]))
+    FClassParentNodes.Add(FClassStack[FClassStack.Count - 1])
   else
-    FClassParents.AddObject(IntToStr(PtrInt(cls)), nil);
+    FClassParentNodes.Add(nil);
   FPendingPrivateClasses.Add(cls);
   Dec(FClassDepth);
   FSuperAllowed := wasSuperAllowed;
@@ -1870,25 +1867,25 @@ begin
   if FClassDepth = 0 then
   begin
     for i := 0 to FPendingPrivateClasses.Count - 1 do
-      ValidatePrivateNames(TFloriaJSClassNode(FPendingPrivateClasses[i]));
+      ValidatePrivateNames(FPendingPrivateClasses[i]);
     FPendingPrivateClasses.Clear();
   end;
   Result := cls;
 end;
 
-function TFloriaJSParser.SourceSlice(AStartPos, AEndPos: Integer): string;
+function TFloriaJSParser.SourceSlice(AStartPos, AEndPos: Int32): string;
 begin
-  if (AStartPos >= 1) and (AEndPos >= AStartPos) then
+  if (AStartPos >= 0) and (AEndPos >= AStartPos) then
     Result := Copy(FLexer.Source, AStartPos, AEndPos - AStartPos + 1)
   else
     Result := '';
 end;
 
-function TFloriaJSParser.ParseMethodBody(const AName: string; AStartPos: Integer;
+function TFloriaJSParser.ParseMethodBody(const AName: string; AStartPos: Int32;
   AIsAsync: Boolean = False; AIsGenerator: Boolean = False): TFloriaJSFunctionExpr;
 var
   fnExpr: TFloriaJSFunctionExpr;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   bodyStmt: TFloriaJSStmtNode;
   savedGenParams: Boolean;
 begin
@@ -1901,7 +1898,7 @@ begin
   savedGenParams := FInGeneratorParams;
   if AIsGenerator then FInGeneratorParams := True;
   try
-    ParseFormalParameters(fnExpr.Parameters);
+    ParseFormalParameters(fnExpr.Parameters, fnExpr.ParamDefaults);
   finally
     FInGeneratorParams := savedGenParams;
   end;
@@ -1928,11 +1925,11 @@ end;
 function TFloriaJSParser.ParseObjectLiteral(): TFloriaJSExprNode;
 var
   obj: TFloriaJSObjectExpr;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   propKey, realKey: string;
   propVal, keyExpr: TFloriaJSExprNode;
   methodFn: TFloriaJSFunctionExpr;
-  memberStartPos: Integer;
+  memberStartPos: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -2143,11 +2140,11 @@ begin
   end;
 end;
 
-function TFloriaJSParser.ParseFunctionExpr(AIsAsync: Boolean = False; AStartPos: Integer = -1): TFloriaJSExprNode;
+function TFloriaJSParser.ParseFunctionExpr(AIsAsync: Boolean = False; AStartPos: Int32 = -1): TFloriaJSExprNode;
 var
   fnName: string;
   fnExpr: TFloriaJSFunctionExpr;
-  startLine, startCol, startPos: Integer;
+  startLine, startCol, startPos: Int32;
   bodyStmt: TFloriaJSStmtNode;
 begin
   startLine := FPrevious.Line;
@@ -2163,7 +2160,7 @@ begin
     fnName := '';
 
   fnExpr := TFloriaJSFunctionExpr.Create(fnName, False, startLine, startCol, AIsAsync);
-  ParseFormalParameters(fnExpr.Parameters);
+  ParseFormalParameters(fnExpr.Parameters, fnExpr.ParamDefaults);
   if AIsAsync then
     bodyStmt := ParseAsyncFunctionBlockBody()
   else
@@ -2179,7 +2176,7 @@ end;
 procedure ValidateBindingPattern(AExpr: TFloriaJSExprNode;
   const AContext: string; var AError: string);
 var
-  i: Integer;
+  i: Int32;
   arr: TFloriaJSArrayExpr;
   obj: TFloriaJSObjectExpr;
   elem: TFloriaJSExprNode;
@@ -2227,10 +2224,10 @@ begin
   end;
 end;
 
-procedure TFloriaJSParser.ParseFormalParameters(AParams: TStringList);
+procedure TFloriaJSParser.ParseFormalParameters(AParams: TStringList; ADefaults: TList<TFloriaJSExprNode>);
 var
   paramName: string;
-  defaultExpr, pat: TFloriaJSExprNode;
+  defaultExpr, pat, paramNode: TFloriaJSExprNode;
   patternError: string;
 begin
   Consume(tkLParen, 'Expected ''('' before parameter list');
@@ -2251,6 +2248,8 @@ begin
         if Check(tkAssign) then
           ErrorAtCurrent('A rest parameter may not have an initializer');
         AParams.Add(paramName);
+        if ADefaults <> nil then
+          ADefaults.Add(nil);
         Break; // Rest parameter must be last
       end;
 
@@ -2268,9 +2267,12 @@ begin
         else
           defaultExpr := nil;
         if defaultExpr <> nil then
-          AParams.AddObject('', TFloriaJSAssignExpr.Create(pat, tkAssign, defaultExpr, pat.Line, pat.Column))
+          paramNode := TFloriaJSAssignExpr.Create(pat, tkAssign, defaultExpr, pat.Line, pat.Column)
         else
-          AParams.AddObject('', pat);
+          paramNode := pat;
+        if ADefaults <> nil then
+          ADefaults.Add(paramNode);
+        AParams.AddObject('', paramNode);
       end
       else if Check(tkLBrace) then
       begin
@@ -2285,9 +2287,12 @@ begin
         else
           defaultExpr := nil;
         if defaultExpr <> nil then
-          AParams.AddObject('', TFloriaJSAssignExpr.Create(pat, tkAssign, defaultExpr, pat.Line, pat.Column))
+          paramNode := TFloriaJSAssignExpr.Create(pat, tkAssign, defaultExpr, pat.Line, pat.Column)
         else
-          AParams.AddObject('', pat);
+          paramNode := pat;
+        if ADefaults <> nil then
+          ADefaults.Add(paramNode);
+        AParams.AddObject('', paramNode);
       end
       // 3. Normal parameter: identifier [ = default ]
       else if Match(tkIdentifier) then
@@ -2297,6 +2302,8 @@ begin
           defaultExpr := ParseAssignmentExpression()
         else
           defaultExpr := nil;
+        if ADefaults <> nil then
+          ADefaults.Add(defaultExpr);
         AParams.AddObject(paramName, defaultExpr);
       end
       else
@@ -2313,10 +2320,10 @@ begin
   Consume(tkRParen, 'Expected '')'' after function parameter list');
 end;
 
-function TFloriaJSParser.ExtractParameters(var AExpr: TFloriaJSExprNode; AParams: TStrings): Boolean;
+function TFloriaJSParser.ExtractParameters(var AExpr: TFloriaJSExprNode; AParams: TStringList; ADefaults: TList<TFloriaJSExprNode>): Boolean;
 var
   bin: TFloriaJSBinaryExpr;
-  leftNode, rightNode, innerNode, targetNode, valNode: TFloriaJSExprNode;
+  leftNode, rightNode, innerNode, targetNode, valNode, paramNode: TFloriaJSExprNode;
   assignNode: TFloriaJSAssignExpr;
   spreadNode: TFloriaJSSpreadExpr;
 begin
@@ -2326,13 +2333,15 @@ begin
   if AExpr is TFloriaJSIdentifierExpr then
   begin
     AParams.Add(TFloriaJSIdentifierExpr(AExpr).Name);
+    if ADefaults <> nil then
+      ADefaults.Add(nil);
     Exit(True);
   end;
 
   if AExpr is TFloriaJSGroupExpr then
   begin
     innerNode := TFloriaJSGroupExpr(AExpr).ExtractExpression();
-    Result := ExtractParameters(innerNode, AParams);
+    Result := ExtractParameters(innerNode, AParams, ADefaults);
     if innerNode <> nil then innerNode.Free();
     Exit;
   end;
@@ -2342,8 +2351,8 @@ begin
     bin := TFloriaJSBinaryExpr(AExpr);
     leftNode := bin.ExtractLeft();
     rightNode := bin.ExtractRight();
-    Result := ExtractParameters(leftNode, AParams) and
-              ExtractParameters(rightNode, AParams);
+    Result := ExtractParameters(leftNode, AParams, ADefaults) and
+              ExtractParameters(rightNode, AParams, ADefaults);
     if leftNode <> nil then leftNode.Free();
     if rightNode <> nil then rightNode.Free();
     Exit;
@@ -2356,6 +2365,8 @@ begin
     if innerNode is TFloriaJSIdentifierExpr then
     begin
       AParams.Add('...' + TFloriaJSIdentifierExpr(innerNode).Name);
+      if ADefaults <> nil then
+        ADefaults.Add(nil);
       innerNode.Free();
       Result := True;
     end
@@ -2374,13 +2385,18 @@ begin
     valNode := assignNode.ExtractValue();
     if targetNode is TFloriaJSIdentifierExpr then
     begin
+      if ADefaults <> nil then
+        ADefaults.Add(valNode);
       AParams.AddObject(TFloriaJSIdentifierExpr(targetNode).Name, valNode);
       targetNode.Free();
       Result := True;
     end
     else if (targetNode is TFloriaJSObjectExpr) or (targetNode is TFloriaJSArrayExpr) then
     begin
-      AParams.AddObject('', TFloriaJSAssignExpr.Create(targetNode, tkAssign, valNode, targetNode.Line, targetNode.Column));
+      paramNode := TFloriaJSAssignExpr.Create(targetNode, tkAssign, valNode, targetNode.Line, targetNode.Column);
+      if ADefaults <> nil then
+        ADefaults.Add(paramNode);
+      AParams.AddObject('', paramNode);
       Result := True;
     end
     else
@@ -2394,6 +2410,8 @@ begin
 
   if (AExpr is TFloriaJSObjectExpr) or (AExpr is TFloriaJSArrayExpr) then
   begin
+    if ADefaults <> nil then
+      ADefaults.Add(AExpr);
     AParams.AddObject('', AExpr);
     AExpr := nil;
     Exit(True);
@@ -2402,11 +2420,11 @@ begin
   Result := False;
 end;
 
-function TFloriaJSParser.ParsePrecedence(APrec: Integer): TFloriaJSExprNode;
+function TFloriaJSParser.ParsePrecedence(APrec: Int32): TFloriaJSExprNode;
 var
   left: TFloriaJSExprNode;
   op: TFloriaJSToken;
-  prec, nextPrec: Integer;
+  prec, nextPrec: Int32;
   right: TFloriaJSExprNode;
   consequent, alternate: TFloriaJSExprNode;
   callExpr: TFloriaJSCallExpr;
@@ -2416,7 +2434,7 @@ var
   memberExpr: TFloriaJSMemberExpr;
   memberIsPrivate: Boolean;
   savedYield: Boolean;
-  startPos: Integer;
+  startPos: Int32;
 begin
   { Prefix parsing }
   if FCurrent.Kind = tkNew then
@@ -2583,7 +2601,7 @@ begin
         left := TFloriaJSAssignExpr.Create(left, op.Kind, right, op.Line, op.Column);
       end;
 
-      { Arrow Function: x => expr or x => { statements } }
+      // Arrow Function: x => expr or x => { statements }
       tkArrow:
       begin
         if left is TFloriaJSIdentifierExpr then
@@ -2678,7 +2696,7 @@ end;
 
 function TFloriaJSParser.ParseDeclaration(): TFloriaJSStmtNode;
 var
-  fnStartPos: Integer;
+  fnStartPos: Int32;
 begin
   { Module declarations are only meaningful in a module. The context check
     inside the two parsers reports the SyntaxError for a script. A dynamic
@@ -2728,7 +2746,7 @@ end;
 function TFloriaJSParser.ParseVarDeclaration(AKind: TFloriaJSTokenKind): TFloriaJSVarStmt;
 var
   varStmt: TFloriaJSVarStmt;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   declName: string;
   declPattern: TFloriaJSExprNode;
   declInit: TFloriaJSExprNode;
@@ -2775,11 +2793,11 @@ begin
   Result := varStmt;
 end;
 
-function TFloriaJSParser.ParseFunctionDeclaration(AIsAsync: Boolean = False; AIsGenerator: Boolean = False; AStartPos: Integer = -1; AAllowAnonymous: Boolean = False): TFloriaJSFunctionDecl;
+function TFloriaJSParser.ParseFunctionDeclaration(AIsAsync: Boolean = False; AIsGenerator: Boolean = False; AStartPos: Int32 = -1; AAllowAnonymous: Boolean = False): TFloriaJSFunctionDecl;
 var
   fnName: string;
   fnDecl: TFloriaJSFunctionDecl;
-  startLine, startCol, startPos: Integer;
+  startLine, startCol, startPos: Int32;
   bodyBlock: TFloriaJSBlockStmt;
   savedGenParams: Boolean;
 begin
@@ -2814,7 +2832,7 @@ begin
   savedGenParams := FInGeneratorParams;
   if AIsGenerator then FInGeneratorParams := True;
   try
-    ParseFormalParameters(fnDecl.Parameters);
+    ParseFormalParameters(fnDecl.Parameters, fnDecl.ParamDefaults);
   finally
     FInGeneratorParams := savedGenParams;
   end;
@@ -2832,7 +2850,7 @@ var
   lbl: string;
   stmt: TFloriaJSStmtNode;
   objExpr: TFloriaJSExprNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   wasTopLevel: Boolean;
 begin
   { A statement nested anywhere (if body, loop body, label) is not at the top
@@ -2926,7 +2944,7 @@ function TFloriaJSParser.ParseIfStatement(): TFloriaJSIfStmt;
 var
   cond: TFloriaJSExprNode;
   consequent, alternate: TFloriaJSStmtNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -2948,7 +2966,7 @@ function TFloriaJSParser.ParseWhileStatement(): TFloriaJSWhileStmt;
 var
   cond: TFloriaJSExprNode;
   body: TFloriaJSStmtNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -2965,7 +2983,7 @@ function TFloriaJSParser.ParseDoWhileStatement(): TFloriaJSWhileStmt;
 var
   body: TFloriaJSStmtNode;
   cond: TFloriaJSExprNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -2985,7 +3003,7 @@ var
   init: TFloriaJSASTNode;
   test, update, iterable: TFloriaJSExprNode;
   body: TFloriaJSStmtNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   varKind: TFloriaJSTokenKind;
   varName, declName: string;
   isOf, isAwait: Boolean;
@@ -3131,7 +3149,7 @@ var
   discriminant, testExpr: TFloriaJSExprNode;
   switchStmt: TFloriaJSSwitchStmt;
   caseClause: TFloriaJSSwitchCase;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   wasTopLevel: Boolean;
 begin
   startLine := FPrevious.Line;
@@ -3190,7 +3208,7 @@ var
   catchParam: string;
   catchBlock, finallyBlock: TFloriaJSBlockStmt;
   hasCatch, hasFinally: Boolean;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -3238,7 +3256,7 @@ end;
 function TFloriaJSParser.ParseThrowStatement(): TFloriaJSThrowStmt;
 var
   expr: TFloriaJSExprNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -3258,7 +3276,7 @@ end;
 function TFloriaJSParser.ParseBlockStatement(): TFloriaJSBlockStmt;
 var
   block: TFloriaJSBlockStmt;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   wasTopLevel: Boolean;
 begin
   Consume(tkLBrace, 'Expected ''{'' at start of block');
@@ -3285,7 +3303,7 @@ end;
 function TFloriaJSParser.ParseReturnStatement(): TFloriaJSReturnStmt;
 var
   arg: TFloriaJSExprNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FPrevious.Line;
   startCol := FPrevious.Column;
@@ -3307,7 +3325,7 @@ end;
 
 function TFloriaJSParser.ParseDebuggerStatement(): TFloriaJSDebuggerStmt;
 var
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   { A no-op statement. Recognising it here means the undeclared-read check
     never sees `debugger` as an identifier. }
@@ -3319,7 +3337,7 @@ end;
 
 function TFloriaJSParser.ParseBreakStatement(): TFloriaJSBreakStmt;
 var
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   lbl: string;
 begin
   startLine := FPrevious.Line;
@@ -3333,7 +3351,7 @@ end;
 
 function TFloriaJSParser.ParseContinueStatement(): TFloriaJSContinueStmt;
 var
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
   lbl: string;
 begin
   startLine := FPrevious.Line;
@@ -3348,7 +3366,7 @@ end;
 function TFloriaJSParser.ParseExpressionStatement(): TFloriaJSExprStmt;
 var
   expr: TFloriaJSExprNode;
-  startLine, startCol: Integer;
+  startLine, startCol: Int32;
 begin
   startLine := FCurrent.Line;
   startCol := FCurrent.Column;
@@ -3437,18 +3455,18 @@ begin
   Result := '';
 end;
 
-{ An import attributes clause: `with { type: "json" }` or the legacy
-  `assert { ... }`. The clause is validated only to the extent that it is
-  balanced; the loader decides how to interpret it. }
+// An import attributes clause: `with { type: "json" }` or the legacy
+// `assert { ... }`. The clause is validated only to the extent that it is
+// balanced; the loader decides how to interpret it.
 procedure TFloriaJSParser.ParseImportAttributes(ADecl: TFloriaJSImportDecl);
 var
   key: string;
   hadEntry: Boolean;
 begin
-  { `with` is a keyword token; `assert` is the legacy spelling and an
-    identifier. The clause is `{ key: "value", ... }` with an optional trailing
-    comma; only the keys are kept, because the loader decides whether the
-    representation it names is one it can provide. }
+  // `with` is a keyword token; `assert` is the legacy spelling and an
+  // identifier. The clause is `{ key: "value", ... }` with an optional trailing
+  // comma; only the keys are kept, because the loader decides whether the
+  // representation it names is one it can provide.
   if Check(tkWith) then
     Advance()
   else if CheckIdentifierText('assert') then
@@ -3586,7 +3604,7 @@ end;
 
 function TFloriaJSParser.ParseImportDeclaration(): TFloriaJSStmtNode;
 var
-  startLine, startCol, startPos: Integer;
+  startLine, startCol, startPos: Int32;
   decl: TFloriaJSImportDecl;
   spec: string;
 begin
@@ -3651,10 +3669,10 @@ begin
   Result := decl;
 end;
 
-function TFloriaJSParser.ParseExportClause(ANames, AAliases, AKinds: TStrings): Boolean;
+function TFloriaJSParser.ParseExportClause(ANames, AAliases, AKinds: TStringList): Boolean;
 var
   localName, exportName: string;
-  localKind: Char;
+  localKind: string;
 begin
   { Parses a clause of local or imported names, with optional aliases. Each
     name may be an identifier, a keyword spelling, or a string literal. AKinds
@@ -3706,7 +3724,7 @@ end;
 
 function TFloriaJSParser.ParseExportDefault(ADecl: TFloriaJSExportDecl): Boolean;
 var
-  startPos, fnStartPos: Integer;
+  startPos, fnStartPos: Int32;
   cls: TFloriaJSClassNode;
   varStmt: TFloriaJSVarStmt;
   expr: TFloriaJSExprNode;
@@ -3766,12 +3784,12 @@ end;
 
 function TFloriaJSParser.ParseExportDeclaration(): TFloriaJSStmtNode;
 var
-  startLine, startCol, startPos: Integer;
+  startLine, startCol, startPos: Int32;
   decl: TFloriaJSExportDecl;
   spec: string;
   names, aliases, kinds: TStringList;
-  i: Integer;
-  fnStartPos: Integer;
+  i: Int32;
+  fnStartPos: Int32;
 begin
   startLine := FCurrent.Line;
   startCol := FCurrent.Column;
@@ -3934,7 +3952,7 @@ var
   behaviorProp, listItemType: string;
   pFirst, pSecond: string;
   sigParams: array of string;
-  paramCount: Integer;
+  paramCount: Int32;
   propFlags: TFloriaFTMLPropFlags;
   propExpr: TFloriaJSExprNode;
   sigHandler: TFloriaJSStmtNode;
@@ -4134,7 +4152,7 @@ begin
       end;
 
       // Signal handler: onClicked: { count += 1; } or Component.onCompleted: { ... }
-      if (Length(propName) > 2) and ((Copy(propName, 1, 2) = 'on') or (Pos('.on', propName) > 0)) and Check(tkColon) then
+      if (Length(propName) > 2) and ((Copy(propName, 0, 2) = 'on') or (Pos('.on', propName) >= 0)) and Check(tkColon) then
       begin
         Advance(); // Consume ':'
         sigName := propName;
@@ -4209,15 +4227,15 @@ function TFloriaJSParser.ParseFTMLComponent(): TFloriaFTMLComponent;
 var
   compName, spec, aliasName: string;
   comp: TFloriaFTMLComponent;
-  startLine, startCol, i: Integer;
-  jsImports: TFPList;
+  startLine, startCol, i: Int32;
+  jsImports: TList<TFloriaJSImportDecl>;
   ftmlImports: array of TFloriaFTMLImportEntry;
-  ftmlImportCount: Integer;
+  ftmlImportCount: Int32;
   stmt: TFloriaJSStmtNode;
   decl: TFloriaJSImportDecl;
   savedIsModule, savedAtTopLevel: Boolean;
 begin
-  jsImports := TFPList.Create();
+  jsImports := TList<TFloriaJSImportDecl>.Create();
   SetLength(ftmlImports, 0);
   ftmlImportCount := 0;
   comp := nil;
@@ -4268,7 +4286,7 @@ begin
       end
       else
       begin
-        { Standard ES module import syntax: import * as ns / { a } / def from "./mod.js" }
+        // Standard ES module import syntax: import * as ns / { a } / def from "./mod.js"
         savedIsModule := FIsModule;
         savedAtTopLevel := FAtTopLevel;
         FIsModule := True;
@@ -4280,9 +4298,7 @@ begin
           FAtTopLevel := savedAtTopLevel;
         end;
         if stmt is TFloriaJSImportDecl then
-          jsImports.Add(stmt)
-        else
-          stmt.Free();
+          jsImports.Add(TFloriaJSImportDecl(stmt));
       end;
     end;
 
@@ -4299,7 +4315,7 @@ begin
     compName := FPrevious.Text;
     comp := TFloriaFTMLComponent.Create(compName, startLine, startCol);
     for i := 0 to jsImports.Count - 1 do
-      comp.AddJSImport(TFloriaJSImportDecl(jsImports[i]));
+      comp.AddJSImport(jsImports[i]);
     jsImports.Clear();
     for i := 0 to ftmlImportCount - 1 do
       comp.AddFTMLImport(ftmlImports[i].Specifier, ftmlImports[i].Alias,
@@ -4311,9 +4327,7 @@ begin
 
     Result := comp;
   finally
-    for i := jsImports.Count - 1 downto 0 do
-      TObject(jsImports[i]).Free();
-    jsImports.Free();
+    jsImports := nil;
   end;
 end;
 

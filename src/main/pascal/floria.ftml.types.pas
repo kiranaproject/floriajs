@@ -13,15 +13,13 @@
 
 unit floria.ftml.types;
 
-{$mode objfpc}{$H+}
-{$interfaces corba}
-{$modeswitch advancedrecords}
 
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.types, floria.js.ast, floria.js.value,
-  floria.js.env, floria.js.bytecode, floria.js.vm, floria.js.compiler;
+  Classes, SysUtils, Math, Generics.Collections, floria.js.types, floria.js.ast,
+  floria.js.value, floria.js.env, floria.js.bytecode, floria.js.vm,
+  floria.js.compiler;
 
 type
   { Forward Declarations }
@@ -58,7 +56,7 @@ type
     function InstantiateDynamicAST(AAST: TObject; AParentItem: TFloriaFTMLItem;
       AParentEnv: TFloriaJSEnvironment; ATemplateMap: TObject;
       AFileScopeEnv: TFloriaJSEnvironment; const AExtraProps: TFloriaJSValue;
-      ADelegateEnv: TFloriaJSEnvironment = nil; AInsertIndex: Integer = -1): TFloriaFTMLItem;
+      ADelegateEnv: TFloriaJSEnvironment = nil; AInsertIndex: Int32 = -1): TFloriaFTMLItem;
     function InstantiateDynamicSource(const ASpecifier, AReferrer: string;
       AParentItem: TFloriaFTMLItem; AParentEnv: TFloriaJSEnvironment): TFloriaFTMLItem;
     procedure ReleaseDynamicSubtree(AItem: TFloriaFTMLItem);
@@ -114,7 +112,7 @@ type
   { Semantic Anchor Line Object (Item + Edge) }
   TFloriaFTMLAnchorLine = class(TFloriaJSObject)
   private
-    FItem: TFloriaFTMLItem;
+    [Unretained] FItem: TFloriaFTMLItem;
     FEdge: TFloriaAnchorEdge;
   public
     constructor Create(AItem: TFloriaFTMLItem; AEdge: TFloriaAnchorEdge);
@@ -131,74 +129,75 @@ type
   private
     FTypeName: string;
     FId: string;
-    FParent: TFloriaFTMLItem;
-    FChildren: TFPList;
-    FEngine: TObject;
+    [Unretained] FParent: TFloriaFTMLItem;
+    FChildren: TList<TFloriaFTMLItem>;
+    [Unretained] FEngine: TObject;
     FEnv: TFloriaJSEnvironment;
     FIsTemplateInternal: Boolean;
     FBindingManager: IFloriaFTMLBindingManager;
     FFTMLProperties: array of TFloriaFTMLPropertyEntry;
-    FFTMLPropCount: Integer;
+    FFTMLPropCount: Int32;
     FFTMLSignals: array of TFloriaFTMLSignalEntry;
-    FFTMLSignalCount: Integer;
+    FFTMLSignalCount: Int32;
     FAliasWatchers: array of TFloriaFTMLAliasWatcher;
-    FAliasWatcherCount: Integer;
-    FDefaultChildTarget: TFloriaFTMLItem;
+    FAliasWatcherCount: Int32;
+    [Unretained] FDefaultChildTarget: TFloriaFTMLItem;
     FAnchorLines: array[TFloriaAnchorEdge] of TFloriaFTMLAnchorLine;
-    FAnchorDependents: TFPList;
-    FAnchorTargets: TFPList;
+    FAnchorDependents: TList<Pointer>;
+    FAnchorTargets: TList<TFloriaFTMLItem>;
     FIsResolvingAnchors: Boolean;
-    FHeapId: Integer;
+    FHeapId: Int32;
     { Cached x/y/width/height values and their property-array slots. Geometry
       reads are the hot path for reactive layout bindings. }
-    FGeomValue: array[0..3] of Double;
+    FGeomValue: array[0..3] of Float64;
     FGeomValid: array[0..3] of Boolean;
-    FGeomIndex: array[0..3] of Integer;
-    FBehaviors: TFPList;
-    FConnections: TFPList;
-    FBehaviorWriteDepth: Integer;
+    FGeomIndex: array[0..3] of Int32;
+    FBehaviors: TList<TObject>;
+    FConnections: TList<TObject>;
+    FBehaviorWriteDepth: Int32;
     FSavedStateProps: array of TFloriaFTMLSavedStateProp;
     FCurrentStateName: string;
     FStateActivated: Boolean;
     FIsTransitioningState: Boolean;
 
-    function  GeometrySlot(const AName: string): Integer; inline;
+    function  GeometrySlot(const AName: string): Int32; inline;
     procedure ClearSavedStateProps();
     procedure RestoreStateProps();
     procedure SetPropertyInternal(const AName: string; const AValue: TFloriaJSValue; AFromBinding: Boolean);
     function  GetOrDefineNativeMethod(const AName: string; AProc: TFloriaJSNativeProc): TFloriaJSValue;
     function  GetChildrenAsJSArray(): TFloriaJSValue;
-    function  FindSignalIndex(const ASignalName: string): Integer;
+    function  FindSignalIndex(const ASignalName: string): Int32;
     function  GetAnchorLine(AEdge: TFloriaAnchorEdge): TFloriaFTMLAnchorLine;
     procedure RegisterAnchorTarget(ATarget: TFloriaFTMLItem);
     procedure UnregisterAnchorTarget(ATarget: TFloriaFTMLItem);
     procedure AddAnchorDependent(AItem: TFloriaFTMLItem);
     procedure RemoveAnchorDependent(AItem: TFloriaFTMLItem);
     procedure NotifyAnchorDependents();
-    function  GetAnchorCoord(ATarget: TFloriaFTMLItem; AEdge: TFloriaAnchorEdge; AParent: TFloriaFTMLItem): Double;
+    function  GetAnchorCoord(ATarget: TFloriaFTMLItem; AEdge: TFloriaAnchorEdge; AParent: TFloriaFTMLItem): Float64;
   protected
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); virtual;
     procedure ChildSubtreeReleased(AChild: TFloriaFTMLItem); virtual;
   public
-    constructor Create(const ATypeName: string; AEngine: TObject = nil); virtual;
+    constructor CreateItem(const ATypeName: string; AEngine: TObject = nil); virtual;
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     { Hierarchy }
     procedure AddChild(AChild: TFloriaFTMLItem);
-    procedure InsertChild(AIndex: Integer; AChild: TFloriaFTMLItem);
+    procedure InsertChild(AIndex: Int32; AChild: TFloriaFTMLItem);
     procedure RemoveChild(AChild: TFloriaFTMLItem);
-    function  IndexOfChild(AChild: TFloriaFTMLItem): Integer;
-    function  ChildCount(): Integer;
-    function  GetChild(AIndex: Integer): TFloriaFTMLItem;
+    function  IndexOfChild(AChild: TFloriaFTMLItem): Int32;
+    function  ChildCount(): Int32;
+    function  GetChild(AIndex: Int32): TFloriaFTMLItem;
     function  FindById(const AId: string): TFloriaFTMLItem;
     function  FindChild(const AName: string): TFloriaFTMLItem;
 
     { Dynamic Lifecycle Hooks }
     procedure ActivateDynamic(); virtual;
     procedure ShutdownDynamic(); virtual;
-    procedure TickDynamic(ADeltaMs: Double); virtual;
+    procedure TickDynamic(ADeltaMs: Float64); virtual;
     function  HasActiveTick(): Boolean; virtual;
-    function  NextTickDelayMS(): Integer; virtual;
+    function  NextTickDelayMS(): Int32; virtual;
     procedure NotifyChildRemovedFromSubtree(AChild: TFloriaFTMLItem);
     procedure RegisterBehavior(ABehavior: TObject);
     procedure UnregisterBehavior(ABehavior: TObject);
@@ -214,13 +213,13 @@ type
     procedure SetPropertyFromBehavior(const AName: string; const AValue: TFloriaJSValue);
     function  HasProperty(const AName: string): Boolean; override;
 
-    function  DefineProperty(const AName: string; const ADefault: TFloriaJSValue): Integer;
-    function  FindPropertyIndex(const AName: string): Integer;
-    function  GetPropertyCount(): Integer; reintroduce;
-    function  GetPropertyName(AIndex: Integer): string; reintroduce;
-    function  GetPropertyValue(AIndex: Integer): TFloriaJSValue; reintroduce;
+    function  DefineProperty(const AName: string; const ADefault: TFloriaJSValue): Int32;
+    function  FindPropertyIndex(const AName: string): Int32;
+    function  GetPropertyCount(): Int32; reintroduce;
+    function  GetPropertyName(AIndex: Int32): string; reintroduce;
+    function  GetPropertyValue(AIndex: Int32): TFloriaJSValue; reintroduce;
 
-    function  GetPropertyAsNumber(const AName: string; ADefault: Double = 0.0): Double;
+    function  GetPropertyAsNumber(const AName: string; ADefault: Float64 = 0.0): Float64;
     function  GetPropertyAsString(const AName: string; const ADefault: string = ''): string;
     function  GetPropertyAsBoolean(const AName: string; ADefault: Boolean = False): Boolean;
 
@@ -246,22 +245,22 @@ type
       AScopeEnv: TFloriaJSEnvironment = nil);
     procedure RegisterSignalDecl(const ASignalName: string; const AParamNames: array of string);
     procedure ClearSignalScopes();
-    function  EmitSignal(const ASignalName: string; const AArgs: array of TFloriaJSValue): TFloriaJSValue;
-    function  EmitSignal(const ASignalName: string): TFloriaJSValue;
+    function  EmitSignal(const ASignalName: string; const AArgs: array of TFloriaJSValue): TFloriaJSValue; overload;
+    function  EmitSignal(const ASignalName: string): TFloriaJSValue; overload;
 
     { Common Visual Item Helpers }
-    function  GetX(): Double;
-    procedure SetX(AVal: Double);
-    function  GetY(): Double;
-    procedure SetY(AVal: Double);
-    function  GetWidth(): Double;
-    procedure SetWidth(AVal: Double);
-    function  GetHeight(): Double;
-    procedure SetHeight(AVal: Double);
+    function  GetX(): Float64;
+    procedure SetX(AVal: Float64);
+    function  GetY(): Float64;
+    procedure SetY(AVal: Float64);
+    function  GetWidth(): Float64;
+    procedure SetWidth(AVal: Float64);
+    function  GetHeight(): Float64;
+    procedure SetHeight(AVal: Float64);
     function  GetVisible(): Boolean;
     procedure SetVisible(AVal: Boolean);
-    function  GetOpacity(): Double;
-    procedure SetOpacity(AVal: Double);
+    function  GetOpacity(): Float64;
+    procedure SetOpacity(AVal: Float64);
 
     { Anchors & Constraints }
     procedure ResolveAnchors();
@@ -269,22 +268,22 @@ type
     procedure DetachAnchors();
 
     { Flex & Grid Child Properties }
-    function  GetFlexGrow(): Double;
-    procedure SetFlexGrow(AVal: Double);
-    function  GetFlexShrink(): Double;
-    procedure SetFlexShrink(AVal: Double);
-    function  GetFlexBasis(): Double;
-    procedure SetFlexBasis(AVal: Double);
+    function  GetFlexGrow(): Float64;
+    procedure SetFlexGrow(AVal: Float64);
+    function  GetFlexShrink(): Float64;
+    procedure SetFlexShrink(AVal: Float64);
+    function  GetFlexBasis(): Float64;
+    procedure SetFlexBasis(AVal: Float64);
     function  GetAlignSelf(): string;
     procedure SetAlignSelf(const AVal: string);
-    function  GetGridColumn(): Integer;
-    procedure SetGridColumn(AVal: Integer);
-    function  GetGridRow(): Integer;
-    procedure SetGridRow(AVal: Integer);
-    function  GetColSpan(): Integer;
-    procedure SetColSpan(AVal: Integer);
-    function  GetRowSpan(): Integer;
-    procedure SetRowSpan(AVal: Integer);
+    function  GetGridColumn(): Int32;
+    procedure SetGridColumn(AVal: Int32);
+    function  GetGridRow(): Int32;
+    procedure SetGridRow(AVal: Int32);
+    function  GetColSpan(): Int32;
+    procedure SetColSpan(AVal: Int32);
+    function  GetRowSpan(): Int32;
+    procedure SetRowSpan(AVal: Int32);
 
     property TypeName: string read FTypeName;
     property Id: string read FId write FId;
@@ -295,79 +294,79 @@ type
     property Env: TFloriaJSEnvironment read FEnv write FEnv;
     property BindingManager: IFloriaFTMLBindingManager read FBindingManager write FBindingManager;
 
-    property X: Double read GetX write SetX;
-    property Y: Double read GetY write SetY;
-    property Width: Double read GetWidth write SetWidth;
-    property Height: Double read GetHeight write SetHeight;
+    property X: Float64 read GetX write SetX;
+    property Y: Float64 read GetY write SetY;
+    property Width: Float64 read GetWidth write SetWidth;
+    property Height: Float64 read GetHeight write SetHeight;
     property Visible: Boolean read GetVisible write SetVisible;
-    property Opacity: Double read GetOpacity write SetOpacity;
+    property Opacity: Float64 read GetOpacity write SetOpacity;
 
-    property FlexGrow: Double read GetFlexGrow write SetFlexGrow;
-    property FlexShrink: Double read GetFlexShrink write SetFlexShrink;
-    property FlexBasis: Double read GetFlexBasis write SetFlexBasis;
+    property FlexGrow: Float64 read GetFlexGrow write SetFlexGrow;
+    property FlexShrink: Float64 read GetFlexShrink write SetFlexShrink;
+    property FlexBasis: Float64 read GetFlexBasis write SetFlexBasis;
     property AlignSelf: string read GetAlignSelf write SetAlignSelf;
-    property GridColumn: Integer read GetGridColumn write SetGridColumn;
-    property GridRow: Integer read GetGridRow write SetGridRow;
-    property ColSpan: Integer read GetColSpan write SetColSpan;
-    property RowSpan: Integer read GetRowSpan write SetRowSpan;
+    property GridColumn: Int32 read GetGridColumn write SetGridColumn;
+    property GridRow: Int32 read GetGridRow write SetGridRow;
+    property ColSpan: Int32 read GetColSpan write SetColSpan;
+    property RowSpan: Int32 read GetRowSpan write SetRowSpan;
   end;
 
   { Built-in Container Component (Transparent grouping & layout) }
   TFloriaFTMLContainer = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Container'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Container'; AEngine: TObject = nil); override;
   end;
 
   { Built-in Rectangle Component }
   TFloriaFTMLRectangle = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Rectangle'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Rectangle'; AEngine: TObject = nil); override;
 
     function  GetColor(): string;
     procedure SetColor(const AVal: string);
-    function  GetRadius(): Double;
-    procedure SetRadius(AVal: Double);
-    function  GetBorderWidth(): Double;
-    procedure SetBorderWidth(AVal: Double);
+    function  GetRadius(): Float64;
+    procedure SetRadius(AVal: Float64);
+    function  GetBorderWidth(): Float64;
+    procedure SetBorderWidth(AVal: Float64);
     function  GetBorderColor(): string;
     procedure SetBorderColor(const AVal: string);
 
     property Color: string read GetColor write SetColor;
-    property Radius: Double read GetRadius write SetRadius;
-    property BorderWidth: Double read GetBorderWidth write SetBorderWidth;
+    property Radius: Float64 read GetRadius write SetRadius;
+    property BorderWidth: Float64 read GetBorderWidth write SetBorderWidth;
     property BorderColor: string read GetBorderColor write SetBorderColor;
   end;
 
   { Built-in Panel Component (Themed/styled card surface) }
   TFloriaFTMLPanel = class(TFloriaFTMLRectangle)
   public
-    constructor Create(const ATypeName: string = 'Panel'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Panel'; AEngine: TObject = nil); override;
   end;
 
   { Built-in Text Component }
   TFloriaFTMLText = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Text'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Text'; AEngine: TObject = nil); override;
 
     function  GetText(): string;
     procedure SetText(const AVal: string);
     function  GetColor(): string;
     procedure SetColor(const AVal: string);
-    function  GetFontSize(): Double;
-    procedure SetFontSize(AVal: Double);
+    function  GetFontSize(): Float64;
+    procedure SetFontSize(AVal: Float64);
     function  GetFontFamily(): string;
     procedure SetFontFamily(const AVal: string);
 
     property Text: string read GetText write SetText;
     property Color: string read GetColor write SetColor;
-    property FontSize: Double read GetFontSize write SetFontSize;
+    property FontSize: Float64 read GetFontSize write SetFontSize;
     property FontFamily: string read GetFontFamily write SetFontFamily;
   end;
 
   { Built-in Button Component }
   TFloriaFTMLButton = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Button'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Button'; AEngine: TObject = nil); override;
 
     function  GetText(): string;
     procedure SetText(const AVal: string);
@@ -386,7 +385,7 @@ type
   { Built-in TextInput Component }
   TFloriaFTMLTextInput = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'TextInput'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'TextInput'; AEngine: TObject = nil); override;
 
     function  GetText(): string;
     procedure SetText(const AVal: string);
@@ -403,31 +402,31 @@ type
   { Built-in Column Layout Component }
   TFloriaFTMLColumn = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Column'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Column'; AEngine: TObject = nil); override;
 
-    function  GetSpacing(): Double;
-    procedure SetSpacing(AVal: Double);
+    function  GetSpacing(): Float64;
+    procedure SetSpacing(AVal: Float64);
     procedure Relayout();
 
-    property Spacing: Double read GetSpacing write SetSpacing;
+    property Spacing: Float64 read GetSpacing write SetSpacing;
   end;
 
   { Built-in Row Layout Component }
   TFloriaFTMLRow = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Row'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Row'; AEngine: TObject = nil); override;
 
-    function  GetSpacing(): Double;
-    procedure SetSpacing(AVal: Double);
+    function  GetSpacing(): Float64;
+    procedure SetSpacing(AVal: Float64);
     procedure Relayout();
 
-    property Spacing: Double read GetSpacing write SetSpacing;
+    property Spacing: Float64 read GetSpacing write SetSpacing;
   end;
 
   { Built-in FlexBox Layout Component }
   TFloriaFTMLFlexBox = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'FlexBox'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'FlexBox'; AEngine: TObject = nil); override;
 
     function  GetDirection(): string;
     procedure SetDirection(const AVal: string);
@@ -437,43 +436,43 @@ type
     procedure SetJustifyContent(const AVal: string);
     function  GetAlignItems(): string;
     procedure SetAlignItems(const AVal: string);
-    function  GetGap(): Double;
-    procedure SetGap(AVal: Double);
-    function  GetPadding(): Double;
-    procedure SetPadding(AVal: Double);
+    function  GetGap(): Float64;
+    procedure SetGap(AVal: Float64);
+    function  GetPadding(): Float64;
+    procedure SetPadding(AVal: Float64);
 
     property Direction: string read GetDirection write SetDirection;
     property Wrap: string read GetWrap write SetWrap;
     property JustifyContent: string read GetJustifyContent write SetJustifyContent;
     property AlignItems: string read GetAlignItems write SetAlignItems;
-    property Gap: Double read GetGap write SetGap;
-    property Padding: Double read GetPadding write SetPadding;
+    property Gap: Float64 read GetGap write SetGap;
+    property Padding: Float64 read GetPadding write SetPadding;
   end;
 
   { Built-in Grid Layout Component }
   TFloriaFTMLGrid = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Grid'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Grid'; AEngine: TObject = nil); override;
 
-    function  GetColumns(): Integer;
-    procedure SetColumns(AVal: Integer);
-    function  GetRows(): Integer;
-    procedure SetRows(AVal: Integer);
-    function  GetGap(): Double;
-    procedure SetGap(AVal: Double);
-    function  GetColumnGap(): Double;
-    procedure SetColumnGap(AVal: Double);
-    function  GetRowGap(): Double;
-    procedure SetRowGap(AVal: Double);
+    function  GetColumns(): Int32;
+    procedure SetColumns(AVal: Int32);
+    function  GetRows(): Int32;
+    procedure SetRows(AVal: Int32);
+    function  GetGap(): Float64;
+    procedure SetGap(AVal: Float64);
+    function  GetColumnGap(): Float64;
+    procedure SetColumnGap(AVal: Float64);
+    function  GetRowGap(): Float64;
+    procedure SetRowGap(AVal: Float64);
 
-    property Columns: Integer read GetColumns write SetColumns;
-    property Rows: Integer read GetRows write SetRows;
-    property Gap: Double read GetGap write SetGap;
-    property ColumnGap: Double read GetColumnGap write SetColumnGap;
-    property RowGap: Double read GetRowGap write SetRowGap;
+    property Columns: Int32 read GetColumns write SetColumns;
+    property Rows: Int32 read GetRows write SetRows;
+    property Gap: Float64 read GetGap write SetGap;
+    property ColumnGap: Float64 read GetColumnGap write SetColumnGap;
+    property RowGap: Float64 read GetRowGap write SetRowGap;
   end;
 
-  { Non-visual Inline Component Factory (Component { ... }) }
+  // Non-visual Inline Component Factory (Component { ... })
   TFloriaFTMLComponentItem = class(TFloriaFTMLItem)
   private
     FTemplateAST: TFloriaFTMLComponent;
@@ -481,7 +480,7 @@ type
     FCaptureTemplates: TObject;
     FCaptureFileEnv: TFloriaJSEnvironment;
   public
-    constructor Create(const ATypeName: string = 'Component'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Component'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure CaptureDefinition(ATemplateAST: TFloriaFTMLComponent;
@@ -500,10 +499,10 @@ type
     property CaptureFileEnv: TFloriaJSEnvironment read FCaptureFileEnv;
   end;
 
-  { Dynamic Subtree Loader (Loader { active, source, sourceComponent, item, status }) }
+  // Dynamic Subtree Loader (Loader { active, source, sourceComponent, item, status })
   TFloriaFTMLLoaderItem = class(TFloriaFTMLItem)
   private
-    FLoadedItem: TFloriaFTMLItem;
+    [Unretained] FLoadedItem: TFloriaFTMLItem;
     FSourceReferrer: string;
     FActivated: Boolean;
     FIsReloading: Boolean;
@@ -512,7 +511,7 @@ type
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
     procedure ChildSubtreeReleased(AChild: TFloriaFTMLItem); override;
   public
-    constructor Create(const ATypeName: string = 'Loader'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Loader'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure ActivateDynamic(); override;
@@ -528,20 +527,21 @@ type
 
   TFloriaFTMLRepeaterItem = class;
 
-  { Declarative ListModel Container (ListModel { ListElement { ... } }) }
+  // Declarative ListModel Container (ListModel { ListElement { ... } })
   TFloriaFTMLListModel = class(TFloriaFTMLItem)
   private
-    FRows: TFPList;
-    FObservers: TFPList;
+    FRows: TList<TFloriaJSObject>;
+    FObservers: TList<TFloriaFTMLRepeaterItem>;
     FIsShuttingDown: Boolean;
 
     function CloneRowObject(const ADictVal: TFloriaJSValue): TFloriaJSObject;
     procedure UpdateCountProperty();
-    procedure NotifyObservers(AKind: TFloriaFTMLModelChangeKind; AIndex, ACount: Integer;
+    procedure NotifyObservers(AKind: TFloriaFTMLModelChangeKind; AIndex, ACount: Int32;
       const APropName: string = '');
   public
-    constructor Create(const ATypeName: string = 'ListModel'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'ListModel'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
+    procedure BreakReferences(); override;
 
     procedure ActivateDynamic(); override;
     procedure ShutdownDynamic(); override;
@@ -550,15 +550,15 @@ type
     procedure RegisterObserver(AObserver: TFloriaFTMLRepeaterItem);
     procedure UnregisterObserver(AObserver: TFloriaFTMLRepeaterItem);
 
-    function RowCount(): Integer;
-    function GetRowObject(AIndex: Integer): TFloriaJSObject;
-    function GetRowValue(AIndex: Integer): TFloriaJSValue;
+    function RowCount(): Int32;
+    function GetRowObject(AIndex: Int32): TFloriaJSObject;
+    function GetRowValue(AIndex: Int32): TFloriaJSValue;
     procedure AppendValue(const ADictOrArr: TFloriaJSValue);
-    procedure InsertRow(AIndex: Integer; const ADict: TFloriaJSValue);
-    procedure RemoveRows(AIndex: Integer; ACount: Integer = 1);
-    procedure SetRow(AIndex: Integer; const ADict: TFloriaJSValue);
-    procedure SetRowProperty(AIndex: Integer; const APropName: string; const AValue: TFloriaJSValue);
-    procedure MoveRows(AFromIdx, AToIdx: Integer; ACount: Integer = 1);
+    procedure InsertRow(AIndex: Int32; const ADict: TFloriaJSValue);
+    procedure RemoveRows(AIndex: Int32; ACount: Int32 = 1);
+    procedure SetRow(AIndex: Int32; const ADict: TFloriaJSValue);
+    procedure SetRowProperty(AIndex: Int32; const APropName: string; const AValue: TFloriaJSValue);
+    procedure MoveRows(AFromIdx, AToIdx: Int32; ACount: Int32 = 1);
     procedure ClearRows();
 
     function GetPropertyWithReceiver(const AName: string; AReceiver: TFloriaJSObject): TFloriaJSValue; override;
@@ -572,8 +572,8 @@ type
     FCaptureEnv: TFloriaJSEnvironment;
     FCaptureTemplates: TObject;
     FCaptureFileEnv: TFloriaJSEnvironment;
-    FInstances: TFPList;
-    FObservedModel: TFloriaFTMLListModel;
+    FInstances: TList<TFloriaFTMLItem>;
+    [Unretained] FObservedModel: TFloriaFTMLListModel;
     FTargetSelf: Boolean;
     FActivated: Boolean;
     FIsRebuilding: Boolean;
@@ -583,8 +583,8 @@ type
     function ResolveDelegateSpec(out AAST: TFloriaFTMLComponent;
       out ACapEnv: TFloriaJSEnvironment; out ACapTemplates: TObject;
       out ACapFileEnv: TFloriaJSEnvironment): Boolean;
-    function InstantiateOne(AIndex: Integer; const AEntryVal: TFloriaJSValue;
-      ATargetParent: TFloriaFTMLItem; AInsertChildIdx: Integer): TFloriaFTMLItem;
+    function InstantiateOne(AIndex: Int32; const AEntryVal: TFloriaJSValue;
+      ATargetParent: TFloriaFTMLItem; AInsertChildIdx: Int32): TFloriaFTMLItem;
     procedure DetachModelObserver();
     procedure AttachModelObserver(const AModelVal: TFloriaJSValue);
     procedure ClearInstances();
@@ -592,7 +592,7 @@ type
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
     procedure ChildSubtreeReleased(AChild: TFloriaFTMLItem); override;
   public
-    constructor Create(const ATypeName: string = 'Repeater'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Repeater'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure CaptureDelegate(ADelegateAST: TFloriaFTMLComponent;
@@ -601,32 +601,32 @@ type
     procedure ActivateDynamic(); override;
     procedure ShutdownDynamic(); override;
     procedure Rebuild();
-    procedure HandleModelChanged(AKind: TFloriaFTMLModelChangeKind; AIndex, ACount: Integer;
+    procedure HandleModelChanged(AKind: TFloriaFTMLModelChangeKind; AIndex, ACount: Int32;
       const APropName: string);
     procedure NotifyModelDestroyed();
-    function ItemAt(AIndex: Integer): TFloriaFTMLItem;
+    function ItemAt(AIndex: Int32): TFloriaFTMLItem;
 
     function GetPropertyWithReceiver(const AName: string; AReceiver: TFloriaJSObject): TFloriaJSValue; override;
     function HasProperty(const AName: string): Boolean; override;
   end;
 
-  { Declarative Timer Item (Timer { interval, running, repeat, triggeredOnStart }) }
+  // Declarative Timer Item (Timer { interval, running, repeat, triggeredOnStart })
   TFloriaFTMLTimerItem = class(TFloriaFTMLItem)
   private
-    FElapsedMs: Double;
+    FElapsedMs: Float64;
     FActivated: Boolean;
     FIsShuttingDown: Boolean;
   protected
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
   public
-    constructor Create(const ATypeName: string = 'Timer'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Timer'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure ActivateDynamic(); override;
     procedure ShutdownDynamic(); override;
-    procedure TickDynamic(ADeltaMs: Double); override;
+    procedure TickDynamic(ADeltaMs: Float64); override;
     function  HasActiveTick(): Boolean; override;
-    function  NextTickDelayMS(): Integer; override;
+    function  NextTickDelayMS(): Int32; override;
 
     procedure StartTimer();
     procedure StopTimer();
@@ -644,19 +644,19 @@ type
     FIsRunning: Boolean;
     FIsPaused: Boolean;
     FIsShuttingDown: Boolean;
-    FElapsedMs: Double;
-    FCurrentLoop: Integer;
-    FSeqIndex: Integer;
+    FElapsedMs: Float64;
+    FCurrentLoop: Int32;
+    FSeqIndex: Int32;
     FHasExplicitBounds: Boolean;
     FExplicitTarget: TFloriaFTMLItem;
     FExplicitProps: array of string;
     FStartValues: array of TFloriaJSValue;
     FEndValues: array of TFloriaJSValue;
-    FGroupParent: TFloriaFTMLAnimationItem;
+    [Unretained] FGroupParent: TFloriaFTMLAnimationItem;
 
     procedure ReleaseExplicitValues();
     procedure ResolveTargetsAndBounds();
-    procedure ApplyInterpolatedFrame(AEasedT: Double);
+    procedure ApplyInterpolatedFrame(AEasedT: Float64);
     procedure StartChildAnimations();
     procedure StopChildAnimations();
     procedure CompleteAnimation();
@@ -664,12 +664,12 @@ type
   protected
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
   public
-    constructor Create(const ATypeName: string = 'NumberAnimation'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'NumberAnimation'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure ActivateDynamic(); override;
     procedure ShutdownDynamic(); override;
-    procedure TickDynamic(ADeltaMs: Double); override;
+    procedure TickDynamic(ADeltaMs: Float64); override;
     function  HasActiveTick(): Boolean; override;
 
     procedure StartAnimation();
@@ -684,14 +684,14 @@ type
     property IsRunning: Boolean read FIsRunning;
   end;
 
-  { Behavior Interceptor (Behavior on <prop> { <Animation> }) }
+  // Behavior Interceptor (Behavior on <prop> { <Animation> })
   TFloriaFTMLBehaviorItem = class(TFloriaFTMLItem)
   private
-    FRegisteredOn: TFloriaFTMLItem;
+    [Unretained] FRegisteredOn: TFloriaFTMLItem;
     FActivated: Boolean;
     FIsShuttingDown: Boolean;
   public
-    constructor Create(const ATypeName: string = 'Behavior'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Behavior'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure ActivateDynamic(); override;
@@ -700,22 +700,22 @@ type
     function  TriggerTransition(const AOldVal, ANewVal: TFloriaJSValue): Boolean;
   end;
 
-  { Deferred Property Override Group inside State (PropertyChanges { target; ... }) }
+  // Deferred Property Override Group inside State (PropertyChanges { target; ... })
   TFloriaFTMLPropertyChanges = class(TFloriaFTMLItem)
   private
     FCapturedAST: TFloriaFTMLComponent;
     FCaptureEnv: TFloriaJSEnvironment;
   public
-    constructor Create(const ATypeName: string = 'PropertyChanges'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'PropertyChanges'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure CaptureChanges(AAST: TFloriaFTMLComponent; ACaptureEnv: TFloriaJSEnvironment);
     procedure ShutdownDynamic(); override;
-    function  GetOverrideCount(): Integer;
-    function  GetOverridePair(AIndex: Integer; out APropName: string; out AValue: TFloriaJSValue): Boolean;
+    function  GetOverrideCount(): Int32;
+    function  GetOverridePair(AIndex: Int32; out APropName: string; out AValue: TFloriaJSValue): Boolean;
   end;
 
-  { Named Component State (State { name; when; PropertyChanges { ... } }) }
+  // Named Component State (State { name; when; PropertyChanges { ... } })
   TFloriaFTMLStateItem = class(TFloriaFTMLItem)
   private
     FActivated: Boolean;
@@ -723,31 +723,31 @@ type
   protected
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
   public
-    constructor Create(const ATypeName: string = 'State'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'State'; AEngine: TObject = nil); override;
     procedure ActivateDynamic(); override;
     procedure ShutdownDynamic(); override;
   end;
 
-  { State Transition Animation Group (Transition { from; to; <Animation> }) }
+  // State Transition Animation Group (Transition { from; to; <Animation> })
   TFloriaFTMLTransitionItem = class(TFloriaFTMLItem)
   public
-    constructor Create(const ATypeName: string = 'Transition'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Transition'; AEngine: TObject = nil); override;
     function MatchesStates(const AFromState, AToState: string): Boolean;
     function TryAnimateTargetProperty(ATarget: TFloriaFTMLItem; const APropName: string;
       const AFromVal, AToVal: TFloriaJSValue): Boolean;
   end;
 
-  { Signal Connection Forwarder (Connections { target; onFoo: ... }) }
+  // Signal Connection Forwarder (Connections { target; onFoo: ... })
   TFloriaFTMLConnectionsItem = class(TFloriaFTMLItem)
   private
-    FSubscribedTarget: TFloriaFTMLItem;
+    [Unretained] FSubscribedTarget: TFloriaFTMLItem;
     FActivated: Boolean;
     FIsShuttingDown: Boolean;
     procedure RebindTarget();
   protected
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
   public
-    constructor Create(const ATypeName: string = 'Connections'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Connections'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure ActivateDynamic(); override;
@@ -755,13 +755,13 @@ type
     procedure NotifyTargetDestroyed();
   end;
 
-  { Conditional Reversible Binding (Binding { target; property; value; when }) }
+  // Conditional Reversible Binding (Binding { target; property; value; when })
   TFloriaFTMLBindingItem = class(TFloriaFTMLItem)
   private
     FActivated: Boolean;
     FIsShuttingDown: Boolean;
     FApplied: Boolean;
-    FAppliedTarget: TFloriaFTMLItem;
+    [Unretained] FAppliedTarget: TFloriaFTMLItem;
     FAppliedProp: string;
     FSavedValue: TFloriaJSValue;
     FSuspendedBinding: TObject;
@@ -770,7 +770,7 @@ type
   protected
     procedure OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue); override;
   public
-    constructor Create(const ATypeName: string = 'Binding'; AEngine: TObject = nil); override;
+    constructor CreateItem(const ATypeName: string = 'Binding'; AEngine: TObject = nil); override;
     destructor Destroy(); override;
 
     procedure ActivateDynamic(); override;
@@ -837,7 +837,7 @@ end;
 
 procedure ResolveAllAnchors(AItem: TFloriaFTMLItem);
 var
-  i: Integer;
+  i: Int32;
 begin
   if AItem = nil then Exit;
   AItem.ResolveAnchors();
@@ -883,26 +883,27 @@ end;
 
 { TFloriaFTMLItem }
 
-constructor TFloriaFTMLItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLItem.CreateItem(const ATypeName: string; AEngine: TObject);
 var
   edge: TFloriaAnchorEdge;
+  i: Int32;
 begin
   inherited Create(nil);
   FTypeName := ATypeName;
   FId := '';
   FParent := nil;
-  FChildren := TFPList.Create();
+  FChildren := TList<TFloriaFTMLItem>.Create();
   FEngine := AEngine;
   FEnv := nil;
   FBindingManager := nil;
   SetLength(FFTMLProperties, 0);
   FFTMLPropCount := 0;
-  FillChar(FGeomValue, SizeOf(FGeomValue), 0);
-  FillChar(FGeomValid, SizeOf(FGeomValid), 0);
-  FGeomIndex[0] := -1;
-  FGeomIndex[1] := -1;
-  FGeomIndex[2] := -1;
-  FGeomIndex[3] := -1;
+  for i := 0 to 3 do
+  begin
+    FGeomValue[i] := 0.0;
+    FGeomValid[i] := False;
+    FGeomIndex[i] := -1;
+  end;
   SetLength(FFTMLSignals, 0);
   FFTMLSignalCount := 0;
   SetLength(FAliasWatchers, 0);
@@ -918,8 +919,8 @@ begin
 
   for edge := Low(TFloriaAnchorEdge) to High(TFloriaAnchorEdge) do
     FAnchorLines[edge] := nil;
-  FAnchorDependents := TFPList.Create();
-  FAnchorTargets := TFPList.Create();
+  FAnchorDependents := TList<Pointer>.Create();
+  FAnchorTargets := TList<TFloriaFTMLItem>.Create();
   FIsResolvingAnchors := False;
 
   // Initialize standard visual properties
@@ -983,7 +984,7 @@ end;
 destructor TFloriaFTMLItem.Destroy();
 var
   edge: TFloriaAnchorEdge;
-  i: Integer;
+  i: Int32;
 begin
   { Every property holds a reference to the value it stores. The references are
     only given up when the heap that produced the values is still alive,
@@ -1007,9 +1008,9 @@ begin
   FDefaultChildTarget := nil;
   ClearSavedStateProps();
   if FBehaviors <> nil then
-    FreeAndNil(FBehaviors);
+    FBehaviors := nil;
   if FConnections <> nil then
-    FreeAndNil(FConnections);
+    FConnections := nil;
 
   // Unlink from the anchor graph. During a bulk document teardown this has
   // already been performed for every item, so the lists are empty here and
@@ -1017,32 +1018,75 @@ begin
   DetachAnchors();
 
   if FAnchorTargets <> nil then
-    FreeAndNil(FAnchorTargets);
+    FAnchorTargets := nil;
 
   if FAnchorDependents <> nil then
-    FreeAndNil(FAnchorDependents);
+    FAnchorDependents := nil;
 
-  // Free anchor lines
+  // Release anchor lines
   for edge := Low(TFloriaAnchorEdge) to High(TFloriaAnchorEdge) do
-  begin
-    if FAnchorLines[edge] <> nil then
-    begin
-      FAnchorLines[edge].Free();
-      FAnchorLines[edge] := nil;
-    end;
-  end;
+    FAnchorLines[edge] := nil;
 
   if FChildren <> nil then
   begin
     FChildren.Clear();
-    FreeAndNil(FChildren);
+    FChildren := nil;
   end;
   inherited Destroy();
 end;
 
+procedure TFloriaFTMLItem.BreakReferences();
+var
+  i: Int32;
+  edge: TFloriaAnchorEdge;
+begin
+  if JSHeapIsAlive(Heap, FHeapId) then
+    for i := 0 to FFTMLPropCount - 1 do
+      JSReleaseValue(FFTMLProperties[i].Value);
+  FFTMLPropCount := 0;
+  SetLength(FFTMLProperties, 0);
+  FFTMLSignalCount := 0;
+  SetLength(FFTMLSignals, 0);
+  FAliasWatcherCount := 0;
+  SetLength(FAliasWatchers, 0);
+  ClearSavedStateProps();
+  FEnv := nil;
+  FBindingManager := nil;
+  FEngine := nil;
+  FDefaultChildTarget := nil;
+  if FBehaviors <> nil then
+  begin
+    FBehaviors.Clear();
+    FBehaviors := nil;
+  end;
+  if FConnections <> nil then
+  begin
+    FConnections.Clear();
+    FConnections := nil;
+  end;
+  if FAnchorTargets <> nil then
+  begin
+    FAnchorTargets.Clear();
+    FAnchorTargets := nil;
+  end;
+  if FAnchorDependents <> nil then
+  begin
+    FAnchorDependents.Clear();
+    FAnchorDependents := nil;
+  end;
+  for edge := Low(TFloriaAnchorEdge) to High(TFloriaAnchorEdge) do
+    FAnchorLines[edge] := nil;
+  if FChildren <> nil then
+  begin
+    FChildren.Clear();
+    FChildren := nil;
+  end;
+  inherited BreakReferences();
+end;
+
 procedure TFloriaFTMLItem.DetachAnchors();
 var
-  i: Integer;
+  i: Int32;
 begin
   // Unregister self from all anchor targets
   if FAnchorTargets <> nil then
@@ -1077,14 +1121,15 @@ begin
   end;
 end;
 
-procedure TFloriaFTMLItem.InsertChild(AIndex: Integer; AChild: TFloriaFTMLItem);
+procedure TFloriaFTMLItem.InsertChild(AIndex: Int32; AChild: TFloriaFTMLItem);
 var
-  idx: Integer;
+  idx: Int32;
 begin
+  idx := FChildren.IndexOf(AChild);
   if (AChild <> nil) and (FChildren <> nil) then
   begin
-    if FChildren.IndexOf(AChild) >= 0 then
-      FChildren.Remove(AChild);
+    if idx >= 0 then
+      FChildren.Delete(idx);
     idx := AIndex;
     if idx < 0 then idx := 0;
     if idx > FChildren.Count then idx := FChildren.Count;
@@ -1098,16 +1143,20 @@ begin
 end;
 
 procedure TFloriaFTMLItem.RemoveChild(AChild: TFloriaFTMLItem);
+var
+  idx: Int32;
 begin
   if (AChild <> nil) and (FChildren <> nil) then
   begin
-    FChildren.Remove(AChild);
+    idx := FChildren.IndexOf(AChild);
+    if idx >= 0 then
+      FChildren.Delete(idx);
     if AChild.Parent = Self then
       AChild.Parent := nil;
   end;
 end;
 
-function TFloriaFTMLItem.IndexOfChild(AChild: TFloriaFTMLItem): Integer;
+function TFloriaFTMLItem.IndexOfChild(AChild: TFloriaFTMLItem): Int32;
 begin
   if (AChild <> nil) and (FChildren <> nil) then
     Result := FChildren.IndexOf(AChild)
@@ -1141,7 +1190,7 @@ end;
 
 procedure TFloriaFTMLItem.ShutdownDynamic();
 var
-  i: Integer;
+  i: Int32;
 begin
   FIsTransitioningState := True;
   ClearSavedStateProps();
@@ -1155,7 +1204,7 @@ begin
     FBehaviors.Clear();
 end;
 
-procedure TFloriaFTMLItem.TickDynamic(ADeltaMs: Double);
+procedure TFloriaFTMLItem.TickDynamic(ADeltaMs: Float64);
 begin
   // Overridden by Timer and Animation items
 end;
@@ -1165,7 +1214,7 @@ begin
   Result := False;
 end;
 
-function TFloriaFTMLItem.NextTickDelayMS(): Integer;
+function TFloriaFTMLItem.NextTickDelayMS(): Int32;
 begin
   Result := -1;
 end;
@@ -1174,35 +1223,47 @@ procedure TFloriaFTMLItem.RegisterBehavior(ABehavior: TObject);
 begin
   if ABehavior = nil then Exit;
   if FBehaviors = nil then
-    FBehaviors := TFPList.Create();
+    FBehaviors := TList<TObject>.Create();
   if FBehaviors.IndexOf(ABehavior) < 0 then
     FBehaviors.Add(ABehavior);
 end;
 
 procedure TFloriaFTMLItem.UnregisterBehavior(ABehavior: TObject);
+var
+  idx: Int32;
 begin
   if (ABehavior <> nil) and (FBehaviors <> nil) then
-    FBehaviors.Remove(ABehavior);
+  begin
+    idx := FBehaviors.IndexOf(ABehavior);
+    if idx >= 0 then
+      FBehaviors.Delete(idx);
+  end;
 end;
 
 procedure TFloriaFTMLItem.RegisterConnection(AConn: TObject);
 begin
   if AConn = nil then Exit;
   if FConnections = nil then
-    FConnections := TFPList.Create();
+    FConnections := TList<TObject>.Create();
   if FConnections.IndexOf(AConn) < 0 then
     FConnections.Add(AConn);
 end;
 
 procedure TFloriaFTMLItem.UnregisterConnection(AConn: TObject);
+var
+  idx: Int32;
 begin
   if (AConn <> nil) and (FConnections <> nil) then
-    FConnections.Remove(AConn);
+  begin
+    idx := FConnections.IndexOf(AConn);
+    if idx >= 0 then
+      FConnections.Delete(idx);
+  end;
 end;
 
 procedure TFloriaFTMLItem.ClearSavedStateProps();
 var
-  i: Integer;
+  i: Int32;
 begin
   if JSHeapIsAlive(Heap, FHeapId) then
     for i := 0 to High(FSavedStateProps) do
@@ -1212,7 +1273,7 @@ end;
 
 procedure TFloriaFTMLItem.RestoreStateProps();
 var
-  i: Integer;
+  i: Int32;
   entry: TFloriaFTMLSavedStateProp;
 begin
   for i := High(FSavedStateProps) downto 0 do
@@ -1237,7 +1298,7 @@ end;
 procedure TFloriaFTMLItem.ApplyStateName(const ANewState: string);
 var
   oldState, pName: string;
-  i, c, p, k, savedIdx: Integer;
+  i, c, p, k, savedIdx: Int32;
   ch, targetItem: TFloriaFTMLItem;
   st: TFloriaFTMLStateItem;
   pc: TFloriaFTMLPropertyChanges;
@@ -1379,7 +1440,7 @@ begin
   ChildSubtreeReleased(AChild);
 end;
 
-function TFloriaFTMLItem.ChildCount(): Integer;
+function TFloriaFTMLItem.ChildCount(): Int32;
 begin
   if FChildren <> nil then
     Result := FChildren.Count
@@ -1387,7 +1448,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaFTMLItem.GetChild(AIndex: Integer): TFloriaFTMLItem;
+function TFloriaFTMLItem.GetChild(AIndex: Int32): TFloriaFTMLItem;
 begin
   if (FChildren <> nil) and (AIndex >= 0) and (AIndex < FChildren.Count) then
     Result := TFloriaFTMLItem(FChildren[AIndex])
@@ -1397,7 +1458,7 @@ end;
 
 function TFloriaFTMLItem.FindById(const AId: string): TFloriaFTMLItem;
 var
-  i: Integer;
+  i: Int32;
   child, found: TFloriaFTMLItem;
 begin
   if (AId <> '') and (FId = AId) then
@@ -1419,7 +1480,7 @@ end;
 
 function TFloriaFTMLItem.FindChild(const AName: string): TFloriaFTMLItem;
 var
-  i: Integer;
+  i: Int32;
   child: TFloriaFTMLItem;
 begin
   if FChildren <> nil then
@@ -1434,9 +1495,9 @@ begin
   Result := nil;
 end;
 
-function TFloriaFTMLItem.FindPropertyIndex(const AName: string): Integer;
+function TFloriaFTMLItem.FindPropertyIndex(const AName: string): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FFTMLPropCount - 1 do
   begin
@@ -1446,9 +1507,9 @@ begin
   Result := -1;
 end;
 
-function TFloriaFTMLItem.DefineProperty(const AName: string; const ADefault: TFloriaJSValue): Integer;
+function TFloriaFTMLItem.DefineProperty(const AName: string; const ADefault: TFloriaJSValue): Int32;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -1487,7 +1548,7 @@ end;
 function CoerceFTMLTypedValue(const APropType: string; const AValue: TFloriaJSValue): TFloriaJSValue;
 var
   t: string;
-  n: Double;
+  n: Float64;
 begin
   t := LowerCase(APropType);
   if (t = '') or (t = 'var') or (t = 'variant') or (t = 'list') or (t = 'alias') then
@@ -1510,7 +1571,7 @@ end;
 
 procedure TFloriaFTMLItem.SetPropertyType(const AName, APropType: string);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if AName = '' then Exit;
   idx := FindPropertyIndex(AName);
@@ -1521,7 +1582,7 @@ end;
 
 procedure TFloriaFTMLItem.SetPropertyReadOnly(const AName: string; AReadOnly: Boolean);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if AName = '' then Exit;
   idx := FindPropertyIndex(AName);
@@ -1544,7 +1605,7 @@ end;
 procedure TFloriaFTMLItem.ConfigureAliasProperty(const AName: string;
   ATargetItem: TFloriaFTMLItem; const ATargetProp: string);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   if (AName = '') or (ATargetItem = nil) or (ATargetProp = '') then Exit;
   idx := FindPropertyIndex(AName);
@@ -1561,12 +1622,12 @@ procedure TFloriaFTMLItem.NotifyAliasTargetChanged(const ASrcProp: string; const
 begin
   if FBindingManager <> nil then
     FBindingManager.NotifyPropertyChanged(Self, ASrcProp);
-  EmitSignal(ASrcProp + 'Changed', [AValue]);
+  EmitSignal(ASrcProp + 'Changed', JSArgs1(AValue));
 end;
 
 procedure TFloriaFTMLItem.ClearAliasLinks();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FFTMLPropCount - 1 do
     FFTMLProperties[i].AliasTargetItem := nil;
@@ -1600,7 +1661,7 @@ end;
 
 function TFloriaFTMLItem.GetOrDefineNativeMethod(const AName: string; AProc: TFloriaJSNativeProc): TFloriaJSValue;
 var
-  idx: Integer;
+  idx: Int32;
   fn: TFloriaJSFunction;
 begin
   idx := FindPropertyIndex(AName);
@@ -1619,7 +1680,7 @@ end;
 function TFloriaFTMLItem.GetChildrenAsJSArray(): TFloriaJSValue;
 var
   arr: TFloriaJSArray;
-  i: Integer;
+  i: Int32;
 begin
   { The array is created by the heap when the item belongs to one, so that it
     can be reclaimed once nothing refers to it any more. }
@@ -1637,7 +1698,7 @@ end;
 
 function TFloriaFTMLItem.GetPropertyWithReceiver(const AName: string; AReceiver: TFloriaJSObject): TFloriaJSValue;
 var
-  idx, geomSlot: Integer;
+  idx, geomSlot: Int32;
 begin
   // Special meta-properties
   if AName = 'id' then
@@ -1785,7 +1846,7 @@ begin
   end;
 end;
 
-function TFloriaFTMLItem.GeometrySlot(const AName: string): Integer;
+function TFloriaFTMLItem.GeometrySlot(const AName: string): Int32;
 begin
   if AName = 'x' then Exit(0);
   if AName = 'y' then Exit(1);
@@ -1796,8 +1857,8 @@ end;
 
 procedure TFloriaFTMLItem.SetPropertyInternal(const AName: string; const AValue: TFloriaJSValue; AFromBinding: Boolean);
 var
-  idx, geomSlot, wIdx: Integer;
-  oldVal, effVal: TFloriaJSValue;
+  idx, geomSlot, wIdx: Int32;
+  oldVal, effVal, coercedVal: TFloriaJSValue;
   valChanged: Boolean;
   newParent, oldParent: TFloriaFTMLItem;
 begin
@@ -1894,7 +1955,10 @@ begin
     end;
 
     if FFTMLProperties[idx].PropType <> '' then
-      effVal := CoerceFTMLTypedValue(FFTMLProperties[idx].PropType, effVal);
+    begin
+      coercedVal := CoerceFTMLTypedValue(FFTMLProperties[idx].PropType, effVal);
+      effVal := coercedVal;
+    end;
 
     oldVal := FFTMLProperties[idx].Value;
     valChanged := not JSStrictEqual(oldVal, effVal);
@@ -1955,7 +2019,7 @@ begin
   end;
 
   // Anchors target tracking and resolution
-  if (Copy(AName, 1, 8) = 'anchors.') or (AName = 'anchors') then
+  if (Copy(AName, 0, 8) = 'anchors.') or (AName = 'anchors') then
   begin
     if effVal.IsObject() then
     begin
@@ -1981,7 +2045,7 @@ begin
     end;
 
     // Emit property change signal: on<PropName>Changed (e.g. onWidthChanged)
-    EmitSignal(AName + 'Changed', [effVal]);
+    EmitSignal(AName + 'Changed', JSArgs1(effVal));
     OnPropertyUpdated(AName, effVal);
 
     if (AName = 'x') or (AName = 'y') or (AName = 'width') or (AName = 'height') then
@@ -2002,7 +2066,7 @@ begin
      (AName = 'horizontalCenter') or (AName = 'verticalCenter') or (AName = 'baseline') then
     Exit(True);
 
-  if Copy(AName, 1, 7) = 'Layout.' then
+  if Copy(AName, 0, 7) = 'Layout.' then
     Exit(True);
 
   if FindPropertyIndex(AName) >= 0 then
@@ -2029,27 +2093,35 @@ begin
 end;
 
 procedure TFloriaFTMLItem.UnregisterAnchorTarget(ATarget: TFloriaFTMLItem);
+var
+  idx: Int32;
 begin
   if (ATarget = nil) or (FAnchorTargets = nil) then Exit;
-  FAnchorTargets.Remove(ATarget);
+  idx := FAnchorTargets.IndexOf(ATarget);
+  if idx >= 0 then
+    FAnchorTargets.Delete(idx);
 end;
 
 procedure TFloriaFTMLItem.AddAnchorDependent(AItem: TFloriaFTMLItem);
 begin
   if (AItem = nil) or (AItem = Self) then Exit;
-  if (FAnchorDependents <> nil) and (FAnchorDependents.IndexOf(AItem) < 0) then
-    FAnchorDependents.Add(AItem);
+  if (FAnchorDependents <> nil) and (FAnchorDependents.IndexOf(Pointer(AItem)) < 0) then
+    FAnchorDependents.Add(Pointer(AItem));
 end;
 
 procedure TFloriaFTMLItem.RemoveAnchorDependent(AItem: TFloriaFTMLItem);
+var
+  idx: Int32;
 begin
   if (AItem = nil) or (FAnchorDependents = nil) then Exit;
-  FAnchorDependents.Remove(AItem);
+  idx := FAnchorDependents.IndexOf(Pointer(AItem));
+  if idx >= 0 then
+    FAnchorDependents.Delete(idx);
 end;
 
 procedure TFloriaFTMLItem.NotifyAnchorDependents();
 var
-  i: Integer;
+  i: Int32;
   dep: TFloriaFTMLItem;
 begin
   if FAnchorDependents <> nil then
@@ -2063,10 +2135,10 @@ begin
   end;
 end;
 
-function TFloriaFTMLItem.GetAnchorCoord(ATarget: TFloriaFTMLItem; AEdge: TFloriaAnchorEdge; AParent: TFloriaFTMLItem): Double;
+function TFloriaFTMLItem.GetAnchorCoord(ATarget: TFloriaFTMLItem; AEdge: TFloriaAnchorEdge; AParent: TFloriaFTMLItem): Float64;
 var
   cur: TFloriaFTMLItem;
-  relX, relY: Double;
+  relX, relY: Float64;
 begin
   if ATarget = nil then Exit(0.0);
 
@@ -2114,11 +2186,11 @@ var
   leftLine, rightLine, topLine, bottomLine: TFloriaFTMLAnchorLine;
   hCenterLine, vCenterLine: TFloriaFTMLAnchorLine;
   fillItem, centerInItem: TFloriaFTMLItem;
-  mAll, mLeft, mRight, mTop, mBottom: Double;
-  hOffset, vOffset: Double;
-  leftCoord, rightCoord, topCoord, bottomCoord: Double;
-  hCenterCoord, vCenterCoord: Double;
-  newX, newY, newW, newH: Double;
+  mAll, mLeft, mRight, mTop, mBottom: Float64;
+  hOffset, vOffset: Float64;
+  leftCoord, rightCoord, topCoord, bottomCoord: Float64;
+  hCenterCoord, vCenterCoord: Float64;
+  newX, newY, newW, newH: Float64;
   geomChanged: Boolean;
 begin
   if FIsResolvingAnchors then Exit;
@@ -2293,32 +2365,32 @@ begin
   end;
 end;
 
-function TFloriaFTMLItem.GetFlexGrow(): Double;
+function TFloriaFTMLItem.GetFlexGrow(): Float64;
 begin
   Result := GetPropertyAsNumber('flexGrow', 0.0);
 end;
 
-procedure TFloriaFTMLItem.SetFlexGrow(AVal: Double);
+procedure TFloriaFTMLItem.SetFlexGrow(AVal: Float64);
 begin
   SetProperty('flexGrow', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetFlexShrink(): Double;
+function TFloriaFTMLItem.GetFlexShrink(): Float64;
 begin
   Result := GetPropertyAsNumber('flexShrink', 1.0);
 end;
 
-procedure TFloriaFTMLItem.SetFlexShrink(AVal: Double);
+procedure TFloriaFTMLItem.SetFlexShrink(AVal: Float64);
 begin
   SetProperty('flexShrink', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetFlexBasis(): Double;
+function TFloriaFTMLItem.GetFlexBasis(): Float64;
 begin
   Result := GetPropertyAsNumber('flexBasis', 0.0);
 end;
 
-procedure TFloriaFTMLItem.SetFlexBasis(AVal: Double);
+procedure TFloriaFTMLItem.SetFlexBasis(AVal: Float64);
 begin
   SetProperty('flexBasis', JSMakeNumber(AVal));
 end;
@@ -2333,52 +2405,52 @@ begin
   SetProperty('alignSelf', JSMakeString(AVal));
 end;
 
-function TFloriaFTMLItem.GetGridColumn(): Integer;
+function TFloriaFTMLItem.GetGridColumn(): Int32;
 begin
   Result := Round(GetPropertyAsNumber('gridColumn', 0.0));
 end;
 
-procedure TFloriaFTMLItem.SetGridColumn(AVal: Integer);
+procedure TFloriaFTMLItem.SetGridColumn(AVal: Int32);
 begin
   SetProperty('gridColumn', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetGridRow(): Integer;
+function TFloriaFTMLItem.GetGridRow(): Int32;
 begin
   Result := Round(GetPropertyAsNumber('gridRow', 0.0));
 end;
 
-procedure TFloriaFTMLItem.SetGridRow(AVal: Integer);
+procedure TFloriaFTMLItem.SetGridRow(AVal: Int32);
 begin
   SetProperty('gridRow', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetColSpan(): Integer;
+function TFloriaFTMLItem.GetColSpan(): Int32;
 begin
   Result := Round(GetPropertyAsNumber('colSpan', 1.0));
 end;
 
-procedure TFloriaFTMLItem.SetColSpan(AVal: Integer);
+procedure TFloriaFTMLItem.SetColSpan(AVal: Int32);
 begin
   SetProperty('colSpan', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetRowSpan(): Integer;
+function TFloriaFTMLItem.GetRowSpan(): Int32;
 begin
   Result := Round(GetPropertyAsNumber('rowSpan', 1.0));
 end;
 
-procedure TFloriaFTMLItem.SetRowSpan(AVal: Integer);
+procedure TFloriaFTMLItem.SetRowSpan(AVal: Int32);
 begin
   SetProperty('rowSpan', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetPropertyCount(): Integer;
+function TFloriaFTMLItem.GetPropertyCount(): Int32;
 begin
   Result := FFTMLPropCount;
 end;
 
-function TFloriaFTMLItem.GetPropertyName(AIndex: Integer): string;
+function TFloriaFTMLItem.GetPropertyName(AIndex: Int32): string;
 begin
   if (AIndex >= 0) and (AIndex < FFTMLPropCount) then
     Result := FFTMLProperties[AIndex].Name
@@ -2386,7 +2458,7 @@ begin
     Result := '';
 end;
 
-function TFloriaFTMLItem.GetPropertyValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaFTMLItem.GetPropertyValue(AIndex: Int32): TFloriaJSValue;
 begin
   if (AIndex >= 0) and (AIndex < FFTMLPropCount) then
     Result := FFTMLProperties[AIndex].Value
@@ -2394,7 +2466,7 @@ begin
     Result := JSMakeUndefined();
 end;
 
-function TFloriaFTMLItem.GetPropertyAsNumber(const AName: string; ADefault: Double): Double;
+function TFloriaFTMLItem.GetPropertyAsNumber(const AName: string; ADefault: Float64): Float64;
 var
   val: TFloriaJSValue;
 begin
@@ -2424,14 +2496,14 @@ var
 begin
   val := GetProperty(AName);
   if val.IsBoolean() then
-    Result := val.BoolVal
+    Result := val.GetBoolVal()
   else
     Result := ADefault;
 end;
 
 procedure TFloriaFTMLItem.AttachBinding(const AName: string; ABinding: TObject);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx < 0 then
@@ -2443,7 +2515,7 @@ end;
 
 procedure TFloriaFTMLItem.DetachBinding(const AName: string);
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if (idx >= 0) and FFTMLProperties[idx].HasBinding then
@@ -2455,7 +2527,7 @@ end;
 
 function TFloriaFTMLItem.HasBinding(const AName: string): Boolean;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   Result := (idx >= 0) and FFTMLProperties[idx].HasBinding;
@@ -2463,7 +2535,7 @@ end;
 
 function TFloriaFTMLItem.GetBinding(const AName: string): TObject;
 var
-  idx: Integer;
+  idx: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if (idx >= 0) and FFTMLProperties[idx].HasBinding then
@@ -2472,9 +2544,9 @@ begin
     Result := nil;
 end;
 
-function TFloriaFTMLItem.FindSignalIndex(const ASignalName: string): Integer;
+function TFloriaFTMLItem.FindSignalIndex(const ASignalName: string): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FFTMLSignalCount - 1 do
   begin
@@ -2487,16 +2559,16 @@ end;
 procedure TFloriaFTMLItem.AddSignalHandler(const ASignalName: string; AHandler: TFloriaJSStmtNode;
   AScopeEnv: TFloriaJSEnvironment);
 var
-  idx: Integer;
+  idx: Int32;
   altName: string;
 begin
   idx := FindSignalIndex(ASignalName);
   if (idx < 0) and (ASignalName <> '') then
   begin
-    if (Length(ASignalName) > 2) and (Copy(ASignalName, 1, 2) = 'on') then
-      altName := LowerCase(Copy(ASignalName, 3, 1)) + Copy(ASignalName, 4, MaxInt)
+    if (Length(ASignalName) > 2) and (Copy(ASignalName, 0, 2) = 'on') then
+      altName := LowerCase(Copy(ASignalName, 2, 1)) + Copy(ASignalName, 3, Length(ASignalName) - 3)
     else
-      altName := 'on' + UpCase(Copy(ASignalName, 1, 1)) + Copy(ASignalName, 2, MaxInt);
+      altName := 'on' + UpperCase(Copy(ASignalName, 0, 1)) + Copy(ASignalName, 1, Length(ASignalName) - 1);
     idx := FindSignalIndex(altName);
   end;
   if idx >= 0 then
@@ -2529,12 +2601,12 @@ end;
 procedure TFloriaFTMLItem.RegisterSignalDecl(const ASignalName: string;
   const AParamNames: array of string);
 var
-  idx, k: Integer;
+  idx, k: Int32;
 begin
   if ASignalName = '' then Exit;
   idx := FindSignalIndex(ASignalName);
   if idx < 0 then
-    idx := FindSignalIndex('on' + UpCase(Copy(ASignalName, 1, 1)) + Copy(ASignalName, 2, MaxInt));
+    idx := FindSignalIndex('on' + UpperCase(Copy(ASignalName, 0, 1)) + Copy(ASignalName, 1, Length(ASignalName) - 1));
   if idx < 0 then
   begin
     AddSignalHandler(ASignalName, nil, nil);
@@ -2547,7 +2619,7 @@ end;
 
 procedure TFloriaFTMLItem.ClearSignalScopes();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to FFTMLSignalCount - 1 do
     FFTMLSignals[i].ScopeEnv := nil;
@@ -2556,23 +2628,23 @@ end;
 function TFloriaFTMLItem.EmitSignal(const ASignalName: string; const AArgs: array of TFloriaJSValue): TFloriaJSValue;
 var
   normName, onName: string;
-  idx: Integer;
+  idx: Int32;
   vm: TFloriaJSVM;
   compiler: TFloriaJSCompiler;
   sigEnv, parentEnv: TFloriaJSEnvironment;
-  i: Integer;
+  i: Int32;
 begin
   Result := JSMakeUndefined();
 
   normName := ASignalName;
-  if (Length(normName) > 2) and (Copy(normName, 1, 2) = 'on') then
+  if (Length(normName) > 2) and (Copy(normName, 0, 2) = 'on') then
   begin
     onName := normName;
-    normName := LowerCase(Copy(normName, 3, 1)) + Copy(normName, 4, Length(normName) - 3);
+    normName := LowerCase(Copy(normName, 2, 1)) + Copy(normName, 3, Length(normName) - 3);
   end
   else
   begin
-    onName := 'on' + UpCase(Copy(normName, 1, 1)) + Copy(normName, 2, Length(normName) - 1);
+    onName := 'on' + UpperCase(Copy(normName, 0, 1)) + Copy(normName, 1, Length(normName) - 1);
   end;
 
   idx := FindSignalIndex(onName);
@@ -2620,7 +2692,7 @@ begin
         begin
           if vm.Heap <> nil then
             vm.Heap.Untrack(sigEnv);
-          sigEnv.Free();
+          sigEnv := nil;
         end
         else
           sigEnv.Detach();
@@ -2642,45 +2714,45 @@ end;
 
 function TFloriaFTMLItem.EmitSignal(const ASignalName: string): TFloriaJSValue;
 begin
-  Result := EmitSignal(ASignalName, []);
+  Result := EmitSignal(ASignalName, JSEmptyArgs());
 end;
 
-function TFloriaFTMLItem.GetX(): Double;
+function TFloriaFTMLItem.GetX(): Float64;
 begin
   Result := GetPropertyAsNumber('x', 0.0);
 end;
 
-procedure TFloriaFTMLItem.SetX(AVal: Double);
+procedure TFloriaFTMLItem.SetX(AVal: Float64);
 begin
   SetProperty('x', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetY(): Double;
+function TFloriaFTMLItem.GetY(): Float64;
 begin
   Result := GetPropertyAsNumber('y', 0.0);
 end;
 
-procedure TFloriaFTMLItem.SetY(AVal: Double);
+procedure TFloriaFTMLItem.SetY(AVal: Float64);
 begin
   SetProperty('y', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetWidth(): Double;
+function TFloriaFTMLItem.GetWidth(): Float64;
 begin
   Result := GetPropertyAsNumber('width', 0.0);
 end;
 
-procedure TFloriaFTMLItem.SetWidth(AVal: Double);
+procedure TFloriaFTMLItem.SetWidth(AVal: Float64);
 begin
   SetProperty('width', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLItem.GetHeight(): Double;
+function TFloriaFTMLItem.GetHeight(): Float64;
 begin
   Result := GetPropertyAsNumber('height', 0.0);
 end;
 
-procedure TFloriaFTMLItem.SetHeight(AVal: Double);
+procedure TFloriaFTMLItem.SetHeight(AVal: Float64);
 begin
   SetProperty('height', JSMakeNumber(AVal));
 end;
@@ -2695,28 +2767,28 @@ begin
   SetProperty('visible', JSMakeBoolean(AVal));
 end;
 
-function TFloriaFTMLItem.GetOpacity(): Double;
+function TFloriaFTMLItem.GetOpacity(): Float64;
 begin
   Result := GetPropertyAsNumber('opacity', 1.0);
 end;
 
-procedure TFloriaFTMLItem.SetOpacity(AVal: Double);
+procedure TFloriaFTMLItem.SetOpacity(AVal: Float64);
 begin
   SetProperty('opacity', JSMakeNumber(AVal));
 end;
 
 { TFloriaFTMLContainer }
 
-constructor TFloriaFTMLContainer.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLContainer.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
 end;
 
 { TFloriaFTMLRectangle }
 
-constructor TFloriaFTMLRectangle.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLRectangle.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('color', JSMakeString('#ffffff'));
   DefineProperty('radius', JSMakeNumber(0.0));
   DefineProperty('borderWidth', JSMakeNumber(0.0));
@@ -2725,9 +2797,9 @@ end;
 
 { TFloriaFTMLPanel }
 
-constructor TFloriaFTMLPanel.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLPanel.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('padding', JSMakeNumber(8.0));
 end;
 
@@ -2741,22 +2813,22 @@ begin
   SetProperty('color', JSMakeString(AVal));
 end;
 
-function TFloriaFTMLRectangle.GetRadius(): Double;
+function TFloriaFTMLRectangle.GetRadius(): Float64;
 begin
   Result := GetPropertyAsNumber('radius', 0.0);
 end;
 
-procedure TFloriaFTMLRectangle.SetRadius(AVal: Double);
+procedure TFloriaFTMLRectangle.SetRadius(AVal: Float64);
 begin
   SetProperty('radius', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLRectangle.GetBorderWidth(): Double;
+function TFloriaFTMLRectangle.GetBorderWidth(): Float64;
 begin
   Result := GetPropertyAsNumber('borderWidth', 0.0);
 end;
 
-procedure TFloriaFTMLRectangle.SetBorderWidth(AVal: Double);
+procedure TFloriaFTMLRectangle.SetBorderWidth(AVal: Float64);
 begin
   SetProperty('borderWidth', JSMakeNumber(AVal));
 end;
@@ -2773,9 +2845,9 @@ end;
 
 { TFloriaFTMLText }
 
-constructor TFloriaFTMLText.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLText.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('text', JSMakeString(''));
   DefineProperty('color', JSMakeString(''));
   DefineProperty('fontSize', JSMakeNumber(14.0));
@@ -2803,12 +2875,12 @@ begin
   SetProperty('color', JSMakeString(AVal));
 end;
 
-function TFloriaFTMLText.GetFontSize(): Double;
+function TFloriaFTMLText.GetFontSize(): Float64;
 begin
   Result := GetPropertyAsNumber('fontSize', 14.0);
 end;
 
-procedure TFloriaFTMLText.SetFontSize(AVal: Double);
+procedure TFloriaFTMLText.SetFontSize(AVal: Float64);
 begin
   SetProperty('fontSize', JSMakeNumber(AVal));
 end;
@@ -2825,9 +2897,9 @@ end;
 
 { TFloriaFTMLButton }
 
-constructor TFloriaFTMLButton.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLButton.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('text', JSMakeString(''));
   DefineProperty('pressed', JSMakeBoolean(False));
   DefineProperty('hovered', JSMakeBoolean(False));
@@ -2865,14 +2937,14 @@ end;
 
 procedure TFloriaFTMLButton.Click();
 begin
-  EmitSignal('clicked', []);
+  EmitSignal('clicked', JSEmptyArgs());
 end;
 
 { TFloriaFTMLTextInput }
 
-constructor TFloriaFTMLTextInput.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLTextInput.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('text', JSMakeString(''));
   DefineProperty('placeholder', JSMakeString(''));
   DefineProperty('readOnly', JSMakeBoolean(False));
@@ -2910,16 +2982,16 @@ end;
 
 { TFloriaFTMLColumn }
 
-constructor TFloriaFTMLColumn.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLColumn.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('spacing', JSMakeNumber(0.0));
   DefineProperty('gap', JSMakeNumber(0.0));
 end;
 
-function TFloriaFTMLColumn.GetSpacing(): Double;
+function TFloriaFTMLColumn.GetSpacing(): Float64;
 var
-  g: Double;
+  g: Float64;
 begin
   g := GetPropertyAsNumber('gap', -1.0);
   if g >= 0.0 then
@@ -2928,7 +3000,7 @@ begin
     Result := GetPropertyAsNumber('spacing', 0.0);
 end;
 
-procedure TFloriaFTMLColumn.SetSpacing(AVal: Double);
+procedure TFloriaFTMLColumn.SetSpacing(AVal: Float64);
 begin
   SetProperty('spacing', JSMakeNumber(AVal));
   SetProperty('gap', JSMakeNumber(AVal));
@@ -2937,8 +3009,8 @@ end;
 
 procedure TFloriaFTMLColumn.Relayout();
 var
-  i: Integer;
-  curY, sp, maxW: Double;
+  i: Int32;
+  curY, sp, maxW: Float64;
   child: TFloriaFTMLItem;
 begin
   curY := 0.0;
@@ -2963,16 +3035,16 @@ end;
 
 { TFloriaFTMLRow }
 
-constructor TFloriaFTMLRow.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLRow.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('spacing', JSMakeNumber(0.0));
   DefineProperty('gap', JSMakeNumber(0.0));
 end;
 
-function TFloriaFTMLRow.GetSpacing(): Double;
+function TFloriaFTMLRow.GetSpacing(): Float64;
 var
-  g: Double;
+  g: Float64;
 begin
   g := GetPropertyAsNumber('gap', -1.0);
   if g >= 0.0 then
@@ -2981,7 +3053,7 @@ begin
     Result := GetPropertyAsNumber('spacing', 0.0);
 end;
 
-procedure TFloriaFTMLRow.SetSpacing(AVal: Double);
+procedure TFloriaFTMLRow.SetSpacing(AVal: Float64);
 begin
   SetProperty('spacing', JSMakeNumber(AVal));
   SetProperty('gap', JSMakeNumber(AVal));
@@ -2990,8 +3062,8 @@ end;
 
 procedure TFloriaFTMLRow.Relayout();
 var
-  i: Integer;
-  curX, sp, maxH: Double;
+  i: Int32;
+  curX, sp, maxH: Float64;
   child: TFloriaFTMLItem;
 begin
   curX := 0.0;
@@ -3016,9 +3088,9 @@ end;
 
 { TFloriaFTMLFlexBox }
 
-constructor TFloriaFTMLFlexBox.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLFlexBox.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('direction', JSMakeString('row'));
   DefineProperty('wrap', JSMakeString('nowrap'));
   DefineProperty('justifyContent', JSMakeString('flex-start'));
@@ -3068,9 +3140,9 @@ begin
   SetProperty('alignItems', JSMakeString(AVal));
 end;
 
-function TFloriaFTMLFlexBox.GetGap(): Double;
+function TFloriaFTMLFlexBox.GetGap(): Float64;
 var
-  g: Double;
+  g: Float64;
 begin
   g := GetPropertyAsNumber('gap', -1.0);
   if g >= 0.0 then
@@ -3079,27 +3151,27 @@ begin
     Result := GetPropertyAsNumber('spacing', 0.0);
 end;
 
-procedure TFloriaFTMLFlexBox.SetGap(AVal: Double);
+procedure TFloriaFTMLFlexBox.SetGap(AVal: Float64);
 begin
   SetProperty('gap', JSMakeNumber(AVal));
   SetProperty('spacing', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLFlexBox.GetPadding(): Double;
+function TFloriaFTMLFlexBox.GetPadding(): Float64;
 begin
   Result := GetPropertyAsNumber('padding', 0.0);
 end;
 
-procedure TFloriaFTMLFlexBox.SetPadding(AVal: Double);
+procedure TFloriaFTMLFlexBox.SetPadding(AVal: Float64);
 begin
   SetProperty('padding', JSMakeNumber(AVal));
 end;
 
 { TFloriaFTMLGrid }
 
-constructor TFloriaFTMLGrid.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLGrid.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('columns', JSMakeNumber(2.0));
   DefineProperty('rows', JSMakeNumber(0.0));
   DefineProperty('gap', JSMakeNumber(0.0));
@@ -3110,29 +3182,29 @@ begin
   DefineProperty('rowsTemplate', JSMakeString(''));
 end;
 
-function TFloriaFTMLGrid.GetColumns(): Integer;
+function TFloriaFTMLGrid.GetColumns(): Int32;
 begin
   Result := Round(GetPropertyAsNumber('columns', 2.0));
 end;
 
-procedure TFloriaFTMLGrid.SetColumns(AVal: Integer);
+procedure TFloriaFTMLGrid.SetColumns(AVal: Int32);
 begin
   SetProperty('columns', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLGrid.GetRows(): Integer;
+function TFloriaFTMLGrid.GetRows(): Int32;
 begin
   Result := Round(GetPropertyAsNumber('rows', 0.0));
 end;
 
-procedure TFloriaFTMLGrid.SetRows(AVal: Integer);
+procedure TFloriaFTMLGrid.SetRows(AVal: Int32);
 begin
   SetProperty('rows', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLGrid.GetGap(): Double;
+function TFloriaFTMLGrid.GetGap(): Float64;
 var
-  g: Double;
+  g: Float64;
 begin
   g := GetPropertyAsNumber('gap', -1.0);
   if g >= 0.0 then
@@ -3141,15 +3213,15 @@ begin
     Result := GetPropertyAsNumber('spacing', 0.0);
 end;
 
-procedure TFloriaFTMLGrid.SetGap(AVal: Double);
+procedure TFloriaFTMLGrid.SetGap(AVal: Float64);
 begin
   SetProperty('gap', JSMakeNumber(AVal));
   SetProperty('spacing', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLGrid.GetColumnGap(): Double;
+function TFloriaFTMLGrid.GetColumnGap(): Float64;
 var
-  cg: Double;
+  cg: Float64;
 begin
   cg := GetPropertyAsNumber('columnGap', -1.0);
   if cg >= 0.0 then
@@ -3158,14 +3230,14 @@ begin
     Result := GetGap();
 end;
 
-procedure TFloriaFTMLGrid.SetColumnGap(AVal: Double);
+procedure TFloriaFTMLGrid.SetColumnGap(AVal: Float64);
 begin
   SetProperty('columnGap', JSMakeNumber(AVal));
 end;
 
-function TFloriaFTMLGrid.GetRowGap(): Double;
+function TFloriaFTMLGrid.GetRowGap(): Float64;
 var
-  rg: Double;
+  rg: Float64;
 begin
   rg := GetPropertyAsNumber('rowGap', -1.0);
   if rg >= 0.0 then
@@ -3174,7 +3246,7 @@ begin
     Result := GetGap();
 end;
 
-procedure TFloriaFTMLGrid.SetRowGap(AVal: Double);
+procedure TFloriaFTMLGrid.SetRowGap(AVal: Float64);
 begin
   SetProperty('rowGap', JSMakeNumber(AVal));
 end;
@@ -3256,7 +3328,7 @@ end;
 function FTMLListModelRemoveMethod(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   model: TFloriaFTMLListModel;
-  cnt: Integer;
+  cnt: Int32;
 begin
   Result := JSMakeUndefined();
   if not (AThis.IsObject() and (AThis.ObjVal is TFloriaFTMLListModel)) then
@@ -3298,7 +3370,7 @@ end;
 function FTMLListModelMoveMethod(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   model: TFloriaFTMLListModel;
-  cnt: Integer;
+  cnt: Int32;
 begin
   Result := JSMakeUndefined();
   if not (AThis.IsObject() and (AThis.ObjVal is TFloriaFTMLListModel)) then
@@ -3353,9 +3425,9 @@ end;
 
 { TFloriaFTMLComponentItem }
 
-constructor TFloriaFTMLComponentItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLComponentItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FTemplateAST := nil;
   FCaptureEnv := nil;
   FCaptureTemplates := nil;
@@ -3421,9 +3493,9 @@ end;
 
 { TFloriaFTMLLoaderItem }
 
-constructor TFloriaFTMLLoaderItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLLoaderItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FLoadedItem := nil;
   FSourceReferrer := '';
   FActivated := False;
@@ -3540,11 +3612,11 @@ end;
 
 { TFloriaFTMLListModel }
 
-constructor TFloriaFTMLListModel.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLListModel.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
-  FRows := TFPList.Create();
-  FObservers := TFPList.Create();
+  inherited CreateItem(ATypeName, AEngine);
+  FRows := TList<TFloriaJSObject>.Create();
+  FObservers := TList<TFloriaFTMLRepeaterItem>.Create();
   FIsShuttingDown := False;
   DefineProperty('visible', JSMakeBoolean(False));
   DefineProperty('count', JSMakeNumber(0.0));
@@ -3552,30 +3624,53 @@ end;
 
 destructor TFloriaFTMLListModel.Destroy();
 var
-  i: Integer;
+  i: Int32;
 begin
   FIsShuttingDown := True;
   if FObservers <> nil then
   begin
     for i := FObservers.Count - 1 downto 0 do
-      TFloriaFTMLRepeaterItem(FObservers[i]).NotifyModelDestroyed();
-    FreeAndNil(FObservers);
+      FObservers[i].NotifyModelDestroyed();
+    FObservers := nil;
   end;
   if FRows <> nil then
   begin
     if JSHeapIsAlive(Heap, FHeapId) then
       for i := 0 to FRows.Count - 1 do
-        JSReleaseValue(JSMakeObject(TFloriaJSObject(FRows[i])));
-    FreeAndNil(FRows);
+        JSReleaseValue(JSMakeObject(FRows[i]));
+    FRows := nil;
   end;
   inherited Destroy();
+end;
+
+procedure TFloriaFTMLListModel.BreakReferences();
+var
+  i: Int32;
+begin
+  FIsShuttingDown := True;
+  if FObservers <> nil then
+  begin
+    for i := FObservers.Count - 1 downto 0 do
+      FObservers[i].NotifyModelDestroyed();
+    FObservers.Clear();
+    FObservers := nil;
+  end;
+  if FRows <> nil then
+  begin
+    if JSHeapIsAlive(Heap, FHeapId) then
+      for i := 0 to FRows.Count - 1 do
+        JSReleaseValue(JSMakeObject(FRows[i]));
+    FRows.Clear();
+    FRows := nil;
+  end;
+  inherited BreakReferences();
 end;
 
 function TFloriaFTMLListModel.CloneRowObject(const ADictVal: TFloriaJSValue): TFloriaJSObject;
 var
   src: TFloriaJSObject;
   keys: TStringList;
-  i: Integer;
+  i: Int32;
 begin
   if (Heap <> nil) and JSHeapIsAlive(Heap, FHeapId) then
     Result := Heap.NewObject()
@@ -3591,10 +3686,10 @@ begin
       for i := 0 to keys.Count - 1 do
         Result.SetProperty(keys[i], src.GetProperty(keys[i]));
     finally
-      keys.Free();
+      keys := nil;
     end;
   end;
-  Result.Pin;
+  Result.Pin();
 end;
 
 procedure TFloriaFTMLListModel.UpdateCountProperty();
@@ -3606,20 +3701,20 @@ begin
 end;
 
 procedure TFloriaFTMLListModel.NotifyObservers(AKind: TFloriaFTMLModelChangeKind;
-  AIndex, ACount: Integer; const APropName: string);
+  AIndex, ACount: Int32; const APropName: string);
 var
-  i: Integer;
-  obsList: TFPList;
+  i: Int32;
+  obsList: TList<TFloriaFTMLRepeaterItem>;
 begin
   if FIsShuttingDown or (FObservers = nil) or (FObservers.Count = 0) then Exit;
-  obsList := TFPList.Create();
+  obsList := TList<TFloriaFTMLRepeaterItem>.Create();
   try
     for i := 0 to FObservers.Count - 1 do
       obsList.Add(FObservers[i]);
     for i := 0 to obsList.Count - 1 do
-      TFloriaFTMLRepeaterItem(obsList[i]).HandleModelChanged(AKind, AIndex, ACount, APropName);
+      obsList[i].HandleModelChanged(AKind, AIndex, ACount, APropName);
   finally
-    obsList.Free();
+    obsList := nil;
   end;
 end;
 
@@ -3631,7 +3726,7 @@ end;
 
 procedure TFloriaFTMLListModel.ShutdownDynamic();
 var
-  i: Integer;
+  i: Int32;
 begin
   inherited ShutdownDynamic();
   FIsShuttingDown := True;
@@ -3645,15 +3740,15 @@ end;
 
 procedure TFloriaFTMLListModel.HarvestInlineElements();
 var
-  i, p: Integer;
+  i, p: Int32;
   ch: TFloriaFTMLItem;
   rowObj: TFloriaJSObject;
   pName: string;
-  toRelease: TFPList;
+  toRelease: TList<TFloriaFTMLItem>;
   host: IFloriaFTMLEngineContext;
 begin
   if (FRows = nil) or (ChildCount() = 0) then Exit;
-  toRelease := TFPList.Create();
+  toRelease := TList<TFloriaFTMLItem>.Create();
   try
     for i := 0 to ChildCount() - 1 do
     begin
@@ -3670,7 +3765,7 @@ begin
           if not IsDefaultItemPropertyName(pName) then
             rowObj.SetProperty(pName, ch.GetPropertyValue(p));
         end;
-        rowObj.Pin;
+        rowObj.Pin();
         FRows.Add(rowObj);
         toRelease.Add(ch);
       end;
@@ -3682,17 +3777,17 @@ begin
 
     for i := 0 to toRelease.Count - 1 do
     begin
-      ch := TFloriaFTMLItem(toRelease[i]);
+      ch := toRelease[i];
       if host <> nil then
         host.ReleaseDynamicSubtree(ch)
       else
       begin
         RemoveChild(ch);
-        ch.Free();
+        ch := nil;
       end;
     end;
   finally
-    toRelease.Free();
+    toRelease := nil;
   end;
   UpdateCountProperty();
 end;
@@ -3704,12 +3799,18 @@ begin
 end;
 
 procedure TFloriaFTMLListModel.UnregisterObserver(AObserver: TFloriaFTMLRepeaterItem);
+var
+  idx: Int32;
 begin
   if (AObserver <> nil) and (FObservers <> nil) then
-    FObservers.Remove(AObserver);
+  begin
+    idx := FObservers.IndexOf(AObserver);
+    if idx >= 0 then
+      FObservers.Delete(idx);
+  end;
 end;
 
-function TFloriaFTMLListModel.RowCount(): Integer;
+function TFloriaFTMLListModel.RowCount(): Int32;
 begin
   if FRows <> nil then
     Result := FRows.Count
@@ -3717,7 +3818,7 @@ begin
     Result := 0;
 end;
 
-function TFloriaFTMLListModel.GetRowObject(AIndex: Integer): TFloriaJSObject;
+function TFloriaFTMLListModel.GetRowObject(AIndex: Int32): TFloriaJSObject;
 begin
   if (FRows <> nil) and (AIndex >= 0) and (AIndex < FRows.Count) then
     Result := TFloriaJSObject(FRows[AIndex])
@@ -3725,7 +3826,7 @@ begin
     Result := nil;
 end;
 
-function TFloriaFTMLListModel.GetRowValue(AIndex: Integer): TFloriaJSValue;
+function TFloriaFTMLListModel.GetRowValue(AIndex: Int32): TFloriaJSValue;
 var
   obj: TFloriaJSObject;
 begin
@@ -3739,7 +3840,7 @@ end;
 procedure TFloriaFTMLListModel.AppendValue(const ADictOrArr: TFloriaJSValue);
 var
   arr: TFloriaJSArray;
-  startIdx, i, addedCount: Integer;
+  startIdx, i, addedCount: Int32;
   rowObj: TFloriaJSObject;
 begin
   if FRows = nil then Exit;
@@ -3749,7 +3850,7 @@ begin
   if ADictOrArr.IsObject() and (ADictOrArr.ObjVal is TFloriaJSArray) then
   begin
     arr := TFloriaJSArray(ADictOrArr.ObjVal);
-    for i := 0 to arr.Length - 1 do
+    for i := 0 to arr.Length() - 1 do
     begin
       rowObj := CloneRowObject(arr.GetElement(i));
       FRows.Add(rowObj);
@@ -3770,9 +3871,9 @@ begin
   end;
 end;
 
-procedure TFloriaFTMLListModel.InsertRow(AIndex: Integer; const ADict: TFloriaJSValue);
+procedure TFloriaFTMLListModel.InsertRow(AIndex: Int32; const ADict: TFloriaJSValue);
 var
-  idx: Integer;
+  idx: Int32;
   rowObj: TFloriaJSObject;
 begin
   if FRows = nil then Exit;
@@ -3786,9 +3887,9 @@ begin
   NotifyObservers(fmckInserted, idx, 1, '');
 end;
 
-procedure TFloriaFTMLListModel.RemoveRows(AIndex, ACount: Integer);
+procedure TFloriaFTMLListModel.RemoveRows(AIndex, ACount: Int32);
 var
-  startIdx, delCount, i: Integer;
+  startIdx, delCount, i: Int32;
   obj: TFloriaJSObject;
 begin
   if (FRows = nil) or (ACount <= 0) then Exit;
@@ -3811,7 +3912,7 @@ begin
   NotifyObservers(fmckRemoved, startIdx, delCount, '');
 end;
 
-procedure TFloriaFTMLListModel.SetRow(AIndex: Integer; const ADict: TFloriaJSValue);
+procedure TFloriaFTMLListModel.SetRow(AIndex: Int32; const ADict: TFloriaJSValue);
 var
   rowObj: TFloriaJSObject;
 begin
@@ -3823,7 +3924,7 @@ begin
   NotifyObservers(fmckUpdated, AIndex, 1, '');
 end;
 
-procedure TFloriaFTMLListModel.SetRowProperty(AIndex: Integer; const APropName: string;
+procedure TFloriaFTMLListModel.SetRowProperty(AIndex: Int32; const APropName: string;
   const AValue: TFloriaJSValue);
 var
   rowObj: TFloriaJSObject;
@@ -3834,10 +3935,10 @@ begin
   NotifyObservers(fmckUpdated, AIndex, 1, APropName);
 end;
 
-procedure TFloriaFTMLListModel.MoveRows(AFromIdx, AToIdx, ACount: Integer);
+procedure TFloriaFTMLListModel.MoveRows(AFromIdx, AToIdx, ACount: Int32);
 var
-  moved: TFPList;
-  i, dst: Integer;
+  moved: TList<TFloriaJSObject>;
+  i, dst: Int32;
 begin
   if (FRows = nil) or (ACount <= 0) then Exit;
   if (AFromIdx < 0) or (AFromIdx >= FRows.Count) then Exit;
@@ -3845,7 +3946,7 @@ begin
     ACount := FRows.Count - AFromIdx;
   if AFromIdx = AToIdx then Exit;
 
-  moved := TFPList.Create();
+  moved := TList<TFloriaJSObject>.Create();
   try
     for i := 0 to ACount - 1 do
     begin
@@ -3858,14 +3959,14 @@ begin
     for i := 0 to moved.Count - 1 do
       FRows.Insert(dst + i, moved[i]);
   finally
-    moved.Free();
+    moved := nil;
   end;
   NotifyObservers(fmckReset, 0, FRows.Count, '');
 end;
 
 procedure TFloriaFTMLListModel.ClearRows();
 var
-  i: Integer;
+  i: Int32;
 begin
   if (FRows = nil) or (FRows.Count = 0) then Exit;
   if JSHeapIsAlive(Heap, FHeapId) then
@@ -3909,14 +4010,14 @@ end;
 
 { TFloriaFTMLRepeaterItem }
 
-constructor TFloriaFTMLRepeaterItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLRepeaterItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FDefaultDelegateAST := nil;
   FCaptureEnv := nil;
   FCaptureTemplates := nil;
   FCaptureFileEnv := nil;
-  FInstances := TFPList.Create();
+  FInstances := TList<TFloriaFTMLItem>.Create();
   FObservedModel := nil;
   FTargetSelf := SameText(ATypeName, 'ListView');
   FActivated := False;
@@ -3941,7 +4042,7 @@ begin
   if FInstances <> nil then
   begin
     FInstances.Clear();
-    FreeAndNil(FInstances);
+    FInstances := nil;
   end;
   inherited Destroy();
 end;
@@ -4041,7 +4142,7 @@ end;
 procedure TFloriaFTMLRepeaterItem.ClearInstances();
 var
   host: IFloriaFTMLEngineContext;
-  i: Integer;
+  i: Int32;
   inst: TFloriaFTMLItem;
 begin
   if (FInstances = nil) or (FInstances.Count = 0) then Exit;
@@ -4058,13 +4159,13 @@ begin
       if host <> nil then
         host.ReleaseDynamicSubtree(inst)
       else
-        inst.Free();
+        inst := nil;
     end;
   end;
 end;
 
-function TFloriaFTMLRepeaterItem.InstantiateOne(AIndex: Integer; const AEntryVal: TFloriaJSValue;
-  ATargetParent: TFloriaFTMLItem; AInsertChildIdx: Integer): TFloriaFTMLItem;
+function TFloriaFTMLRepeaterItem.InstantiateOne(AIndex: Int32; const AEntryVal: TFloriaJSValue;
+  ATargetParent: TFloriaFTMLItem; AInsertChildIdx: Int32): TFloriaFTMLItem;
 var
   delAST: TFloriaFTMLComponent;
   capEnv, capFileEnv, delEnv: TFloriaJSEnvironment;
@@ -4072,7 +4173,7 @@ var
   host: IFloriaFTMLEngineContext;
   vm: TFloriaJSVM;
   keys: TStringList;
-  i: Integer;
+  i: Int32;
   k: string;
 begin
   Result := nil;
@@ -4103,7 +4204,7 @@ begin
           delEnv.Define(k, AEntryVal.ObjVal.GetProperty(k), True);
       end;
     finally
-      keys.Free();
+      keys := nil;
     end;
   end;
 
@@ -4120,7 +4221,7 @@ var
   capTemplates: TObject;
   modelVal, entryVal: TFloriaJSValue;
   arr: TFloriaJSArray;
-  cnt, i, baseIdx: Integer;
+  cnt, i, baseIdx: Int32;
 begin
   if FIsRebuilding or FIsShuttingDown or (FEngine = nil) or
      (not (FEngine is IFloriaFTMLEngineContext)) then
@@ -4148,7 +4249,7 @@ begin
     else if modelVal.IsObject() and (modelVal.ObjVal is TFloriaJSArray) then
     begin
       arr := TFloriaJSArray(modelVal.ObjVal);
-      cnt := arr.Length;
+      cnt := arr.Length();
     end
     else if modelVal.IsNumber() then
     begin
@@ -4187,11 +4288,11 @@ begin
 end;
 
 procedure TFloriaFTMLRepeaterItem.HandleModelChanged(AKind: TFloriaFTMLModelChangeKind;
-  AIndex, ACount: Integer; const APropName: string);
+  AIndex, ACount: Int32; const APropName: string);
 var
   host: IFloriaFTMLEngineContext;
   targetParent, oldInst, newInst: TFloriaFTMLItem;
-  k, baseIdx, childIdx: Integer;
+  k, baseIdx, childIdx: Int32;
 begin
   if FIsRebuilding or FIsShuttingDown or (not FActivated) or (FObservedModel = nil) or
      (FEngine = nil) or (not (FEngine is IFloriaFTMLEngineContext)) then
@@ -4291,9 +4392,15 @@ begin
 end;
 
 procedure TFloriaFTMLRepeaterItem.ChildSubtreeReleased(AChild: TFloriaFTMLItem);
+var
+  idx: Int32;
 begin
   if (not FIsRebuilding) and (FInstances <> nil) and (AChild <> nil) then
-    FInstances.Remove(AChild);
+  begin
+    idx := FInstances.IndexOf(AChild);
+    if idx >= 0 then
+      FInstances.Delete(idx);
+  end;
 end;
 
 procedure TFloriaFTMLRepeaterItem.OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue);
@@ -4302,7 +4409,7 @@ begin
     Rebuild();
 end;
 
-function TFloriaFTMLRepeaterItem.ItemAt(AIndex: Integer): TFloriaFTMLItem;
+function TFloriaFTMLRepeaterItem.ItemAt(AIndex: Int32): TFloriaFTMLItem;
 begin
   if (FInstances <> nil) and (AIndex >= 0) and (AIndex < FInstances.Count) then
     Result := TFloriaFTMLItem(FInstances[AIndex])
@@ -4327,9 +4434,9 @@ end;
 
 { Phase 4 & 5 Helpers: Easing, Color Interpolation, Comma Lists }
 
-function FTMLEase(AT: Double; const AEasingType: string): Double;
+function FTMLEase(AT: Float64; const AEasingType: string): Float64;
 var
-  t: Double;
+  t: Float64;
   name: string;
 begin
   t := AT;
@@ -4343,7 +4450,7 @@ begin
   else if (name = 'inoutquad') or (name = 'easeinoutquad') then
   begin
     if t < 0.5 then Result := 2.0 * t * t
-    else Result := 1.0 - Sqr(-2.0 * t + 2.0) * 0.5;
+    else Result := 1.0 - (-2.0 * t + 2.0) * (-2.0 * t + 2.0) * 0.5;
   end
   else if (name = 'incubic') or (name = 'easeincubic') then
     Result := t * t * t
@@ -4361,33 +4468,33 @@ end;
 function FTMLParseColorRGBA(const AStr: string; out R, G, B, A: Byte): Boolean;
 var
   s: string;
-  v, err: Integer;
+  v: Int32;
 begin
   Result := False;
   R := 0; G := 0; B := 0; A := 255;
   s := Trim(AStr);
-  if (Length(s) > 0) and (s[1] = '#') then
-    Delete(s, 1, 1);
+  if (Length(s) > 0) and (s[0] = Ord('#')) then
+    Delete(s, 0, 1);
   if Length(s) = 3 then
-    s := s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    s := Chr(s[0]) + Chr(s[0]) + Chr(s[1]) + Chr(s[1]) + Chr(s[2]) + Chr(s[2]);
   if Length(s) = 6 then
   begin
-    Val('$' + Copy(s, 1, 2), v, err); if err <> 0 then Exit; R := Byte(v);
-    Val('$' + Copy(s, 3, 2), v, err); if err <> 0 then Exit; G := Byte(v);
-    Val('$' + Copy(s, 5, 2), v, err); if err <> 0 then Exit; B := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 0, 2), v) then Exit; R := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 2, 2), v) then Exit; G := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 4, 2), v) then Exit; B := Byte(v);
     Exit(True);
   end
   else if Length(s) = 8 then
   begin
-    Val('$' + Copy(s, 1, 2), v, err); if err <> 0 then Exit; A := Byte(v);
-    Val('$' + Copy(s, 3, 2), v, err); if err <> 0 then Exit; R := Byte(v);
-    Val('$' + Copy(s, 5, 2), v, err); if err <> 0 then Exit; G := Byte(v);
-    Val('$' + Copy(s, 7, 2), v, err); if err <> 0 then Exit; B := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 0, 2), v) then Exit; A := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 2, 2), v) then Exit; R := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 4, 2), v) then Exit; G := Byte(v);
+    if not TryStrToInt('$' + Copy(s, 6, 2), v) then Exit; B := Byte(v);
     Exit(True);
   end;
 end;
 
-function FTMLLerpColor(const AFromStr, AToStr: string; AT: Double): string;
+function FTMLLerpColor(const AFromStr, AToStr: string; AT: Float64): string;
 var
   r1, g1, b1, a1, r2, g2, b2, a2, r, g, b, a: Byte;
 begin
@@ -4407,10 +4514,10 @@ begin
 end;
 
 procedure FTMLSplitPropertyList(const ASingle, AMulti: string; out AOut: array of string;
-  out ACount: Integer);
+  out ACount: Int32);
 var
   src, tok: string;
-  p, commaPos: Integer;
+  p, commaPos: Int32;
 begin
   ACount := 0;
   src := Trim(AMulti);
@@ -4420,10 +4527,10 @@ begin
   while (src <> '') and (ACount <= High(AOut)) do
   begin
     commaPos := Pos(',', src);
-    if commaPos > 0 then
+    if commaPos >= 0 then
     begin
-      tok := Trim(Copy(src, 1, commaPos - 1));
-      Delete(src, 1, commaPos);
+      tok := Trim(Copy(src, 0, commaPos));
+      Delete(src, 0, commaPos + 1);
     end
     else
     begin
@@ -4500,9 +4607,9 @@ end;
 
 { TFloriaFTMLTimerItem }
 
-constructor TFloriaFTMLTimerItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLTimerItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FElapsedMs := 0.0;
   FActivated := False;
   FIsShuttingDown := False;
@@ -4563,9 +4670,9 @@ begin
   StartTimer();
 end;
 
-procedure TFloriaFTMLTimerItem.TickDynamic(ADeltaMs: Double);
+procedure TFloriaFTMLTimerItem.TickDynamic(ADeltaMs: Float64);
 var
-  intervalMs: Double;
+  intervalMs: Float64;
   isRepeat: Boolean;
 begin
   if (not FActivated) or FIsShuttingDown or (ADeltaMs <= 0.0) then Exit;
@@ -4596,9 +4703,9 @@ begin
   Result := FActivated and (not FIsShuttingDown) and GetPropertyAsBoolean('running', False);
 end;
 
-function TFloriaFTMLTimerItem.NextTickDelayMS(): Integer;
+function TFloriaFTMLTimerItem.NextTickDelayMS(): Int32;
 var
-  intervalMs, rem: Double;
+  intervalMs, rem: Float64;
 begin
   if not HasActiveTick() then
     Exit(-1);
@@ -4628,9 +4735,9 @@ end;
 
 { TFloriaFTMLAnimationItem }
 
-constructor TFloriaFTMLAnimationItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLAnimationItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FActivated := False;
   FIsRunning := False;
   FIsPaused := False;
@@ -4666,7 +4773,7 @@ end;
 
 procedure TFloriaFTMLAnimationItem.ReleaseExplicitValues();
 var
-  i: Integer;
+  i: Int32;
 begin
   if JSHeapIsAlive(Heap, FHeapId) then
   begin
@@ -4725,7 +4832,7 @@ procedure TFloriaFTMLAnimationItem.ResolveTargetsAndBounds();
 var
   tVal, fromVal, toVal, curVal: TFloriaJSValue;
   pNames: array[0..31] of string;
-  pCount, i: Integer;
+  pCount, i: Int32;
 begin
   ReleaseExplicitValues();
 
@@ -4772,10 +4879,10 @@ begin
   end;
 end;
 
-procedure TFloriaFTMLAnimationItem.ApplyInterpolatedFrame(AEasedT: Double);
+procedure TFloriaFTMLAnimationItem.ApplyInterpolatedFrame(AEasedT: Float64);
 var
-  i: Integer;
-  v1, v2, interp: Double;
+  i: Int32;
+  v1, v2, interp: Float64;
   colStr: string;
 begin
   if (FExplicitTarget = nil) or FIsShuttingDown then Exit;
@@ -4799,7 +4906,7 @@ end;
 
 procedure TFloriaFTMLAnimationItem.StartChildAnimations();
 var
-  i: Integer;
+  i: Int32;
   ch: TFloriaFTMLAnimationItem;
 begin
   if SameText(TypeName, 'SequentialAnimation') then
@@ -4842,7 +4949,7 @@ end;
 
 procedure TFloriaFTMLAnimationItem.StopChildAnimations();
 var
-  i: Integer;
+  i: Int32;
 begin
   for i := 0 to ChildCount() - 1 do
     if GetChild(i) is TFloriaFTMLAnimationItem then
@@ -4851,7 +4958,7 @@ end;
 
 procedure TFloriaFTMLAnimationItem.StartAnimation();
 var
-  dur: Double;
+  dur: Float64;
 begin
   if FIsShuttingDown then Exit;
   if not FHasExplicitBounds then
@@ -4882,8 +4989,8 @@ end;
 procedure TFloriaFTMLAnimationItem.StartWithExplicitTarget(ATarget: TFloriaFTMLItem;
   const APropNames: array of string; const AFromVal, AToVal: TFloriaJSValue);
 var
-  i: Integer;
-  dur: Double;
+  i: Int32;
+  dur: Float64;
 begin
   if FIsShuttingDown then Exit;
   FHasExplicitBounds := True;
@@ -4942,7 +5049,7 @@ end;
 
 procedure TFloriaFTMLAnimationItem.CompleteAnimation();
 var
-  loops: Integer;
+  loops: Int32;
   gp: TFloriaFTMLAnimationItem;
 begin
   loops := Round(GetPropertyAsNumber('loops', 1.0));
@@ -4969,7 +5076,7 @@ end;
 
 procedure TFloriaFTMLAnimationItem.HandleChildFinished(AChild: TFloriaFTMLAnimationItem);
 var
-  i: Integer;
+  i: Int32;
   anyRunning: Boolean;
   nextAnim: TFloriaFTMLAnimationItem;
 begin
@@ -5011,10 +5118,10 @@ begin
   end;
 end;
 
-procedure TFloriaFTMLAnimationItem.TickDynamic(ADeltaMs: Double);
+procedure TFloriaFTMLAnimationItem.TickDynamic(ADeltaMs: Float64);
 var
-  dur, rawT, easedT: Double;
-  i: Integer;
+  dur, rawT, easedT: Float64;
+  i: Int32;
 begin
   if (not FIsRunning) or FIsPaused or FIsShuttingDown or (ADeltaMs <= 0.0) then
     Exit;
@@ -5080,9 +5187,9 @@ end;
 
 { TFloriaFTMLBehaviorItem }
 
-constructor TFloriaFTMLBehaviorItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLBehaviorItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FRegisteredOn := nil;
   FActivated := False;
   FIsShuttingDown := False;
@@ -5136,7 +5243,7 @@ end;
 
 function TFloriaFTMLBehaviorItem.TriggerTransition(const AOldVal, ANewVal: TFloriaJSValue): Boolean;
 var
-  i: Integer;
+  i: Int32;
   anim: TFloriaFTMLAnimationItem;
   props: array[0..0] of string;
 begin
@@ -5158,9 +5265,9 @@ end;
 
 { TFloriaFTMLPropertyChanges }
 
-constructor TFloriaFTMLPropertyChanges.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLPropertyChanges.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FCapturedAST := nil;
   FCaptureEnv := nil;
   DefineProperty('visible', JSMakeBoolean(False));
@@ -5196,9 +5303,9 @@ begin
     (AName = 'restoreEntryValues');
 end;
 
-function TFloriaFTMLPropertyChanges.GetOverrideCount(): Integer;
+function TFloriaFTMLPropertyChanges.GetOverrideCount(): Int32;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := 0;
   if FCapturedAST = nil then Exit;
@@ -5207,10 +5314,10 @@ begin
       Inc(Result);
 end;
 
-function TFloriaFTMLPropertyChanges.GetOverridePair(AIndex: Integer; out APropName: string;
+function TFloriaFTMLPropertyChanges.GetOverridePair(AIndex: Int32; out APropName: string;
   out AValue: TFloriaJSValue): Boolean;
 var
-  i, cur: Integer;
+  i, cur: Int32;
   specExpr: TFloriaJSExprNode;
   ctx: IFloriaFTMLEngineContext;
   vm: TFloriaJSVM;
@@ -5258,9 +5365,9 @@ end;
 
 { TFloriaFTMLStateItem }
 
-constructor TFloriaFTMLStateItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLStateItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FActivated := False;
   FIsShuttingDown := False;
   DefineProperty('visible', JSMakeBoolean(False));
@@ -5290,7 +5397,7 @@ end;
 procedure TFloriaFTMLStateItem.OnPropertyUpdated(const AName: string; const AValue: TFloriaJSValue);
 var
   stName: string;
-  i: Integer;
+  i: Int32;
   ch: TFloriaFTMLItem;
 begin
   inherited OnPropertyUpdated(AName, AValue);
@@ -5320,9 +5427,9 @@ end;
 
 { TFloriaFTMLTransitionItem }
 
-constructor TFloriaFTMLTransitionItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLTransitionItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   DefineProperty('visible', JSMakeBoolean(False));
   DefineProperty('from', JSMakeString('*'));
   DefineProperty('to', JSMakeString('*'));
@@ -5346,7 +5453,7 @@ end;
 function TFloriaFTMLTransitionItem.TryAnimateTargetProperty(ATarget: TFloriaFTMLItem;
   const APropName: string; const AFromVal, AToVal: TFloriaJSValue): Boolean;
 var
-  i, k, pCount: Integer;
+  i, k, pCount: Int32;
   anim: TFloriaFTMLAnimationItem;
   pNames: array[0..31] of string;
   tVal: TFloriaJSValue;
@@ -5355,7 +5462,7 @@ var
 
   function CheckAnimMatch(ACand: TFloriaFTMLAnimationItem): Boolean;
   var
-    k: Integer;
+    k: Int32;
   begin
     tVal := ACand.GetProperty('target');
     if tVal.IsObject() and (tVal.ObjVal is TFloriaFTMLItem) and (tVal.ObjVal <> ATarget) then
@@ -5390,9 +5497,9 @@ end;
 
 { TFloriaFTMLConnectionsItem }
 
-constructor TFloriaFTMLConnectionsItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLConnectionsItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FSubscribedTarget := nil;
   FActivated := False;
   FIsShuttingDown := False;
@@ -5469,9 +5576,9 @@ end;
 
 { TFloriaFTMLBindingItem }
 
-constructor TFloriaFTMLBindingItem.Create(const ATypeName: string; AEngine: TObject);
+constructor TFloriaFTMLBindingItem.CreateItem(const ATypeName: string; AEngine: TObject);
 begin
-  inherited Create(ATypeName, AEngine);
+  inherited CreateItem(ATypeName, AEngine);
   FActivated := False;
   FIsShuttingDown := False;
   FApplied := False;

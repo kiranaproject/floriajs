@@ -12,13 +12,12 @@
 
 unit floria.js.compiler;
 
-{$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.types, floria.js.lexer, floria.js.ast,
-  floria.js.value, floria.js.bytecode;
+  Classes, SysUtils, Math, floria.js.types, floria.js.number, floria.js.lexer,
+  floria.js.ast, floria.js.value, floria.js.bytecode;
 
 type
   { Typed early error raised while translating an otherwise parsed program. }
@@ -27,12 +26,12 @@ type
   { Loop and Label Jump Tracking Context }
   TFloriaJSLoopContext = record
     LabelName: string;
-    ContinueTarget: Integer;
-    BreakJumps: array of Integer;
-    ContinueJumps: array of Integer;
+    ContinueTarget: Int32;
+    BreakJumps: array of Int32;
+    ContinueJumps: array of Int32;
     IsLoop: Boolean;
-    TryDepth: Integer;
-    EnvDepth: Integer;
+    TryDepth: Int32;
+    EnvDepth: Int32;
   end;
 
   { Bytecode Compiler }
@@ -51,29 +50,29 @@ type
     FClassBrand: string;
     { Space-separated private names of the class body being compiled. }
     FClassPrivateNames: string;
-    FNextClassId: Integer;
+    FNextClassId: Int32;
     { Strictness inherited from the enclosing program/function/class body. }
     FIsStrictMode: Boolean;
-    FResultLoc: Integer;
+    FResultLoc: Int32;
     FLoopStack: array of TFloriaJSLoopContext;
-    FLoopDepth: Integer;
-    FLoopCapacity: Integer;
-    FTryDepth: Integer;
+    FLoopDepth: Int32;
+    FLoopCapacity: Int32;
+    FTryDepth: Int32;
     FTryStack: array of TFloriaJSBlockStmt;
-    FEnvDepth: Integer;
-    FParamNames: TStrings;
+    FEnvDepth: Int32;
+    FParamNames: TStringList;
     FCatchParam: string;
     { Names resolved to frame slots for this function body. Nil means every
       user identifier uses the environment. }
     FSlotNames: TStringList;
 
     function  IsSlotName(const AName: string): Boolean;
-    function  SlotIndex(const AName: string): Integer;
+    function  SlotIndex(const AName: string): Int32;
 
     procedure PushLoopContext(const ALabel: string = ''; AIsLoop: Boolean = True);
-    procedure PopLoopContext(ABreakTarget: Integer);
-    procedure AddBreakJump(AJumpIdx: Integer; const ALabel: string = '');
-    procedure AddContinueJump(AJumpIdx: Integer; const ALabel: string = '');
+    procedure PopLoopContext(ABreakTarget: Int32);
+    procedure AddBreakJump(AJumpIdx: Int32; const ALabel: string = '');
+    procedure AddContinueJump(AJumpIdx: Int32; const ALabel: string = '');
     procedure CompileParametersPrologue(AParams: TStringList);
 
     procedure CompileStmt(AStmt: TFloriaJSStmtNode);
@@ -96,11 +95,11 @@ type
     procedure SpliceFieldInitializers(ACtor: TFloriaJSFunctionExpr;
       AFields: TFloriaJSBlockStmt; ADerived: Boolean);
     procedure CompileStaticField(AMember: TFloriaJSClassMember;
-      AClsLoc, AMemberIndex: Integer);
-    procedure CompileStaticBlock(AMember: TFloriaJSClassMember; AClsLoc: Integer);
+      AClsLoc, AMemberIndex: Int32);
+    procedure CompileStaticBlock(AMember: TFloriaJSClassMember; AClsLoc: Int32);
     procedure CompileClassExpr(ACls: TFloriaJSClassNode);
     procedure CompileTaggedTemplate(ATmpl: TFloriaJSTaggedTemplateExpr);
-    procedure CompileYieldStar(AIterable: TFloriaJSExprNode; ALine: Integer);
+    procedure CompileYieldStar(AIterable: TFloriaJSExprNode; ALine: Int32);
 
     procedure CompileVarStmt(AVar: TFloriaJSVarStmt);
     { Emits uninitialized declarations for a direct let/const statement. }
@@ -111,8 +110,8 @@ type
     procedure CompileWhileStmt(AWhile: TFloriaJSWhileStmt);
     procedure CompileForStmt(AFor: TFloriaJSForStmt);
     procedure CompileForInOfStmt(AForInOf: TFloriaJSForInOfStmt);
-    procedure CompileForOfStmt(AForInOf: TFloriaJSForInOfStmt; AIterLoc: Integer);
-    procedure CompileForAwaitOfStmt(AForInOf: TFloriaJSForInOfStmt; AIterLoc: Integer);
+    procedure CompileForOfStmt(AForInOf: TFloriaJSForInOfStmt; AIterLoc: Int32);
+    procedure CompileForAwaitOfStmt(AForInOf: TFloriaJSForInOfStmt; AIterLoc: Int32);
     procedure CompileSwitchStmt(ASwitch: TFloriaJSSwitchStmt);
     procedure CompileLabeledStmt(ALabeled: TFloriaJSLabeledStmt);
     procedure CompileReturnStmt(ARet: TFloriaJSReturnStmt);
@@ -144,7 +143,7 @@ implementation
   is evaluated once, in source order, while the class is being defined, exactly
   as ClassDefinitionEvaluation does; the constructor and the install loops then
   read the stored value. A stable name per member keeps nested classes apart. }
-function ComputedKeyName(const ABrand: string; AIndex: Integer): string;
+function ComputedKeyName(const ABrand: string; AIndex: Int32): string;
 begin
   Result := '$ck' + ABrand + '_' + IntToStr(AIndex);
 end;
@@ -160,7 +159,7 @@ end;
 { The stable base name of an accessor's backing slot. A computed accessor has
   no source name, so its slot is named after the class member index, which is
   unique within the class body. }
-function AccessorSlotBase(AMember: TFloriaJSClassMember; AIndex: Integer;
+function AccessorSlotBase(AMember: TFloriaJSClassMember; AIndex: Int32;
   const ABrand: string): string;
 begin
   if AMember.Computed then
@@ -195,7 +194,7 @@ type
     PropName: string;
     PropExpr: TFloriaJSExprNode;
     CallNode: TFloriaJSCallExpr;
-    Line, Column: Integer;
+    Line, Column: Int32;
   end;
 
 { The conditional-assignment operators share one shape: load the target, test
@@ -236,8 +235,7 @@ end;
 
 destructor TFloriaJSCompiler.Destroy();
 begin
-  if FSlotNames <> nil then
-    FSlotNames.Free();
+  FSlotNames := nil;
   SetLength(FLoopStack, 0);
   SetLength(FTryStack, 0);
   inherited Destroy();
@@ -245,11 +243,11 @@ end;
 
 function TFloriaJSCompiler.IsSlotName(const AName: string): Boolean;
 begin
-  Result := ((Length(AName) > 0) and (AName[1] = '$')) or
+  Result := ((Length(AName) > 0) and (AName[0] = Ord('$'))) or
     ((FSlotNames <> nil) and (FSlotNames.IndexOf(AName) >= 0));
 end;
 
-function TFloriaJSCompiler.SlotIndex(const AName: string): Integer;
+function TFloriaJSCompiler.SlotIndex(const AName: string): Int32;
 begin
   if IsSlotName(AName) then
     Result := FBytecode.FindLocal(AName)
@@ -275,9 +273,9 @@ begin
   Inc(FLoopDepth);
 end;
 
-procedure TFloriaJSCompiler.PopLoopContext(ABreakTarget: Integer);
+procedure TFloriaJSCompiler.PopLoopContext(ABreakTarget: Int32);
 var
-  i: Integer;
+  i: Int32;
 begin
   if FLoopDepth <= 0 then Exit;
   Dec(FLoopDepth);
@@ -290,9 +288,9 @@ begin
   SetLength(FLoopStack[FLoopDepth].ContinueJumps, 0);
 end;
 
-procedure TFloriaJSCompiler.AddBreakJump(AJumpIdx: Integer; const ALabel: string);
+procedure TFloriaJSCompiler.AddBreakJump(AJumpIdx: Int32; const ALabel: string);
 var
-  i, targetDepth: Integer;
+  i, targetDepth: Int32;
 begin
   targetDepth := -1;
   if ALabel <> '' then
@@ -314,9 +312,9 @@ begin
   end;
 end;
 
-procedure TFloriaJSCompiler.AddContinueJump(AJumpIdx: Integer; const ALabel: string);
+procedure TFloriaJSCompiler.AddContinueJump(AJumpIdx: Int32; const ALabel: string);
 var
-  i, targetDepth: Integer;
+  i, targetDepth: Int32;
 begin
   targetDepth := -1;
   if ALabel <> '' then
@@ -351,11 +349,11 @@ begin
 end;
 
 type
-  TFloriaJSStmtGetter = function(AIndex: Integer): TFloriaJSStmtNode of object;
+  TFloriaJSStmtGetter = function(AIndex: Int32): TFloriaJSStmtNode of object;
 
 procedure CollectPatternNames(APattern: TFloriaJSExprNode; ANames: TStringList);
 var
-  i: Integer;
+  i: Int32;
 begin
   if APattern = nil then Exit;
   if APattern is TFloriaJSIdentifierExpr then
@@ -388,7 +386,7 @@ end;
 
 function ExprNeedsEnvironment(AExpr: TFloriaJSExprNode): Boolean;
 var
-  i: Integer;
+  i: Int32;
   call: TFloriaJSCallExpr;
   obj: TFloriaJSObjectExpr;
   arr: TFloriaJSArrayExpr;
@@ -473,7 +471,7 @@ end;
 
 function StmtNeedsEnvironment(AStmt: TFloriaJSStmtNode): Boolean;
 var
-  i: Integer;
+  i: Int32;
   block: TFloriaJSBlockStmt;
   varStmt: TFloriaJSVarStmt;
   ifStmt: TFloriaJSIfStmt;
@@ -484,7 +482,7 @@ var
   switchCase: TFloriaJSSwitchCase;
   tryStmt: TFloriaJSTryStmt;
   labeledStmt: TFloriaJSLabeledStmt;
-  j: Integer;
+  j: Int32;
 begin
   if AStmt = nil then
     Exit(False);
@@ -593,9 +591,9 @@ begin
   Result := True;
 end;
 
-function FunctionParameterLength(AParams: TStringList): Integer;
+function FunctionParameterLength(AParams: TStringList): Int32;
 var
-  i: Integer;
+  i: Int32;
   paramName: string;
   paramObj: TFloriaJSExprNode;
 begin
@@ -606,7 +604,7 @@ begin
   begin
     paramName := AParams[i];
     paramObj := TFloriaJSExprNode(AParams.Objects[i]);
-    if ((Length(paramName) >= 3) and (Copy(paramName, 1, 3) = '...')) or
+    if ((Length(paramName) >= 3) and (Copy(paramName, 0, 3) = '...')) or
        ((paramName <> '') and (paramObj <> nil)) or
        (paramObj is TFloriaJSAssignExpr) then
       Exit;
@@ -616,14 +614,14 @@ end;
 
 function ParamsAreSimple(AParams: TStringList): Boolean;
 var
-  i: Integer;
+  i: Int32;
 begin
   if AParams = nil then
     Exit(True);
   for i := 0 to AParams.Count - 1 do
     if (AParams.Strings[i] = '') or (AParams.Objects[i] <> nil) or
        ((Length(AParams.Strings[i]) >= 3) and
-        (Copy(AParams.Strings[i], 1, 3) = '...')) then
+        (Copy(AParams.Strings[i], 0, 3) = '...')) then
       Exit(False);
   Result := True;
 end;
@@ -636,7 +634,7 @@ end;
 
 procedure CollectVarNamesFromStmt(AStmt: TFloriaJSStmtNode; ANames: TStringList);
 var
-  i, j: Integer;
+  i, j: Int32;
   block: TFloriaJSBlockStmt;
   ifStmt: TFloriaJSIfStmt;
   whileStmt: TFloriaJSWhileStmt;
@@ -679,7 +677,7 @@ begin
           end;
         end;
       finally
-        patternNames.Free();
+        patternNames := nil;
       end;
     end;
   end
@@ -748,15 +746,14 @@ type
 
   TFloriaJSDeclarationScope = class
   private
-    FParent: TFloriaJSDeclarationScope;
+    [Unretained] FParent: TFloriaJSDeclarationScope;
     FKind: TFloriaJSScopeKind;
     FLexicalNames: TStringList;
     FAllSubtreeVars: TStringList;
-    FParamNames: TStrings;
+    FParamNames: TStringList;
     FCatchParam: string;
   public
-    constructor Create(AParent: TFloriaJSDeclarationScope; AKind: TFloriaJSScopeKind; AParamNames: TStrings = nil; const ACatchParam: string = '');
-    destructor Destroy(); override;
+    constructor Create(AParent: TFloriaJSDeclarationScope; AKind: TFloriaJSScopeKind; AParamNames: TStringList = nil; const ACatchParam: string = '');
 
     procedure AddLexical(const AName: string);
     procedure AddVar(const AName: string);
@@ -769,7 +766,7 @@ type
     property AllSubtreeVars: TStringList read FAllSubtreeVars;
   end;
 
-constructor TFloriaJSDeclarationScope.Create(AParent: TFloriaJSDeclarationScope; AKind: TFloriaJSScopeKind; AParamNames: TStrings; const ACatchParam: string);
+constructor TFloriaJSDeclarationScope.Create(AParent: TFloriaJSDeclarationScope; AKind: TFloriaJSScopeKind; AParamNames: TStringList; const ACatchParam: string);
 begin
   inherited Create();
   FParent := AParent;
@@ -783,13 +780,6 @@ begin
   FAllSubtreeVars.CaseSensitive := True;
   FParamNames := AParamNames;
   FCatchParam := ACatchParam;
-end;
-
-destructor TFloriaJSDeclarationScope.Destroy();
-begin
-  FAllSubtreeVars.Free();
-  FLexicalNames.Free();
-  inherited Destroy();
 end;
 
 function TFloriaJSDeclarationScope.HasAncestorLexical(const AName: string): Boolean;
@@ -871,7 +861,7 @@ var
   fnDecl: TFloriaJSFunctionDecl;
   childScope: TFloriaJSDeclarationScope;
   declNames: TStringList;
-  i, j, k: Integer;
+  i, j, k: Int32;
 begin
   if AStmt = nil then Exit;
 
@@ -883,7 +873,7 @@ begin
       for i := 0 to blockStmt.GetStatementCount() - 1 do
         ValidateScopeStmt(blockStmt.GetStatement(i), childScope);
     finally
-      childScope.Free();
+      childScope := nil;
     end;
   end
   else if AStmt is TFloriaJSVarStmt then
@@ -909,7 +899,7 @@ begin
         end;
       end;
     finally
-      declNames.Free();
+      declNames := nil;
     end;
   end
   else if AStmt is TFloriaJSFunctionDecl then
@@ -940,7 +930,7 @@ begin
         ValidateScopeStmt(TFloriaJSStmtNode(forStmt.Init), childScope);
         ValidateScopeStmt(forStmt.Body, childScope);
       finally
-        childScope.Free();
+        childScope := nil;
       end;
     end
     else
@@ -960,7 +950,7 @@ begin
         childScope.AddLexical(forInOf.VarName);
         ValidateScopeStmt(forInOf.Body, childScope);
       finally
-        childScope.Free();
+        childScope := nil;
       end;
     end
     else
@@ -982,7 +972,7 @@ begin
           ValidateScopeStmt(switchCase.GetStatement(j), childScope);
       end;
     finally
-      childScope.Free();
+      childScope := nil;
     end;
   end
   else if AStmt is TFloriaJSTryStmt then
@@ -996,7 +986,7 @@ begin
         for i := 0 to tryStmt.CatchBlock.GetStatementCount() - 1 do
           ValidateScopeStmt(tryStmt.CatchBlock.GetStatement(i), childScope);
       finally
-        childScope.Free();
+        childScope := nil;
       end;
     end;
     if tryStmt.FinallyBlock <> nil then
@@ -1034,7 +1024,7 @@ end;
 
 function BlockHasUseStrict(ABlock: TFloriaJSBlockStmt): Boolean;
 var
-  i: Integer;
+  i: Int32;
   stmt: TFloriaJSStmtNode;
 begin
   Result := False;
@@ -1052,7 +1042,7 @@ end;
 
 function ProgramHasUseStrict(AProgram: TFloriaJSProgram): Boolean;
 var
-  i: Integer;
+  i: Int32;
   stmt: TFloriaJSStmtNode;
 begin
   Result := False;
@@ -1070,7 +1060,7 @@ end;
 
 function TFloriaJSCompiler.CompileProgram(AProgram: TFloriaJSProgram): TFloriaJSBytecode;
 var
-  i, count: Integer;
+  i, count: Int32;
   fnNames, varNames: TStringList;
   fnDecl: TFloriaJSFunctionDecl;
   vName: string;
@@ -1099,7 +1089,7 @@ begin
     for i := 0 to count - 1 do
       ValidateScopeStmt(AProgram.GetStatement(i), rootScope);
   finally
-    rootScope.Free();
+    rootScope := nil;
   end;
 
   fnNames := TStringList.Create();
@@ -1107,8 +1097,8 @@ begin
   try
     for i := 0 to count - 1 do
     begin
-      { `export function f() {}` hoists like a plain declaration; its binding is
-        the local name, and the export list is metadata. }
+      // `export function f() {}` hoists like a plain declaration; its binding is
+      // the local name, and the export list is metadata.
       if AProgram.GetStatement(i) is TFloriaJSExportDecl then
       begin
         if TFloriaJSExportDecl(AProgram.GetStatement(i)).Declaration
@@ -1149,10 +1139,10 @@ begin
           FBytecode.Emit(opDeclareVar, FBytecode.AddStringConstant(vName));
       end;
     finally
-      varNames.Free();
+      varNames := nil;
     end;
   finally
-    fnNames.Free();
+    fnNames := nil;
   end;
 
   { Top-level let/const bindings are in the global/function lexical
@@ -1222,7 +1212,7 @@ function TFloriaJSCompiler.CompileFunctionBody(const AName: string; AParams: TSt
 var
   compiler: TFloriaJSCompiler;
   subCode: TFloriaJSBytecode;
-  i: Integer;
+  i: Int32;
   pName, vName: string;
   fnNames, varNames: TStringList;
   fnDecl: TFloriaJSFunctionDecl;
@@ -1242,7 +1232,7 @@ begin
      BlockHasUseStrict(TFloriaJSBlockStmt(ABody)) and (AParams <> nil) then
     for i := 0 to AParams.Count - 1 do
       if (AParams.Objects[i] <> nil) or
-         ((Length(AParams[i]) >= 3) and (Copy(AParams[i], 1, 3) = '...')) then
+         ((Length(AParams[i]) >= 3) and (Copy(AParams[i], 0, 3) = '...')) then
         raise EFloriaJSCompileError.Create(
           'SyntaxError: Illegal ''use strict'' directive in function with non-simple parameter list');
 
@@ -1263,7 +1253,7 @@ begin
         seenParams.Add(pName);
       end;
     finally
-      seenParams.Free();
+      seenParams := nil;
     end;
   end;
 
@@ -1278,7 +1268,7 @@ begin
     else
       ValidateScopeStmt(ABody, rootScope);
   finally
-    rootScope.Free();
+    rootScope := nil;
   end;
 
   compiler := TFloriaJSCompiler.Create();
@@ -1371,10 +1361,10 @@ begin
               compiler.FBytecode.Emit(opDeclareVar, compiler.FBytecode.AddStringConstant(vName));
           end;
       finally
-        varNames.Free();
+        varNames := nil;
       end;
     finally
-      fnNames.Free();
+      fnNames := nil;
     end;
 
     if ABody is TFloriaJSBlockStmt then
@@ -1392,7 +1382,7 @@ begin
     subCode.Emit(opReturn);
     Result := subCode;
   finally
-    compiler.Free();
+    compiler := nil;
   end;
 end;
 
@@ -1539,7 +1529,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileIdentifierExpr(AIdent: TFloriaJSIdentifierExpr);
 var
-  locIdx: Integer;
+  locIdx: Int32;
 begin
   if FIsStrictMode and
      ((AIdent.Name = 'implements') or (AIdent.Name = 'interface') or
@@ -1553,9 +1543,9 @@ begin
   if AIdent.Name = 'undefined' then
     FBytecode.Emit(opUndefined, 0, AIdent.Line)
   else if AIdent.Name = 'NaN' then
-    FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(NaN)), AIdent.Line)
+    FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(JSNaN())), AIdent.Line)
   else if AIdent.Name = 'Infinity' then
-    FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(Infinity)), AIdent.Line)
+    FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(JSInfinity())), AIdent.Line)
   else if IsSlotName(AIdent.Name) then
   begin
     locIdx := SlotIndex(AIdent.Name);
@@ -1573,7 +1563,7 @@ var
   member: TFloriaJSMemberExpr;
   ident: TFloriaJSIdentifierExpr;
   targetNode: TFloriaJSExprNode;
-  locIdx, nameIdx, tmpLoc: Integer;
+  locIdx, nameIdx, tmpLoc: Int32;
 begin
   { Parentheses are transparent for references: (a)++ and delete (a.b)
     must target the same binding/property as a++ and delete a.b. }
@@ -1610,9 +1600,9 @@ begin
           if ident.Name = 'undefined' then
             FBytecode.Emit(opUndefined, 0, ident.Line)
           else if ident.Name = 'NaN' then
-            FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(NaN)), ident.Line)
+            FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(JSNaN())), ident.Line)
           else if ident.Name = 'Infinity' then
-            FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(Infinity)), ident.Line)
+            FBytecode.Emit(opConst, FBytecode.AddConstant(JSMakeNumber(JSInfinity())), ident.Line)
           else if IsSlotName(ident.Name) then
           begin
             locIdx := SlotIndex(ident.Name);
@@ -1843,7 +1833,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileBinaryExpr(ABin: TFloriaJSBinaryExpr);
 var
-  jumpIdx: Integer;
+  jumpIdx: Int32;
 begin
   // Short-circuit logicals
   if ABin.Op = tkAnd then
@@ -1886,7 +1876,7 @@ begin
     evaluated. }
   if (ABin.Op = tkIn) and (ABin.Left is TFloriaJSIdentifierExpr) and
      (Length(TFloriaJSIdentifierExpr(ABin.Left).Name) > 0) and
-     (TFloriaJSIdentifierExpr(ABin.Left).Name[1] = '#') then
+     (TFloriaJSIdentifierExpr(ABin.Left).Name[0] = Ord('#')) then
   begin
     CompileExpr(ABin.Right);
     FBytecode.Emit(opPrivateIn, FBytecode.AddStringConstant(
@@ -1929,7 +1919,7 @@ var
   targetNode: TFloriaJSExprNode;
   ident: TFloriaJSIdentifierExpr;
   member: TFloriaJSMemberExpr;
-  locIdx, nameIdx, jumpSkip, jumpDone: Integer;
+  locIdx, nameIdx, jumpSkip, jumpDone: Int32;
 begin
   targetNode := AAssign.Target;
   while targetNode is TFloriaJSGroupExpr do
@@ -2197,7 +2187,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileConditionalExpr(ACond: TFloriaJSConditionalExpr);
 var
-  elseJump, endJump: Integer;
+  elseJump, endJump: Int32;
 begin
   CompileExpr(ACond.Condition);
   elseJump := FBytecode.Emit(opJumpIfFalse, 0, ACond.Line);
@@ -2252,7 +2242,7 @@ end;
 procedure TFloriaJSCompiler.CompileCallArgsAndInvoke(ACall: TFloriaJSCallExpr; ADirectEval: Boolean);
 var
   arg: TFloriaJSExprNode;
-  i, count: Integer;
+  i, count: Int32;
   hasSpread: Boolean;
 begin
   count := ACall.GetArgumentCount();
@@ -2380,10 +2370,10 @@ procedure TFloriaJSCompiler.CompileOptionalChain(AExpr: TFloriaJSExprNode);
 var
   curr, baseExpr: TFloriaJSExprNode;
   rawLinks, links: array of TChainLink;
-  rawCount, i, linkIdx: Integer;
-  exitJumps, exit2PopJumps: array of Integer;
-  exitCount, exit2PopCount: Integer;
-  jumpDone, exitIP, exit2PopIP, propConst: Integer;
+  rawCount, i, linkIdx: Int32;
+  exitJumps, exit2PopJumps: array of Int32;
+  exitCount, exit2PopCount: Int32;
+  jumpDone, exitIP, exit2PopIP, propConst: Int32;
   callNode: TFloriaJSCallExpr;
 begin
   curr := AExpr;
@@ -2554,7 +2544,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileObjectExpr(AObj: TFloriaJSObjectExpr);
 var
-  i, count, tmpLoc: Integer;
+  i, count, tmpLoc: Int32;
   propName: string;
 begin
   FBytecode.Emit(opNewObject, 0, AObj.Line);
@@ -2632,7 +2622,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileArrayExpr(AArr: TFloriaJSArrayExpr);
 var
-  i, count: Integer;
+  i, count: Int32;
   hasSpread: Boolean;
 begin
   count := AArr.GetElementCount();
@@ -2691,7 +2681,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileParametersPrologue(AParams: TStringList);
 var
-  i, nameIdx, skipJump: Integer;
+  i, nameIdx, skipJump: Int32;
   pName: string;
   defExpr, paramObj: TFloriaJSExprNode;
 begin
@@ -2739,33 +2729,33 @@ begin
 end;
 
 
-{ `class Name [extends Base] { ... }`
+// `class Name [extends Base] { ... }`
+//
+// Lowered to an ordinary constructor function plus prototype wiring, which is
+// exactly what ECMAScript's class semantics are defined in terms of:
+//
+//   - The constructor function is the class. Without a `constructor` method an
+//     implicit one forwards to the base (or does nothing).
+//   - Instance methods are installed on `Name.prototype` as **non-enumerable**
+//     properties, so `for…in` and `Object.keys` skip them.
+//   - `static` members are installed on the function itself.
+//   - `extends Base` sets `Name.prototype`'s prototype to `Base.prototype` and
+//     the function's own prototype to `Base`, which is what makes `instanceof`
+//     work for both the instance and the class.
+//
+// `super` is bound as a hidden local: the base constructor inside the derived
+// constructor, and the base prototype inside instance methods. `super(...)` then
+// compiles as an ordinary call through it.
 
-  Lowered to an ordinary constructor function plus prototype wiring, which is
-  exactly what ECMAScript's class semantics are defined in terms of:
-
-    - The constructor function is the class. Without a `constructor` method an
-      implicit one forwards to the base (or does nothing).
-    - Instance methods are installed on `Name.prototype` as **non-enumerable**
-      properties, so `for…in` and `Object.keys` skip them.
-    - `static` members are installed on the function itself.
-    - `extends Base` sets `Name.prototype`'s prototype to `Base.prototype` and
-      the function's own prototype to `Base`, which is what makes `instanceof`
-      work for both the instance and the class.
-
-  `super` is bound as a hidden local: the base constructor inside the derived
-  constructor, and the base prototype inside instance methods. `super(...)` then
-  compiles as an ordinary call through it. }
-
-{ `tag`a${b}c`` lowers to `tag(strings, b)`, where `strings` is an array of the
-  cooked parts carrying a `raw` array of the raw text. The tag is invoked with
-  `undefined` as the receiver, as ECMAScript specifies for a plain call. }
+// `tag`a${b}c`` lowers to `tag(strings, b)`, where `strings` is an array of the
+// cooked parts carrying a `raw` array of the raw text. The tag is invoked with
+// `undefined` as the receiver, as ECMAScript specifies for a plain call.
 
 { `yield* iterable` — iterate the operand and yield each value in turn, so the
   delegation is observationally the same as yielding them one by one. }
-procedure TFloriaJSCompiler.CompileYieldStar(AIterable: TFloriaJSExprNode; ALine: Integer);
+procedure TFloriaJSCompiler.CompileYieldStar(AIterable: TFloriaJSExprNode; ALine: Int32);
 var
-  iterLoc, sentLoc, nextLoc, loopStart, exitJump, doneJump: Integer;
+  iterLoc, sentLoc, nextLoc, loopStart, exitJump, doneJump: Int32;
 begin
   iterLoc := FBytecode.AddNewLocal('$yieldstar');
 
@@ -2832,7 +2822,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileTaggedTemplate(ATmpl: TFloriaJSTaggedTemplateExpr);
 var
-  i, count, rawLoc, strLoc: Integer;
+  i, count, rawLoc, strLoc: Int32;
 begin
   { Build the strings array and its `raw` companion in locals so both survive
     while the arguments are evaluated. }
@@ -2865,10 +2855,10 @@ begin
   FBytecode.Emit(opCall, count + 1, ATmpl.Line);
 end;
 
-{ An anonymous function or class in `export default` position is named
-  `default`, per SetFunctionName in the export semantics. A parenthesised
-  expression is unwrapped first, because `export default (function() {})` is an
-  anonymous function definition too. }
+// An anonymous function or class in `export default` position is named
+// `default`, per SetFunctionName in the export semantics. A parenthesised
+// expression is unwrapped first, because `export default (function() {})` is an
+// anonymous function definition too.
 procedure TFloriaJSCompiler.InferDefaultExportName(AExpr: TFloriaJSExprNode);
 var
   inner: TFloriaJSExprNode;
@@ -2894,7 +2884,7 @@ end;
 procedure BuildFieldInitializers(ACls: TFloriaJSClassNode;
   const ABrand: string; AIncludeStatic: Boolean; AInto: TFloriaJSBlockStmt);
 var
-  i: Integer;
+  i: Int32;
   member: TFloriaJSClassMember;
   target, init, keyExpr: TFloriaJSExprNode;
   stmt: TFloriaJSStmtNode;
@@ -3020,10 +3010,10 @@ end;
 { A static field: `Cls.name = value`. A private one goes to the private table of
   the constructor function, so it is still invisible to string access. }
 procedure TFloriaJSCompiler.CompileStaticField(AMember: TFloriaJSClassMember;
-  AClsLoc, AMemberIndex: Integer);
+  AClsLoc, AMemberIndex: Int32);
 var
   init: TFloriaJSExprNode;
-  keyIdx: Integer;
+  keyIdx: Int32;
 begin
   { An accessor's initializer stores into the hidden slot on the class. A
     private accessor's private name is itself that slot. }
@@ -3080,7 +3070,7 @@ end;
 { A static block: an immediately-invoked function body. The block's own
   function scope is what gives its `var`/`let` declarations a private home. }
 procedure TFloriaJSCompiler.CompileStaticBlock(AMember: TFloriaJSClassMember;
-  AClsLoc: Integer);
+  AClsLoc: Int32);
 var
   blockFn: TFloriaJSFunctionExpr;
 begin
@@ -3101,7 +3091,7 @@ procedure TFloriaJSCompiler.SpliceFieldInitializers(
   ACtor: TFloriaJSFunctionExpr; AFields: TFloriaJSBlockStmt; ADerived: Boolean);
 var
   body: TFloriaJSBlockStmt;
-  i, insertAt: Integer;
+  i, insertAt: Int32;
 begin
   if (ACtor = nil) or (AFields = nil) or (AFields.GetStatementCount() = 0) then
     Exit;
@@ -3128,14 +3118,13 @@ begin
   { The statements now belong to the constructor body, which frees them. The
     field block is a scratch list and gives up its pointers without freeing. }
   AFields.Statements.Clear();
-  AFields.Statements.Capacity := 0;
 end;
 
 { Builds the getter or setter an `accessor x` field installs. The body reads or
   writes the hidden slot on `this`, which is what the proposal's backing field
   does. }
 function BuildAccessorFunction(const AName: string; AIsSetter: Boolean;
-  ALine, ACol: Integer): TFloriaJSFunctionExpr;
+  ALine, ACol: Int32): TFloriaJSFunctionExpr;
 var
   body: TFloriaJSBlockStmt;
   target: TFloriaJSExprNode;
@@ -3167,7 +3156,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileClassExpr(ACls: TFloriaJSClassNode);
 var
-  i, clsLoc, protoLoc, superLoc, nameIdx, memberCount: Integer;
+  i, clsLoc, protoLoc, superLoc, nameIdx, memberCount: Int32;
   member: TFloriaJSClassMember;
   ctorFn: TFloriaJSFunctionExpr;
   fieldBlock: TFloriaJSBlockStmt;
@@ -3219,9 +3208,9 @@ begin
   end;
   FBytecode.Emit(opSetLoc, protoLoc);
 
-  { 3. The constructor. A derived class without an explicit one forwards its
-        arguments to the base, which is what an implicit
-        `constructor(...args) { super(...args) }` does. }
+  // 3. The constructor. A derived class without an explicit one forwards its
+  //    arguments to the base, which is what an implicit
+  //    `constructor(...args) { super(...args) }` does.
   ctorFn := nil;
   for i := 0 to memberCount - 1 do
   begin
@@ -3299,9 +3288,9 @@ begin
       ctorFn := TFloriaJSFunctionExpr.Create(ACls.Name, False, ACls.Line, ACls.Column);
       syntheticBody := TFloriaJSBlockStmt.Create(ACls.Line, ACls.Column);
       try
-        { An implicit derived constructor forwards its arguments to the base,
-          which is `constructor(...args) { super(...args) }`. Without it the
-          base constructor never ran and no base field was initialised. }
+        // An implicit derived constructor forwards its arguments to the base,
+        // which is `constructor(...args) { super(...args) }`. Without it the
+        // base constructor never ran and no base field was initialised.
         if isDerived then
         begin
           superCall := TFloriaJSCallExpr.Create(
@@ -3322,7 +3311,7 @@ begin
           class keeps sole ownership. }
         syntheticBody.Statements.Clear();
       finally
-        ctorFn.Free();
+        ctorFn := nil;
       end;
     end
     else
@@ -3333,7 +3322,7 @@ begin
       CompileFunctionExpr(ctorFn);
     end;
   finally
-    fieldBlock.Free();
+    fieldBlock := nil;
   end;
   FBytecode.Emit(opSetLoc, clsLoc);
 
@@ -3416,7 +3405,7 @@ begin
           FIsMethodCompile := savedMethod;
         end;
       finally
-        accessorFn.Free();
+        accessorFn := nil;
       end;
       if member.Computed then
       begin
@@ -3443,7 +3432,7 @@ begin
           FIsMethodCompile := savedMethod;
         end;
       finally
-        accessorFn.Free();
+        accessorFn := nil;
       end;
       if member.Computed then
       begin
@@ -3565,9 +3554,9 @@ begin
       hasStaticWork := True;
   end;
 
-  { A class declaration's own name is bound before its static elements run, so
-    `class C { static { use(C) } }` can read it. The binding is replaced by the
-    enclosing declaration once the whole class expression has finished. }
+  // A class declaration's own name is bound before its static elements run, so
+  // `class C { static { use(C) } }` can read it. The binding is replaced by the
+  // enclosing declaration once the whole class expression has finished.
   if hasStaticWork and (ACls.Name <> '') then
   begin
     FBytecode.Emit(opLoadLoc, clsLoc);
@@ -3614,7 +3603,7 @@ end;
 procedure TFloriaJSCompiler.CompileFunctionExpr(AFunc: TFloriaJSFunctionExpr);
 var
   subCode: TFloriaJSBytecode;
-  fnIdx: Integer;
+  fnIdx: Int32;
 begin
   { A method's name is a property key, not a binding, so `static` and `get` are
     legal method names even in strict code. }
@@ -3639,7 +3628,7 @@ var
   member: TFloriaJSMemberExpr;
   propValNode, elemNode, valNode: TFloriaJSExprNode;
   propKey: string;
-  nameIdx, i, j, count, skipJump, locIdx, valLoc: Integer;
+  nameIdx, i, j, count, skipJump, locIdx, valLoc: Int32;
   extractedList: TStringList;
 begin
   if APattern = nil then Exit;
@@ -3746,7 +3735,7 @@ begin
         end;
       end;
     finally
-      extractedList.Free();
+      extractedList := nil;
     end;
     FBytecode.Emit(opPop);
   end
@@ -3784,7 +3773,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileVarStmt(AVar: TFloriaJSVarStmt);
 var
-  i, count, nameIdx: Integer;
+  i, count, nameIdx: Int32;
   declName: string;
   declInit: TFloriaJSExprNode;
   declPattern: TFloriaJSExprNode;
@@ -3847,7 +3836,7 @@ end;
 
 function HasBlockScopedDecls(ABlock: TFloriaJSBlockStmt): Boolean;
 var
-  i: Integer;
+  i: Int32;
   stmt: TFloriaJSStmtNode;
 begin
   Result := False;
@@ -3865,7 +3854,7 @@ procedure TFloriaJSCompiler.HoistLexicalDecl(AStmt: TFloriaJSStmtNode);
 var
   varStmt: TFloriaJSVarStmt;
   declNames: TStringList;
-  i, nameIdx: Integer;
+  i, nameIdx: Int32;
 begin
   if not (AStmt is TFloriaJSVarStmt) then
     Exit;
@@ -3893,13 +3882,13 @@ begin
             FBytecode.AddStringConstant(declNames[nameIdx]), varStmt.Line);
     end;
   finally
-    declNames.Free();
+    declNames := nil;
   end;
 end;
 
 procedure TFloriaJSCompiler.CompileBlockStmt(ABlock: TFloriaJSBlockStmt; AHoistFuncs: Boolean = True);
 var
-  i, count: Integer;
+  i, count: Int32;
   needsScope: Boolean;
 begin
   count := ABlock.GetStatementCount();
@@ -3933,7 +3922,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileIfStmt(AIf: TFloriaJSIfStmt);
 var
-  elseJump, endJump: Integer;
+  elseJump, endJump: Int32;
 begin
   { An IfStatement's completion value is undefined when neither branch
     produces a value; it does not preserve the previous statement's value. }
@@ -3961,7 +3950,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileWhileStmt(AWhile: TFloriaJSWhileStmt);
 var
-  loopStart, exitJump: Integer;
+  loopStart, exitJump: Int32;
 begin
   loopStart := FBytecode.CurrentIP();
   PushLoopContext();
@@ -3979,12 +3968,12 @@ end;
 
 procedure TFloriaJSCompiler.CompileForStmt(AFor: TFloriaJSForStmt);
 var
-  i, loopStart, exitJump, contTarget: Integer;
+  i, loopStart, exitJump, contTarget: Int32;
   initVar: TFloriaJSVarStmt;
   hasBlockScopedInit: Boolean;
   copyNames: TStringList;
-  normalExitIP, afterLoopJump, breakCleanupIP: Integer;
-  nameIdx: Integer;
+  normalExitIP, afterLoopJump, breakCleanupIP: Int32;
+  nameIdx: Int32;
 begin
   initVar := nil;
   if (AFor.Init <> nil) and (AFor.Init is TFloriaJSVarStmt) then
@@ -4122,7 +4111,7 @@ begin
       PopLoopContext(FBytecode.CurrentIP());
     end;
   finally
-    copyNames.Free();
+    copyNames := nil;
   end;
 end;
 
@@ -4133,9 +4122,9 @@ end;
   for the next value; when exhausted the opcode jumps past the loop. The value
   is left on the stack as the loop binding, so a `let`/`const` binding can be
   defined from it and a `var` binding stored from it. }
-procedure TFloriaJSCompiler.CompileForOfStmt(AForInOf: TFloriaJSForInOfStmt; AIterLoc: Integer);
+procedure TFloriaJSCompiler.CompileForOfStmt(AForInOf: TFloriaJSForInOfStmt; AIterLoc: Int32);
 var
-  i, nameIdx, loopStart, exitJump, contTarget: Integer;
+  i, nameIdx, loopStart, exitJump, contTarget: Int32;
   isBlockScoped: Boolean;
 begin
   CompileExpr(AForInOf.Iterable);
@@ -4214,9 +4203,9 @@ begin
 end;
 
 procedure TFloriaJSCompiler.CompileForAwaitOfStmt(AForInOf: TFloriaJSForInOfStmt;
-  AIterLoc: Integer);
+  AIterLoc: Int32);
 var
-  i, nameIdx, loopStart, doneJump, doneTarget, afterLoop: Integer;
+  i, nameIdx, loopStart, doneJump, doneTarget, afterLoop: Int32;
   isBlockScoped: Boolean;
 begin
   CompileExpr(AForInOf.Iterable);
@@ -4294,8 +4283,8 @@ end;
 
 procedure TFloriaJSCompiler.CompileForInOfStmt(AForInOf: TFloriaJSForInOfStmt);
 var
-  i, iterLoc, idxLoc, lenLoc, varLoc, nameIdx: Integer;
-  loopStart, exitJump, contTarget: Integer;
+  i, iterLoc, idxLoc, lenLoc, varLoc, nameIdx: Int32;
+  loopStart, exitJump, contTarget: Int32;
   isBlockScoped: Boolean;
 begin
   iterLoc := FBytecode.AddNewLocal('$iter');
@@ -4399,8 +4388,8 @@ end;
 
 procedure TFloriaJSCompiler.CompileSwitchStmt(ASwitch: TFloriaJSSwitchStmt);
 var
-  discLoc, i, s, count, defaultIdx, defaultJump, endJump, clauseIP, endIP: Integer;
-  testJumps: array of Integer;
+  discLoc, i, s, count, defaultIdx, defaultJump, endJump, clauseIP, endIP: Int32;
+  testJumps: array of Int32;
   caseClause: TFloriaJSSwitchCase;
   needsScope: Boolean;
   stmt: TFloriaJSStmtNode;
@@ -4515,7 +4504,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileReturnStmt(ARet: TFloriaJSReturnStmt);
 var
-  k, tmpRet: Integer;
+  k, tmpRet: Int32;
 begin
   if ARet.Argument <> nil then
     CompileExpr(ARet.Argument)
@@ -4547,7 +4536,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileTryStmt(ATry: TFloriaJSTryStmt);
 var
-  tryIdx, endJump, nameIdx, tmpErr: Integer;
+  tryIdx, endJump, nameIdx, tmpErr: Int32;
 begin
   if ATry.CatchBlock <> nil then
   begin
@@ -4634,7 +4623,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileBreakStmt(ABreak: TFloriaJSBreakStmt);
 var
-  jumpIdx, targetDepth, i, k: Integer;
+  jumpIdx, targetDepth, i, k: Int32;
 begin
   targetDepth := -1;
   if ABreak.LabelName <> '' then
@@ -4678,7 +4667,7 @@ end;
 
 procedure TFloriaJSCompiler.CompileContinueStmt(AContinue: TFloriaJSContinueStmt);
 var
-  jumpIdx, targetDepth, i, k: Integer;
+  jumpIdx, targetDepth, i, k: Int32;
 begin
   targetDepth := -1;
   if AContinue.LabelName <> '' then
@@ -4728,7 +4717,7 @@ end;
 procedure TFloriaJSCompiler.CompileFunctionDecl(AFuncDecl: TFloriaJSFunctionDecl);
 var
   subCode: TFloriaJSBytecode;
-  fnIdx, nameIdx: Integer;
+  fnIdx, nameIdx: Int32;
 begin
   CheckStrictRestrictedName(AFuncDecl.Name, FIsStrictMode);
   subCode := CompileFunctionBody(AFuncDecl.Name, AFuncDecl.Parameters, AFuncDecl.Body, AFuncDecl.IsAsync, False, FIsStrictMode, AFuncDecl.IsAsync and AFuncDecl.IsGenerator);
