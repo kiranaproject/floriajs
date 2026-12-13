@@ -10,18 +10,21 @@
     <outputDirectory>target</outputDirectory>
   </build>
 
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <test>
     <testSource>TestRunner.pas</testSource>
-    <frameworkOptions>
-      <option>--all --format=plain</option>
-    </frameworkOptions>
   </test>
 
   <profiles>
     <profile>
       <id>pic</id>
       <compilerOptions>
-        <option>-Cg</option>
       </compilerOptions>
     </profile>
   </profiles>

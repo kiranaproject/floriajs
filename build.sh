@@ -11,17 +11,20 @@ fi
 TARGET="${1:-compile}"
 
 case "${TARGET}" in
-  compile)
-    echo "==> Checking floriajs library with Blaise..."
+  compile|blaise)
+    echo "==> Compiling floriajs with Blaise..."
     shift 1 || true
-    "${BLAISE}" --check --unit-path src/main/pascal --source src/main/pascal/floriajs.pas "$@"
+    pasbuild compile --compiler "${BLAISE}" "$@"
     ;;
   test)
     echo "==> Building and running floriajs tests with Blaise..."
     shift 1 || true
-    mkdir -p target/units
-    "${BLAISE}" --unit-cache target/units --unit-path src/main/pascal --source src/test/pascal/TestRunner.pas --output target/TestRunner
-    ./target/TestRunner "$@"
+    pasbuild test --compiler "${BLAISE}" "$@"
+    ;;
+  install)
+    echo "==> Installing floriajs to local Pasbuild repository..."
+    shift 1 || true
+    pasbuild install --compiler "${BLAISE}" "$@"
     ;;
   examples)
     echo "==> Building floriajs examples..."
@@ -29,11 +32,11 @@ case "${TARGET}" in
     ./examples/build_examples.sh "$@"
     ;;
   clean)
-    rm -rf target
+    pasbuild clean
     rm -f examples/hello_floriajs examples/parse_ftml_demo examples/reactive_ftml_demo
     ;;
   *)
-    echo "Usage: $0 [compile|test|examples|clean]"
+    echo "Usage: $0 [compile|blaise|test|install|examples|clean]"
     exit 1
     ;;
 esac
