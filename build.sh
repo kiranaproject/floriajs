@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build script for floriajs supporting compile, test, examples, and clean with Blaise
+# Build script for floriajs supporting compile, test, examples, install, and clean with Blaise
 
-BLAISE="${BLAISE:-blaise}"
-if ! command -v "${BLAISE}" >/dev/null 2>&1 && [ -x "${HOME}/.local/bin/blaise" ]; then
+if [ -n "${BLAISE:-}" ] && command -v "${BLAISE}" >/dev/null 2>&1; then
+  BLAISE="$(command -v "${BLAISE}")"
+elif command -v blaise >/dev/null 2>&1; then
+  BLAISE="$(command -v blaise)"
+elif [ -x "${HOME}/.local/bin/blaise" ]; then
   BLAISE="${HOME}/.local/bin/blaise"
+else
+  echo "Error: Blaise compiler binary not found in PATH or ~/.local/bin/blaise" >&2
+  exit 1
 fi
 
 TARGET="${1:-compile}"
