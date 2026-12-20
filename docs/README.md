@@ -35,7 +35,7 @@ the quick-start example live in the top-level [README](../README.md).
 
 ## Status at a glance
 
-floriajs is at **0.2.1**. It implements a practical, embedded subset of
+floriajs is at **0.2.2**. It implements a practical, embedded subset of
 JavaScript rather than full ECMAScript conformance.
 
 Implemented and covered by the test suite:
