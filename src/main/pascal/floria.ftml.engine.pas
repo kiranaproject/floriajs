@@ -420,6 +420,16 @@ begin
   FDirectoryLister := ALister;
 end;
 
+function IsAbsoluteFilePath(const APath: string): Boolean;
+begin
+  Result := False;
+  if Length(APath) = 0 then Exit;
+  if (APath[0] = Ord('/')) or (APath[0] = Ord('\')) then
+    Exit(True);
+  if (Length(APath) >= 2) and (APath[1] = Ord(':')) then
+    Exit(True);
+end;
+
 function TFloriaFTMLEngine.ResolveResource(const ASpecifier, AReferrer: string;
   out ASource, AResolvedName: string): Boolean;
 var
@@ -447,7 +457,7 @@ begin
   if baseDir = '' then
     baseDir := IncludeTrailingPathDelimiter(GetCurrentDir());
 
-  if (Length(ASpecifier) > 0) and (ASpecifier[0] = Ord('/')) then
+  if IsAbsoluteFilePath(ASpecifier) then
     cand := ExpandFileName(ASpecifier)
   else
     cand := ExpandFileName(IncludeTrailingPathDelimiter(baseDir) + ASpecifier);
@@ -501,7 +511,7 @@ begin
   if baseDir = '' then
     baseDir := IncludeTrailingPathDelimiter(GetCurrentDir());
 
-  if (Length(ASpecifier) > 0) and (ASpecifier[0] = Ord('/')) then
+  if IsAbsoluteFilePath(ASpecifier) then
     dirPath := ExpandFileName(ASpecifier)
   else
     dirPath := ExpandFileName(IncludeTrailingPathDelimiter(baseDir) + ASpecifier);
