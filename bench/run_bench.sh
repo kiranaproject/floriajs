@@ -9,7 +9,17 @@
 # the same machine, not to compare across machines.
 set -euo pipefail
 
-FPC="${FPC:-/home/afumi/fpcup/files/fpc/bin/x86_64-linux/fpc}"
+if [ -n "${BLAISE:-}" ] && command -v "${BLAISE}" >/dev/null 2>&1; then
+  BLAISE="$(command -v "${BLAISE}")"
+elif command -v blaise >/dev/null 2>&1; then
+  BLAISE="$(command -v blaise)"
+elif [ -x "${HOME}/.local/bin/blaise" ]; then
+  BLAISE="${HOME}/.local/bin/blaise"
+else
+  echo "Error: Blaise compiler binary not found in PATH or ~/.local/bin/blaise" >&2
+  exit 1
+fi
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 BUILD="$(mktemp -d)"
@@ -26,9 +36,8 @@ done
 
 echo "Building benchmarks..."
 for prog in bench_js; do
-  "$FPC" -Mobjfpc -Sh -O2 -FU"$BUILD" \
-    -Fu"$REPO/src/main/pascal" -Fu"$HERE" -FE"$BUILD" \
-    "$HERE/$prog.pas" >/dev/null
+  "$BLAISE" --unit-cache "$BUILD" --unit-path "$REPO/src/main/pascal" \
+    --unit-path "$HERE" --source "$HERE/$prog.pas" --output "$BUILD/$prog" >/dev/null
 done
 
 OUT="$BUILD/results.tsv"

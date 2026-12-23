@@ -4,7 +4,7 @@
 {                                                                          }
 {   Summarises a series of timing samples. A single sample is not enough:  }
 {   the interesting number is the spread, because an optimisation that     }
-{   helps the median but widens the tail is usually a regression for a UI  }
+{   helps the median but widens the tail is usually a regression for a     }
 {   runtime that must hold a frame budget.                                 }
 {                                                                          }
 {   Copyright (c) 2026 Dio Affriza                                         }
@@ -13,8 +13,6 @@
 { ************************************************************************** }
 
 unit floria.bench.stats;
-
-{$mode objfpc}{$H+}
 
 interface
 
@@ -28,25 +26,25 @@ type
   TBenchSummary = record
     Name: string;
     { Batch size: how many times the workload ran inside one timed sample. }
-    Iterations: Integer;
+    Iterations: Int32;
     { Logical operations inside one run of the workload, so that the per-op
       figure is comparable between workloads of different sizes. }
-    OpsPerRun: Integer;
-    Samples: Integer;
+    OpsPerRun: Int32;
+    Samples: Int32;
     Min, Max: Int64;
-    Mean: Double;
-    Median: Double;
-    P95: Double;
-    StdDev: Double;
+    Mean: Float64;
+    Median: Float64;
+    P95: Float64;
+    StdDev: Float64;
     TotalMicros: Int64;
   end;
 
 { Sorts a copy of the samples and fills in the summary fields. }
 function Summarise(const AName: string; ASamples: TInt64Array;
-  AIterations: Integer; AOpsPerRun: Integer = 1): TBenchSummary;
+  AIterations: Int32; AOpsPerRun: Int32 = 1): TBenchSummary;
 
 { Microseconds per iteration, which is the comparable figure across benchmarks. }
-function MicrosPerOp(const ASummary: TBenchSummary): Double;
+function MicrosPerOp(const ASummary: TBenchSummary): Float64;
 
 { Formats one summary as an aligned table row. }
 function FormatSummary(const ASummary: TBenchSummary): string;
@@ -60,7 +58,7 @@ implementation
   is clearer than pulling in a generic sort and costs nothing measurable. }
 procedure SortInt64(var AValues: TInt64Array);
 var
-  i, j: Integer;
+  i, j: Int32;
   key: Int64;
 begin
   for i := 1 to High(AValues) do
@@ -77,29 +75,35 @@ begin
 end;
 
 function Summarise(const AName: string; ASamples: TInt64Array;
-  AIterations: Integer; AOpsPerRun: Integer = 1): TBenchSummary;
+  AIterations: Int32; AOpsPerRun: Int32 = 1): TBenchSummary;
 var
-  i, n: Integer;
+  i, n: Int32;
   sorted: TInt64Array;
-  sum, sqSum: Double;
-  mean: Double;
+  sum, sqSum, diff: Float64;
+  mean: Float64;
 begin
-  Result := Default(TBenchSummary);
   Result.Name := AName;
   Result.Iterations := AIterations;
   if AOpsPerRun < 1 then AOpsPerRun := 1;
   Result.OpsPerRun := AOpsPerRun;
   n := Length(ASamples);
   Result.Samples := n;
+  Result.Min := 0;
+  Result.Max := 0;
+  Result.Mean := 0.0;
+  Result.Median := 0.0;
+  Result.P95 := 0.0;
+  Result.StdDev := 0.0;
+  Result.TotalMicros := 0;
   if n = 0 then Exit;
 
-  sorted := Copy(ASamples);
+  sorted := Copy(ASamples, 0, n);
   SortInt64(sorted);
 
   Result.Min := sorted[0];
   Result.Max := sorted[n - 1];
 
-  sum := 0;
+  sum := 0.0;
   for i := 0 to n - 1 do
   begin
     sum := sum + sorted[i];
@@ -108,15 +112,18 @@ begin
   mean := sum / n;
   Result.Mean := mean;
 
-  sqSum := 0;
+  sqSum := 0.0;
   for i := 0 to n - 1 do
-    sqSum := sqSum + Sqr(sorted[i] - mean);
+  begin
+    diff := sorted[i] - mean;
+    sqSum := sqSum + diff * diff;
+  end;
   if n > 1 then
     Result.StdDev := Sqrt(sqSum / (n - 1))
   else
-    Result.StdDev := 0;
+    Result.StdDev := 0.0;
 
-  if Odd(n) then
+  if (n mod 2) <> 0 then
     Result.Median := sorted[n div 2]
   else
     Result.Median := (sorted[n div 2 - 1] + sorted[n div 2]) / 2.0;
@@ -134,9 +141,8 @@ end;
   microbenchmark. Interference from the scheduler, page faults, or a collection
   pass can only ever make a run slower, so the fastest observed run is the
   closest estimate of the work itself. The median is reported alongside for
-  context, but it moves with machine load: two identical runs of a call
-  benchmark differed by 71% in median while their minima agreed. }
-function MicrosPerOp(const ASummary: TBenchSummary): Double;
+  context, but it moves with machine load. }
+function MicrosPerOp(const ASummary: TBenchSummary): Float64;
 var
   total: Int64;
 begin
@@ -144,7 +150,7 @@ begin
   if total > 0 then
     Result := ASummary.Min / total
   else
-    Result := 0;
+    Result := 0.0;
 end;
 
 function SummaryHeader(): string;
@@ -158,14 +164,14 @@ end;
 
 function FormatSummary(const ASummary: TBenchSummary): string;
 var
-  perOp: Double;
-  opsPerSec: Double;
+  perOp: Float64;
+  opsPerSec: Float64;
 begin
   perOp := MicrosPerOp(ASummary);
-  if perOp > 0 then
+  if perOp > 0.0 then
     opsPerSec := 1000000.0 / perOp
   else
-    opsPerSec := 0;
+    opsPerSec := 0.0;
   Result := Format('%-30s %8d %11.3f %11.3f %11.4f %13.0f',
     [ASummary.Name, ASummary.Iterations, ASummary.Median / 1000.0,
      ASummary.P95 / 1000.0, perOp, opsPerSec]);

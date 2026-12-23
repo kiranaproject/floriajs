@@ -3,7 +3,8 @@
 {   Floria JS — Benchmark Clock                                            }
 {                                                                          }
 {   A monotonic microsecond clock for the benchmark suite. Wall-clock time  }
-{   is unsuitable because it can jump; CLOCK_MONOTONIC cannot.             }
+{   is unsuitable because it can jump; InstantNow() uses the monotonic     }
+{   system clock.                                                          }
 {                                                                          }
 {   Copyright (c) 2026 Dio Affriza                                         }
 {   SPDX-License-Identifier: MPL-2.0                                       }
@@ -11,8 +12,6 @@
 { ************************************************************************** }
 
 unit floria.bench.clock;
-
-{$mode objfpc}{$H+}
 
 interface
 
@@ -30,15 +29,11 @@ function BenchElapsedMicros(AStart: Int64): Int64;
 implementation
 
 uses
-  Unix, BaseUnix, Linux;
+  DateUtils;
 
 function BenchNowMicros(): Int64;
-var
-  ts: Timespec;
 begin
-  if clock_gettime(CLOCK_MONOTONIC, @ts) <> 0 then
-    Exit(0);
-  Result := Int64(ts.tv_sec) * 1000000 + Int64(ts.tv_nsec) div 1000;
+  Result := InstantNow().Nanoseconds div 1000;
 end;
 
 function BenchElapsedMicros(AStart: Int64): Int64;
