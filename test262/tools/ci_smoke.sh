@@ -321,6 +321,19 @@ python3 "$TEST262/tools/run_test262.py" \
   --baseline "$TEST262/baselines/phase10-weak-collections.json" \
   --fail-on-regression >/dev/null
 
+echo "== Reviewed upstream class-elements corpus =="
+python3 "$TEST262/tools/run_test262.py" \
+  --root "$ROOT" \
+  --host "$HOST" \
+  --timeout 10 \
+  --jobs "$JOBS" \
+  --max-duration "$MAX_DURATION" \
+  --list "$TEST262/config/class-elements-tests.txt" \
+  --report "$RESULTS/class-elements-report.json" \
+  --output "$RESULTS/class-elements.jsonl" \
+  --baseline "$TEST262/baselines/phase10-class-elements.json" \
+  --fail-on-regression >/dev/null
+
 echo "== Reviewed upstream module-record corpus =="
 python3 "$TEST262/tools/run_test262.py" \
   --root "$ROOT" \

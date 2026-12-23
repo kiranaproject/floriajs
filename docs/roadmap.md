@@ -17,7 +17,7 @@ Last refreshed 2026-12-23 (post-Blaise migration):
   outside `floriajs`).
 - Runtime: bytecode VM only. The AST tree-walker is removed.
 - Pipeline: lexer → parser → AST → compiler → `TFloriaJSBytecode` → `TFloriaJSVM`.
-- Test suite: **266 tests pass** with `./build.sh test` (`blaise.testing`).
+- Test suite: **267 tests pass** with `./build.sh test` (`blaise.testing`).
 - Benchmark suite: **13 workloads** with a checked-in Blaise baseline
   (`bench/baseline.txt`); `--check` guards a 20% regression.
 - Node comparison: **13 file-based workloads**, geometric mean **17.1x** Node
@@ -29,7 +29,7 @@ Last refreshed 2026-12-23 (post-Blaise migration):
 - Unit count: 28 units.
 - Documentation claims: **164 checked, 0 failing** with
   `bash scratch/run_docclaims.sh`.
-- Test262 suite: **3,994 records pass** across 23 curated and focused corpora.
+- Test262 suite: **5,661 records pass** across 24 curated and focused corpora.
 
 Do not treat “tests pass” as “ECMAScript-compliant”. Several defects below are
 currently untested because the existing tests assert only the happy path.
@@ -1720,8 +1720,8 @@ of the tree-walking interpreter and external FTML bindings:
 - [x] Remove dead pre-ARC boilerplate (`pic` profile, no-op `TFloriaJSBytecode.Retain`/`Release`, stale FPC/FTML/removed-API docs).
 
 ### Phase 2 — Class-Elements Test262 Coverage and Fixes
-- [ ] Add focused `class-elements` Test262 corpus and re-check `module-code` and `Function.prototype.toString`.
-- [ ] Fix discovered class-elements bugs (fields, private names, static blocks, auto-accessors, computed keys, `new.target`) with regression tests.
+- [x] Add focused `class-elements` Test262 corpus (`1,615` records) and re-check `module-code` (`550` records) and `Function.prototype.toString` (`122` records).
+- [x] Fix discovered class-elements bugs (private methods/accessors isolation & init order, nested private scoping, `ToPropertyKey` on computed keys, enumerable static/symbol fields, optional-chaining private access, `\u{...}` / UTF-8 identifier escapes, `constructor` field early error) with regression tests.
 
 ### Phase 3 — Runtime Hygiene, Multi-Context Isolation, and Resource Limits
 - [ ] Eliminate shared unit globals (`GLogOutput`, `GSharedStdLibHeap`, `GNumberPrototype`, bound/scoped `GShapeTransitions`).

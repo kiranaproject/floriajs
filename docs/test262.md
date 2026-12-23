@@ -582,12 +582,11 @@ source with newlines before the closing punctuation, the host report sanitises
 invalid UTF-8, and the regex engine translates `\uXXXX` escapes to TRegExpr's
 `\x{...}` form where it can.
 
-Focused corpus: `config/function-tostring-tests.txt` — **72 records, all pass**.
-The corpus is the passing subset. Excluded tests need computed class members,
-class fields, private methods, async/generator methods, the `AsyncFunction` and
-`GeneratorFunction` constructors, Unicode escapes in identifiers, the
-`@@match` protocol on `RegExp`, or the Unicode regexes in
-`nativeFunctionMatcher.js`.
+Focused corpus: `config/function-tostring-tests.txt` — **122 records, all pass**
+(expanded after class-elements fixes: class methods, getters/setters,
+async/generator class methods, and private class methods).
+Excluded tests need the `AsyncFunction` and `GeneratorFunction` constructors,
+Unicode escapes in identifiers, or the Unicode regexes in `nativeFunctionMatcher.js`.
 
 Validation: **285 FPCUnit tests**, **150 documentation claims**, curated corpus
 **354 records — 354 pass**, extended diagnostic **3446 records — 3446 pass**.
@@ -675,16 +674,24 @@ Modules are no longer lowered by a Python bundler; the engine implements them:
 - The diagnostic host supplies a loader for relative paths plus JSON and text
   modules.
 
-Focused corpus: `config/module-record-tests.txt` — **548 records, all pass**.
+Focused corpus: `config/module-record-tests.txt` — **550 records, all pass**.
 The corpus is the passing subset of `language/module-code` (599 records). The
-51 remaining failures depend on class fields, private names, source-phase
-imports, or top-level-await tick ordering rather than on the module machinery.
+49 remaining failures depend on source-phase imports, top-level-await tick
+ordering, or unpaired surrogate escapes rather than on the module machinery.
 Module-native work is complete: linking, resolution-phase errors, module early
 errors, live bindings, and the namespace exotic object all behave as the
 specification requires.
 
-Validation: **266 Blaise tests** (following removal of old interpreter and FTML suites), **164 documentation claims**, curated corpus
-**354 records — 354 pass**, extended diagnostic and focused corpora **3,994 records total — 3,994 pass**.
+## Class elements
+
+Class fields, private methods and accessors, static initialization blocks,
+computed keys with `ToPropertyKey`, optional-chaining private access (`?.#f`),
+nested class private scoping, braced Unicode escapes (`\u{...}`), and
+early errors for non-private `constructor` fields pass the focused corpus
+(`config/class-elements-tests.txt` — **1,615 records, all pass**).
+
+Validation: **267 Blaise tests**, **164 documentation claims**, curated corpus
+**354 records — 354 pass**, 24 reviewed corpora **5,661 records total — 5,661 pass**.
 
 ## Next phase
 

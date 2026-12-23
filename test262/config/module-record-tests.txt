@@ -2,8 +2,6 @@
 # namespaces, import.meta, dynamic import, hoisting/TDZ, default-export
 # name inference, resolution-phase errors, module early errors, and the
 # namespace exotic object. Passing subset of language/module-code.
-# Remaining failures need class fields, private names, source-phase
-# imports, or top-level-await tick ordering, all documented separately.
 language/module-code/ambiguous-export-bindings/error-export-from-named-as.js
 language/module-code/ambiguous-export-bindings/error-export-from-named.js
 language/module-code/ambiguous-export-bindings/error-import-named-as.js
@@ -312,11 +310,13 @@ language/module-code/parse-export-empty.js
 language/module-code/private-identifiers-not-empty.js
 language/module-code/privatename-not-valid-earlyerr-module-1.js
 language/module-code/privatename-not-valid-earlyerr-module-2.js
+language/module-code/privatename-not-valid-earlyerr-module-3.js
 language/module-code/privatename-not-valid-earlyerr-module-4.js
 language/module-code/privatename-not-valid-earlyerr-module-5.js
 language/module-code/privatename-not-valid-earlyerr-module-6.js
 language/module-code/privatename-not-valid-earlyerr-module-7.js
 language/module-code/privatename-not-valid-earlyerr-module-8.js
+language/module-code/privatename-valid-no-earlyerr.js
 language/module-code/top-level-await/await-awaits-thenable-not-callable.js
 language/module-code/top-level-await/await-dynamic-import-rejection.js
 language/module-code/top-level-await/await-dynamic-import-resolution.js
