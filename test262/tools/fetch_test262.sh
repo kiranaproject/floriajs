@@ -14,7 +14,7 @@ if [[ ! -d "$ROOT/.git" ]]; then
 fi
 
 mapfile -t PATTERNS < <(
-  python3 - "$TEST262/config/smoke-tests.txt" "$TEST262/config/curated-tests.txt" <<'PY'
+  python3 - "$TEST262"/config/*-tests.txt <<'PY'
 from pathlib import PurePosixPath
 import sys
 

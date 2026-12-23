@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "policyName": "floriajs-diagnostic-subset",
-  "status": "phase-10.10-complete",
+  "status": "post-p3-and-class-elements",
   "upstream": {
     "repository": "https://github.com/tc39/test262.git",
     "revisionFile": "test262-revision.txt",
@@ -48,7 +48,7 @@
       "runVariants": [
         "module"
       ],
-      "reason": "ECMAScript modules are lowered by the diagnostic bundler"
+      "reason": "ECMAScript module records are implemented natively in the engine"
     },
     "async": {
       "action": "run",
@@ -92,7 +92,8 @@
       "compile"
     ],
     "runtimePhase": "runtime",
-    "resolutionReason": "negative resolution expectations are not classified by the diagnostic bundler",
+    "resolutionPhase": "resolution",
+    "resolutionReason": "module link and resolution failures are classified by the engine resolution phase",
     "dontEvaluateMarker": "Test262: This statement should not be evaluated.",
     "unsupportedParseErrorPatterns": [
       "not supported",
@@ -131,11 +132,9 @@
   },
   "knownNonConformances": [
     "tdz-not-applied-to-for-in-of-bindings-or-catch-parameters",
-    "weak-collections-are-not-truly-weak",
     "incomplete-object-to-string-in-some-builtins",
     "atomics-wait-is-single-threaded",
-    "agents-are-cooperative-not-preemptive",
-    "proxy-with-statement-test-incomplete"
+    "agents-are-cooperative-not-preemptive"
   ],
   "outcomes": [
     "pass",

@@ -19,6 +19,13 @@
     </unitPaths>
   </build>
 
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <dependencies>
     <dependency>
       <name>floriajs</name>

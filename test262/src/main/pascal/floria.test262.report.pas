@@ -9,12 +9,10 @@
 
 unit floria.test262.report;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpjson,
+  Classes, SysUtils, StrUtils, Json.Types,
   floria.js.types, floriajs;
 
 type
@@ -25,13 +23,13 @@ type
     Phase: string;
     Reason: string;
     SourceRole: string;
-    SourceIndex: Integer;
+    SourceIndex: Int32;
     SourceName: string;
     ErrorName: string;
     ErrorMessage: string;
     HostExceptionClass: string;
-    Line: Integer;
-    Column: Integer;
+    Line: Int32;
+    Column: Int32;
     ResultType: string;
     ResultString: string;
     LegacyErrorMessage: string;
@@ -42,15 +40,15 @@ type
 procedure InitHostReport(var AReport: THostReport; const AScenarioId,
   AVariant, ATestName: string);
 procedure FailHostReport(var AReport: THostReport; const AOutcome, APhase,
-  AReason, ASourceRole: string; ASourceIndex: Integer; const ASourceName,
-  AErrorName, AMessage, AHostExceptionClass: string; ALine: Integer = 0;
-  AColumn: Integer = 0);
+  AReason, ASourceRole: string; ASourceIndex: Int32; const ASourceName,
+  AErrorName, AMessage, AHostExceptionClass: string; ALine: Int32 = 0;
+  AColumn: Int32 = 0);
 procedure ApplyDiagnostic(var AReport: THostReport;
   const ADiagnostic: TFloriaJSDiagnosticResult; const ASourceRole: string;
-  ASourceIndex: Integer);
+  ASourceIndex: Int32);
 procedure CopyCapturedOutput(var AReport: THostReport;
   const AConsole, APrint: TStringList);
-function HostReportJSON(const AReport: THostReport; ADurationMs: QWord): string;
+function HostReportJSON(const AReport: THostReport; ADurationMs: UInt64): string;
 
 implementation
 
@@ -110,9 +108,9 @@ begin
 end;
 
 procedure FailHostReport(var AReport: THostReport; const AOutcome, APhase,
-  AReason, ASourceRole: string; ASourceIndex: Integer; const ASourceName,
-  AErrorName, AMessage, AHostExceptionClass: string; ALine: Integer = 0;
-  AColumn: Integer = 0);
+  AReason, ASourceRole: string; ASourceIndex: Int32; const ASourceName,
+  AErrorName, AMessage, AHostExceptionClass: string; ALine: Int32 = 0;
+  AColumn: Int32 = 0);
 begin
   AReport.Outcome := AOutcome;
   AReport.Phase := APhase;
@@ -132,7 +130,7 @@ end;
 
 procedure ApplyDiagnostic(var AReport: THostReport;
   const ADiagnostic: TFloriaJSDiagnosticResult; const ASourceRole: string;
-  ASourceIndex: Integer);
+  ASourceIndex: Int32);
 begin
   if ADiagnostic.Result.Success then
   begin
@@ -182,7 +180,7 @@ end;
 procedure CopyCapturedOutput(var AReport: THostReport;
   const AConsole, APrint: TStringList);
 var
-  i: Integer;
+  i: Int32;
 begin
   SetLength(AReport.ConsoleOutput, AConsole.Count);
   for i := 0 to AConsole.Count - 1 do
@@ -194,7 +192,7 @@ end;
 
 function StringArray(const AItems: array of string): TJSONArray;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := TJSONArray.Create();
   for i := 0 to High(AItems) do
@@ -206,19 +204,21 @@ end;
   valid UTF-8 for the Python runner to decode. }
 function SanitizeUTF8(const S: string): string;
 var
-  i, n, k: Integer;
+  i, len, n, k: Int32;
   b: Byte;
   ok: Boolean;
-  cp: LongWord;
+  cp: UInt32;
+  sb: TStringBuilder;
 begin
-  Result := '';
-  i := 1;
-  while i <= Length(S) do
+  sb := TStringBuilder.Create();
+  i := 0;
+  len := Length(S);
+  while i < len do
   begin
     b := Ord(S[i]);
     if b < $80 then
     begin
-      Result := Result + S[i];
+      sb.AppendByte(b);
       Inc(i);
       Continue;
     end;
@@ -227,7 +227,7 @@ begin
     else if (b and $F8) = $F0 then n := 4
     else n := 0;
 
-    ok := (n > 0) and (i + n - 1 <= Length(S));
+    ok := (n > 0) and (i + n <= len);
     if ok then
       for k := 1 to n - 1 do
         if (Ord(S[i + k]) and $C0) <> $80 then
@@ -241,54 +241,55 @@ begin
     end;
     if ok then
     begin
-      Result := Result + Copy(S, i, n);
+      sb.Append(Copy(S, i, n));
       Inc(i, n);
     end
     else
     begin
-      Result := Result + #$EF#$BF#$BD;
+      sb.Append(#$EF#$BF#$BD);
       Inc(i);
     end;
   end;
+  Result := sb.ToString();
 end;
 
-function HostReportJSON(const AReport: THostReport; ADurationMs: QWord): string;
+function HostReportJSON(const AReport: THostReport; ADurationMs: UInt64): string;
 var
-  root, error, legacy: TJSONObject;
+  root, errorObj, legacyObj: TJSONObject;
 begin
   root := TJSONObject.Create();
   try
-    root.Add('schemaVersion', 1);
+    root.Add('schemaVersion', Int64(1));
     root.Add('scenarioId', AReport.ScenarioId);
     root.Add('variant', AReport.Variant);
     root.Add('outcome', AReport.Outcome);
     root.Add('phase', AReport.Phase);
     root.Add('reason', AReport.Reason);
     root.Add('sourceRole', AReport.SourceRole);
-    root.Add('sourceIndex', AReport.SourceIndex);
+    root.Add('sourceIndex', Int64(AReport.SourceIndex));
     root.Add('sourceName', AReport.SourceName);
-    root.Add('durationMs', ADurationMs);
+    root.Add('durationMs', Int64(ADurationMs));
 
-    error := TJSONObject.Create();
-    error.Add('name', AReport.ErrorName);
-    error.Add('message', AReport.ErrorMessage);
-    error.Add('hostExceptionClass', AReport.HostExceptionClass);
-    error.Add('line', AReport.Line);
-    error.Add('column', AReport.Column);
-    root.Add('error', error);
+    errorObj := TJSONObject.Create();
+    errorObj.Add('name', AReport.ErrorName);
+    errorObj.Add('message', AReport.ErrorMessage);
+    errorObj.Add('hostExceptionClass', AReport.HostExceptionClass);
+    errorObj.Add('line', Int64(AReport.Line));
+    errorObj.Add('column', Int64(AReport.Column));
+    root.Add('error', errorObj);
 
-    legacy := TJSONObject.Create();
-    legacy.Add('success', AReport.Outcome = 'pass');
-    legacy.Add('resultType', AReport.ResultType);
-    legacy.Add('stringValue', AReport.ResultString);
-    legacy.Add('errorMessage', AReport.LegacyErrorMessage);
-    root.Add('legacyResult', legacy);
+    legacyObj := TJSONObject.Create();
+    legacyObj.Add('success', AReport.Outcome = 'pass');
+    legacyObj.Add('resultType', AReport.ResultType);
+    legacyObj.Add('stringValue', AReport.ResultString);
+    legacyObj.Add('errorMessage', AReport.LegacyErrorMessage);
+    root.Add('legacyResult', legacyObj);
 
     root.Add('consoleOutput', StringArray(AReport.ConsoleOutput));
     root.Add('printOutput', StringArray(AReport.PrintOutput));
-    Result := SanitizeUTF8(root.FormatJSON(AsCompressedJSON));
+    Result := SanitizeUTF8(root.AsJSON());
   finally
-    root.Free();
+    root := nil;
   end;
 end;
 

@@ -9,10 +9,8 @@
 
 program FloriaTest262Host;
 
-{$mode objfpc}{$H+}
-
 uses
-  Classes, SysUtils, Math,
+  Classes, SysUtils, StrUtils, Math, DateUtils, Generics.Collections,
   floriajs, floria.js.value, floria.test262.report;
 
 const
@@ -49,7 +47,7 @@ type
   end;
 
   TAsyncCompletion = record
-    Count: Integer;
+    Count: Int32;
     FailureSeen: Boolean;
     FailureMessage: string;
   end;
@@ -63,8 +61,6 @@ type
     Context: TFloriaJSContext;
   end;
 
-  PTFloriaJSValue = ^TFloriaJSValue;
-
   TAgentState = (asReady, asRunning, asWaiting, asDone);
 
   { A cooperative diagnostic agent. Each agent owns a separate context; the
@@ -74,7 +70,7 @@ type
     Context: TFloriaJSContext;
     Script: string;
     Reports: TStringList;
-    Broadcasts: TList;
+    Broadcasts: TList<TFloriaJSValue>;
     State: TAgentState;
     constructor Create(AContext: TFloriaJSContext; const AScript: string);
     destructor Destroy(); override;
@@ -96,12 +92,55 @@ var
   GEngine: TFloriaJSEngine = nil;
   GStrictTest: Boolean = False;
   GRealms: array of TRealmEntry;
-  GAgents: TList = nil;
+  GAgents: TList<TAgent> = nil;
   GMainAgent: TAgent = nil;
   GCurrentAgent: TAgent = nil;
-  GSharedBuffers: TList = nil;
+  GSharedBuffers: TList<TFloriaJSObject> = nil;
 
 procedure SetupHost262(AContext: TFloriaJSContext); forward;
+
+function NowMillis(): UInt64;
+begin
+  Result := UInt64(InstantNow().Nanoseconds div 1000000);
+end;
+
+function RelativePathFrom(const ABaseDir, APath: string): string;
+var
+  baseNorm, pathNorm: string;
+begin
+  baseNorm := IncludeTrailingPathDelimiter(ExpandFileName(ABaseDir));
+  pathNorm := ExpandFileName(APath);
+  if StartsStr(baseNorm, pathNorm) then
+    Result := Copy(pathNorm, Length(baseNorm), Length(pathNorm) - Length(baseNorm))
+  else
+    Result := pathNorm;
+end;
+
+function JSQuoteString(const S: string): string;
+var
+  sb: TStringBuilder;
+  i, len: Int32;
+  b: Byte;
+begin
+  sb := TStringBuilder.Create();
+  sb.AppendByte(Ord('"'));
+  len := Length(S);
+  for i := 0 to len - 1 do
+  begin
+    b := Byte(S[i]);
+    case b of
+      92: sb.Append('\\');
+      34: sb.Append('\"');
+      10: sb.Append('\n');
+      13: sb.Append('\r');
+      9:  sb.Append('\t');
+    else
+      sb.AppendByte(b);
+    end;
+  end;
+  sb.AppendByte(Ord('"'));
+  Result := sb.ToString();
+end;
 
 constructor EHostSourceError.Create(const AMessage, AUnderlyingClass: string);
 begin
@@ -109,7 +148,7 @@ begin
   FUnderlyingClass := AUnderlyingClass;
 end;
 
-function NextArgumentValue(const AOption: string; var AIndex: Integer): string;
+function NextArgumentValue(const AOption: string; var AIndex: Int32): string;
 begin
   if AIndex >= ParamCount() then
     raise EUsageError.Create('missing value for ' + AOption);
@@ -121,7 +160,7 @@ end;
 
 function ParseArguments(): THostOptions;
 var
-  i: Integer;
+  i: Int32;
   option: string;
 begin
   Result.ScenarioId := '';
@@ -202,25 +241,14 @@ begin
 end;
 
 function ReadSourceBytes(const AFileName: string): string;
-var
-  stream: TFileStream;
-  size: Int64;
 begin
+  if DirectoryExists(AFileName) then
+    raise EHostSourceError.Create('Cannot read ' + AFileName + ': Is a directory', 'EInOutError');
   if not FileExists(AFileName) then
     raise EHostSourceError.Create('File not found: ' + AFileName, '');
 
   try
-    stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
-    try
-      size := stream.Size;
-      if size > MaxInt then
-        raise EHostSourceError.Create('File too large: ' + AFileName, '');
-      SetLength(Result, SizeInt(size));
-      if size > 0 then
-        stream.ReadBuffer(Result[1], SizeInt(size));
-    finally
-      stream.Free();
-    end;
+    Result := ReadFile(AFileName);
   except
     on E: EHostSourceError do
       raise;
@@ -232,7 +260,7 @@ end;
 
 function JoinArguments(const AArgs: array of TFloriaJSValue): string;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := '';
   for i := 0 to High(AArgs) do
@@ -270,7 +298,7 @@ end;
 
 function FindRealmContext(const AThis: TFloriaJSValue): TFloriaJSContext;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := nil;
   if not AThis.IsObject() then
@@ -298,7 +326,7 @@ function HostCreateRealm(const AArgs: array of TFloriaJSValue;
 var
   realmContext: TFloriaJSContext;
   realmObject: TFloriaJSObject;
-  index: Integer;
+  index: Int32;
 begin
   if (GEngine = nil) or (GContext = nil) then
     Exit(JSMakeUndefined());
@@ -332,21 +360,15 @@ begin
   Context := AContext;
   Script := AScript;
   Reports := TStringList.Create();
-  Broadcasts := TList.Create();
+  Broadcasts := TList<TFloriaJSValue>.Create();
   State := asReady;
 end;
 
 destructor TAgent.Destroy();
-var
-  i: Integer;
 begin
-  Reports.Free();
-  if Broadcasts <> nil then
-  begin
-    for i := 0 to Broadcasts.Count - 1 do
-      Dispose(PTFloriaJSValue(Broadcasts[i]));
-    Broadcasts.Free();
-  end;
+  Reports := nil;
+  Broadcasts := nil;
+  Context := nil;
   inherited Destroy();
 end;
 
@@ -375,15 +397,15 @@ end;
 
 function RunOneReadyAgent(): Boolean;
 var
-  i: Integer;
+  i: Int32;
 begin
   Result := False;
   if GAgents = nil then
     Exit;
   for i := 0 to GAgents.Count - 1 do
-    if TAgent(GAgents[i]).State = asReady then
+    if GAgents[i].State = asReady then
     begin
-      RunAgent(TAgent(GAgents[i]));
+      RunAgent(GAgents[i]);
       Exit(True);
     end;
 end;
@@ -395,12 +417,12 @@ end;
 
 procedure DrainAgentJobs();
 var
-  i: Integer;
+  i: Int32;
 begin
   if GAgents = nil then
     Exit;
   for i := 0 to GAgents.Count - 1 do
-    TAgent(GAgents[i]).Context.DrainPromiseJobs();
+    GAgents[i].Context.DrainPromiseJobs();
 end;
 
 procedure YieldToAgents();
@@ -453,9 +475,8 @@ end;
 function HostAgentBroadcast(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  i: Integer;
+  i: Int32;
   value: TFloriaJSValue;
-  slot: PTFloriaJSValue;
 begin
   if Length(AArgs) > 0 then
     value := AArgs[0]
@@ -463,11 +484,7 @@ begin
     value := JSMakeUndefined();
   if GAgents <> nil then
     for i := 0 to GAgents.Count - 1 do
-    begin
-      New(slot);
-      slot^ := value;
-      TAgent(GAgents[i]).Broadcasts.Add(slot);
-    end;
+      GAgents[i].Broadcasts.Add(value);
   Result := JSMakeUndefined();
 end;
 
@@ -479,8 +496,7 @@ begin
   while (GCurrentAgent.Broadcasts.Count = 0) and RunOneReadyAgent() do ;
   if GCurrentAgent.Broadcasts.Count > 0 then
   begin
-    Result := PTFloriaJSValue(GCurrentAgent.Broadcasts[0])^;
-    Dispose(PTFloriaJSValue(GCurrentAgent.Broadcasts[0]));
+    Result := GCurrentAgent.Broadcasts[0];
     GCurrentAgent.Broadcasts.Delete(0);
     if (Length(AArgs) > 0) and AArgs[0].IsFunction() then
       Result := GCurrentAgent.Context.Heap.InvokeFunction(
@@ -493,14 +509,18 @@ end;
 function HostAgentSleep(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  deadline: QWord;
-  ms: QWord;
+  deadline, ms: UInt64;
+  rawMs: Int64;
 begin
   ms := 0;
   if Length(AArgs) > 0 then
-    ms := Trunc(AArgs[0].ToNumber());
-  deadline := GetTickCount64() + ms;
-  while GetTickCount64() < deadline do
+  begin
+    rawMs := Trunc(AArgs[0].ToNumber());
+    if rawMs > 0 then
+      ms := UInt64(rawMs);
+  end;
+  deadline := NowMillis() + ms;
+  while NowMillis() < deadline do
   begin
     if not RunOneReadyAgent() then
       Sleep(1);
@@ -511,7 +531,7 @@ end;
 function HostAgentMonotonicNow(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 begin
-  Result := JSMakeNumber(GetTickCount64());
+  Result := JSMakeNumber(NowMillis());
 end;
 
 function HostAgentLeave(const AArgs: array of TFloriaJSValue;
@@ -525,11 +545,11 @@ end;
 function HostAgentGetSharedArrayBuffer(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  size: Integer;
+  size: Int32;
 begin
   size := 0;
   if Length(AArgs) > 0 then
-    size := Trunc(AArgs[0].ToNumber());
+    size := Int32(Trunc(AArgs[0].ToNumber()));
   if (GMainAgent = nil) or (GMainAgent.Context = nil) then
     Exit(JSMakeUndefined());
   Result := GMainAgent.Context.EvaluateValue(
@@ -541,14 +561,18 @@ end;
 function HostAgentWait(const AArgs: array of TFloriaJSValue;
   AThis: TFloriaJSValue): TFloriaJSValue;
 var
-  deadline: QWord;
-  ms: QWord;
+  deadline, ms: UInt64;
+  rawMs: Int64;
 begin
   ms := 0;
   if Length(AArgs) > 3 then
-    ms := Trunc(AArgs[3].ToNumber());
-  deadline := GetTickCount64() + ms;
-  while GetTickCount64() < deadline do
+  begin
+    rawMs := Trunc(AArgs[3].ToNumber());
+    if rawMs > 0 then
+      ms := UInt64(rawMs);
+  end;
+  deadline := NowMillis() + ms;
+  while NowMillis() < deadline do
   begin
     if not RunOneReadyAgent() then
       Sleep(1);
@@ -606,7 +630,7 @@ end;
 
 function InspectAsyncCompletion(const ALines: TStringList): TAsyncCompletion;
 var
-  i: Integer;
+  i, prefixLen: Int32;
   line: string;
 begin
   Result.Count := 0;
@@ -614,30 +638,31 @@ begin
   Result.FailureMessage := '';
   if ALines = nil then
     Exit;
+  prefixLen := Length(ASYNC_FAILURE_PREFIX);
   for i := 0 to ALines.Count - 1 do
   begin
     line := ALines[i];
     if line = ASYNC_COMPLETE then
       Inc(Result.Count)
-    else if Copy(line, 1, Length(ASYNC_FAILURE_PREFIX)) = ASYNC_FAILURE_PREFIX then
+    else if StartsStr(ASYNC_FAILURE_PREFIX, line) then
     begin
       Inc(Result.Count);
       Result.FailureSeen := True;
       if Result.FailureMessage = '' then
-        Result.FailureMessage := Copy(line, Length(ASYNC_FAILURE_PREFIX) + 1, MaxInt);
+        Result.FailureMessage := Copy(line, prefixLen, Length(line) - prefixLen);
     end;
   end;
 end;
 
 procedure SplitAsyncFailure(const AMessage: string; out AName, ADetail: string);
 var
-  separator: Integer;
+  separator: Int32;
 begin
   separator := Pos(': ', AMessage);
-  if separator > 1 then
+  if separator > 0 then
   begin
-    AName := Copy(AMessage, 1, separator - 1);
-    ADetail := Copy(AMessage, separator + 2, MaxInt);
+    AName := Copy(AMessage, 0, separator);
+    ADetail := Copy(AMessage, separator + 2, Length(AMessage) - separator - 2);
   end
   else
   begin
@@ -647,11 +672,11 @@ begin
 end;
 
 function RunAsyncCompletion(const AContext: TFloriaJSContext;
-  var AReport: THostReport; const ATestFile: string): Integer;
+  var AReport: THostReport; const ATestFile: string): Int32;
 var
   completion: TAsyncCompletion;
   errorName, errorDetail: string;
-  delay: Integer;
+  delay: Int32;
 begin
   { Pump this context's timers and microtasks until completion. There is no
     internal deadline: a test that never prints completion or leaves a pending
@@ -695,8 +720,8 @@ begin
 end;
 
 function EvaluateSource(const AContext: TFloriaJSContext;
-  const AFileName, ASourceRole: string; ASourceIndex: Integer;
-  var AReport: THostReport): Integer;
+  const AFileName, ASourceRole: string; ASourceIndex: Int32;
+  var AReport: THostReport): Int32;
 var
   source: string;
   diagnostic: TFloriaJSDiagnosticResult;
@@ -760,7 +785,7 @@ var
 begin
   ASource := '';
   AResolvedName := '';
-  if not (ASpecifier.StartsWith('./') or ASpecifier.StartsWith('../')) then
+  if not (StartsStr('./', ASpecifier) or StartsStr('../', ASpecifier)) then
     Exit(False);
   if AReferrer <> '' then
   begin
@@ -785,23 +810,22 @@ begin
   if LowerCase(ExtractFileExt(candidate)) = '.json' then
     ASource := 'export default ' + ReadSourceBytes(candidate) + ';'
   else if ExtractFileExt(candidate) = '' then
-    ASource := 'export default ' + QuotedStr(ReadSourceBytes(candidate)) + ';'
+    ASource := 'export default ' + JSQuoteString(ReadSourceBytes(candidate)) + ';'
   else
     ASource := ReadSourceBytes(candidate);
-  AResolvedName := ExtractRelativePath(FRoot, candidate);
+  AResolvedName := RelativePathFrom(FRoot, candidate);
   Result := True;
 end;
 
 function RunScenario(const AOptions: THostOptions;
-  var AReport: THostReport): Integer;
+  var AReport: THostReport): Int32;
 var
   engine: TFloriaJSEngine;
   context: TFloriaJSContext;
   loader: TFixtureModuleLoader;
   moduleSource, moduleId: string;
   diagnostic: TFloriaJSDiagnosticResult;
-  moduleResult: TFloriaJSResult;
-  i: Integer;
+  i: Int32;
 begin
   engine := TFloriaJSEngine.Create();
   try
@@ -811,8 +835,8 @@ begin
     GStrictTest := AOptions.Strict;
     context.RegisterFunction('print', @HostPrint);
 
-    GAgents := TList.Create();
-    GSharedBuffers := TList.Create();
+    GAgents := TList<TAgent>.Create();
+    GSharedBuffers := TList<TFloriaJSObject>.Create();
     GMainAgent := TAgent.Create(context, '');
     GMainAgent.State := asRunning;
     GCurrentAgent := GMainAgent;
@@ -834,7 +858,7 @@ begin
         context.SetModuleLoader(TFloriaJSModuleLoader(@loader.Load));
         { The entry identifier is the path relative to the module root, so a
           dependency resolves against the right directory. }
-        moduleId := ExtractRelativePath(
+        moduleId := RelativePathFrom(
           IncludeTrailingPathDelimiter(AOptions.ModuleRoot), AOptions.TestFile);
         moduleSource := ReadSourceBytes(AOptions.TestFile);
         diagnostic := context.EvaluateModuleDetailed(moduleId, moduleSource);
@@ -846,7 +870,7 @@ begin
         else
           Result := EXIT_HOST_FAILURE;
       finally
-        loader.Free();
+        loader := nil;
       end;
     end
     else
@@ -856,32 +880,25 @@ begin
   finally
     CopyCapturedOutput(AReport, context.Output, GPrintOutput);
     SetLength(GRealms, 0);
-    if GAgents <> nil then
-    begin
-      for i := 0 to GAgents.Count - 1 do
-        TAgent(GAgents[i]).Free();
-      FreeAndNil(GAgents);
-    end;
-    FreeAndNil(GSharedBuffers);
-    FreeAndNil(GMainAgent);
+    GAgents := nil;
+    GSharedBuffers := nil;
+    GMainAgent := nil;
     JSSetAtomicsYieldHook(nil);
     GCurrentAgent := nil;
     GContext := nil;
     GEngine := nil;
     GStrictTest := False;
-    engine.Free();
+    engine := nil;
   end;
 end;
 
 var
   options: THostOptions;
   report: THostReport;
-  started, elapsed: QWord;
-  status: Integer;
+  started, elapsed: UInt64;
+  status: Int32;
 begin
-  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow,
-    exUnderflow, exPrecision]);
-  started := GetTickCount64();
+  started := NowMillis();
   GPrintOutput := TStringList.Create();
   try
     try
@@ -906,11 +923,10 @@ begin
       end;
     end;
 
-    elapsed := GetTickCount64() - started;
+    elapsed := NowMillis() - started;
     WriteLn(HostReportJSON(report, elapsed));
     Halt(status);
   finally
-    GPrintOutput.Free();
     GPrintOutput := nil;
   end;
 end.

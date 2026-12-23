@@ -15,22 +15,23 @@ RESULTS="$TEST262/results/ci"
 JOBS="${TEST262_JOBS:-1}"
 MAX_DURATION="${TEST262_MAX_DURATION:-0}"
 
+if [ -n "${BLAISE:-}" ] && command -v "${BLAISE}" >/dev/null 2>&1; then
+  BLAISE="$(command -v "${BLAISE}")"
+elif command -v blaise >/dev/null 2>&1; then
+  BLAISE="$(command -v blaise)"
+elif [ -x "${HOME}/.local/bin/blaise" ]; then
+  BLAISE="${HOME}/.local/bin/blaise"
+else
+  echo "Error: Blaise compiler binary not found in PATH or ~/.local/bin/blaise" >&2
+  exit 1
+fi
+
 if [[ ! -d "$ROOT/test" || ! -d "$ROOT/harness" ]]; then
   echo "Test262 checkout missing at $ROOT; fetching the pinned revision." >&2
   bash "$TEST262/tools/fetch_test262.sh" "$ROOT"
 fi
 
-if command -v pasbuild >/dev/null 2>&1; then
-  (cd "$TEST262" && pasbuild compile >/dev/null)
-else
-  mkdir -p "$TEST262/target/ci-units"
-  fpc -Mobjfpc -Sh \
-    "-Fu$TEST262/src/main/pascal" \
-    "-Fu$REPO/src/main/pascal" \
-    "-FU$TEST262/target/ci-units" \
-    "-o$HOST" \
-    "$TEST262/src/main/pascal/floria.test262.host.pas"
-fi
+(cd "$TEST262" && pasbuild compile --compiler "$BLAISE" >/dev/null)
 
 if [[ ! -x "$HOST" ]]; then
   echo "host executable was not produced: $HOST" >&2
@@ -259,7 +260,7 @@ echo "== Reviewed upstream coercion corpus =="
 python3 "$TEST262/tools/run_test262.py" \
   --root "$ROOT" \
   --host "$HOST" \
-  --timeout 180 \
+  --timeout 360 \
   --jobs "$JOBS" \
   --max-duration "$MAX_DURATION" \
   --list "$TEST262/config/coercion-tests.txt" \

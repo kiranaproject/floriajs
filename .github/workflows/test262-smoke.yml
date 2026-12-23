@@ -1,16 +1,8 @@
 name: Test262 smoke
 
+# Manual-only until a Blaise Compiler (>= 0.16.0) distribution step is
+# available for hosted ubuntu-latest runners.
 on:
-  push:
-    paths:
-      - "test262/**"
-      - "src/main/pascal/**"
-      - ".github/workflows/test262-smoke.yml"
-  pull_request:
-    paths:
-      - "test262/**"
-      - "src/main/pascal/**"
-      - ".github/workflows/test262-smoke.yml"
   workflow_dispatch:
 
 jobs:
@@ -26,10 +18,12 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Free Pascal and PyYAML
+      - name: Check Blaise compiler availability and install PyYAML
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fpc
+          if ! command -v blaise >/dev/null 2>&1 && [ ! -x "${HOME}/.local/bin/blaise" ]; then
+            echo "Blaise compiler (>= 0.16.0) is required to run Test262 CI." >&2
+            exit 1
+          fi
           python3 -m pip install -r test262/requirements.txt
 
       - name: Run reviewed Test262 corpus

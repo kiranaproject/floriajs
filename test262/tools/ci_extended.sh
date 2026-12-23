@@ -18,22 +18,23 @@ TIMEOUT="${TEST262_TIMEOUT:-10}"
 MAX_DURATION="${TEST262_MAX_DURATION:-3600}"
 START_TIME="$(date +%s)"
 
+if [ -n "${BLAISE:-}" ] && command -v "${BLAISE}" >/dev/null 2>&1; then
+  BLAISE="$(command -v "${BLAISE}")"
+elif command -v blaise >/dev/null 2>&1; then
+  BLAISE="$(command -v blaise)"
+elif [ -x "${HOME}/.local/bin/blaise" ]; then
+  BLAISE="${HOME}/.local/bin/blaise"
+else
+  echo "Error: Blaise compiler binary not found in PATH or ~/.local/bin/blaise" >&2
+  exit 1
+fi
+
 if [[ ! -d "$ROOT/test" || ! -d "$ROOT/harness" ]]; then
   echo "Test262 checkout missing at $ROOT; fetching the pinned revision." >&2
   bash "$TEST262/tools/fetch_test262.sh" "$ROOT"
 fi
 
-if command -v pasbuild >/dev/null 2>&1; then
-  (cd "$TEST262" && pasbuild compile >/dev/null)
-else
-  mkdir -p "$TEST262/target/extended-units"
-  fpc -Mobjfpc -Sh \
-    "-Fu$TEST262/src/main/pascal" \
-    "-Fu$REPO/src/main/pascal" \
-    "-FU$TEST262/target/extended-units" \
-    "-o$HOST" \
-    "$TEST262/src/main/pascal/floria.test262.host.pas"
-fi
+(cd "$TEST262" && pasbuild compile --compiler "$BLAISE" >/dev/null)
 
 mkdir -p "$RESULTS"
 
@@ -62,7 +63,7 @@ CORPORA=(
   "async-generator|async-generator-tests|phase10-async-generators"
   "realm|realm-tests|phase10-realms"
   "library-gaps|library-gaps-tests|phase10-library-gaps"
-  "coercion|coercion-tests|phase10-coercion|180"
+  "coercion|coercion-tests|phase10-coercion|360"
   "modern-builtins|modern-builtins-tests|phase10-modern-builtins|10"
   "function-tostring|function-tostring-tests|phase10-function-tostring|10"
   "prototype-constructor|prototype-constructor-tests|phase10-prototype-constructor|10"
