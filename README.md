@@ -90,13 +90,24 @@ pasbuild compile -c blaise
 pasbuild test -c blaise
 ```
 
-### 3. Build Examples & Install to Local PasBuild Repository
+### 3. Build Examples, CLI, & Install to Local PasBuild Repository
 ```bash
 ./build.sh examples
 ./build.sh install
+./build.sh cli
 ```
 
-### 4. Clean Build Artifacts
+### 4. Standalone CLI & REPL
+```bash
+./cli/target/floriajs --help
+./cli/target/floriajs -e 'console.log(1 + 2)'
+./cli/target/floriajs path/to/script.mjs
+./cli/target/floriajs --strict -e 'let x = 21; console.log(x * 2)'
+./cli/target/floriajs --disasm -e '1 + 2'
+./cli/target/floriajs   # interactive REPL (.help, .clear, .exit)
+```
+
+### 5. Clean Build Artifacts
 ```bash
 ./build.sh clean
 ```

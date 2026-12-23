@@ -1732,7 +1732,7 @@ of the tree-walking interpreter and external FTML bindings:
 - [x] Tier 2 `Map`/`Set` hash indexing + `TFloriaJSCompiledScript` reusable compile-once API + refreshed baselines (`collections/map-lookup-5k` `99.5 us/op`, Node comparison geomean `17.1x`, `273` unit tests, `5,661` Test262 records).
 
 ### Phase 5 — Standalone `floriajs` CLI and REPL
-- [ ] Add `cli/` pure-JS CLI binary and interactive REPL (`./build.sh cli`).
+- [x] Add `cli/` pure-JS CLI binary and interactive REPL (`./build.sh cli`, verified by `cli/test_cli.sh`).
 
 ---
 

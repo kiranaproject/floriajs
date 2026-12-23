@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>floriajs-cli</name>
+  <version>0.3.1-SNAPSHOT</version>
+  <author>Dio Affriza</author>
+  <license>MPL-2.0</license>
+
+  <build>
+    <mainSource>floriajs_cli.pas</mainSource>
+    <executableName>floriajs</executableName>
+    <projectType>application</projectType>
+    <outputDirectory>target</outputDirectory>
+
+    <manualUnitPaths>true</manualUnitPaths>
+    <unitPaths>
+      <path>src/main/pascal</path>
+      <path>../src/main/pascal</path>
+    </unitPaths>
+  </build>
+
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
+  <dependencies>
+    <dependency>
+      <name>floriajs</name>
+      <version>0.3.1-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+</project>

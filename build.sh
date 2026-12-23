@@ -32,6 +32,12 @@ case "${TARGET}" in
     shift 1 || true
     pasbuild install --compiler "${BLAISE}" "$@"
     ;;
+  cli)
+    echo "==> Installing floriajs and building floriajs CLI with Blaise..."
+    shift 1 || true
+    pasbuild install --compiler "${BLAISE}" >/dev/null
+    (cd cli && pasbuild compile --compiler "${BLAISE}" "$@")
+    ;;
   examples)
     echo "==> Building floriajs examples..."
     shift 1 || true
@@ -40,9 +46,10 @@ case "${TARGET}" in
   clean)
     pasbuild clean
     rm -f examples/hello_floriajs
+    rm -rf cli/target
     ;;
   *)
-    echo "Usage: $0 [compile|blaise|test|install|examples|clean]"
+    echo "Usage: $0 [compile|blaise|test|install|cli|examples|clean]"
     exit 1
     ;;
 esac

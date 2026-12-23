@@ -28,6 +28,9 @@ From the repository root:
 
 # Build the bundled examples
 ./build.sh examples
+
+# Build the standalone floriajs CLI binary into cli/target/floriajs
+./build.sh cli
 ```
 
 If PasBuild is not on your `PATH`, invoke `./build.sh` or set `PASBUILD` in
@@ -216,12 +219,9 @@ still tracks it.
 console buffer, and reinstalls the standard library. It does not delete the
 context object itself.
 
-> **Console routing.** `console.log`/`warn`/`error` are captured in the
-> `Output` list of the context whose standard library was installed most
-> recently, because the console sink is process-wide. In a single-context
-> application this is always the context you expect. For several contexts,
-> read `Output` from the context you last created, or install a custom logging
-> strategy at the host level.
+> **Console routing.** Each `TFloriaJSContext` captures `console.log`,
+> `console.info`, `console.debug`, `console.warn`, and `console.error` output
+> strictly in its own `Output` list, isolated per context heap.
 
 ## Error handling
 
@@ -307,6 +307,27 @@ Build it with:
 ```bash
 ./build.sh examples
 ```
+
+## Standalone CLI and REPL
+
+The `cli/` sub-project builds `./cli/target/floriajs`, a pure-JS host binary
+wrapping `floriajs` (no Node filesystem or process APIs are exposed to scripts):
+
+```bash
+./build.sh cli
+./cli/target/floriajs script.js
+./cli/target/floriajs module.mjs
+./cli/target/floriajs -e 'console.log(1 + 2)'
+./cli/target/floriajs --module --strict -e 'export const x = 1;'
+./cli/target/floriajs --disasm -e '1 + 2'
+```
+
+- Relative ES module imports (`./` and `../`) and `.json` imports resolve from
+  the importing file's directory (or working directory for `-e` and stdin `-`).
+- Queued Promise microtasks and timers (`setTimeout`/`setInterval`) drain before
+  exit.
+- Launching `./cli/target/floriajs` with no file, `-e`, or `-` starts an
+  interactive REPL supporting `.help`, `.clear`, and `.exit`.
 
 ## Next steps
 
