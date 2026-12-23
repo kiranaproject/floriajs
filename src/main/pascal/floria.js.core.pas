@@ -79,6 +79,10 @@ type
     procedure RefreshImports(AModule: TFloriaJSModuleRecord);
     { Builds the import.meta object for a module. }
     function  MakeImportMeta(AModule: TFloriaJSModuleRecord): TFloriaJSValue;
+    function  GetMaxSteps(): Int64;
+    procedure SetMaxSteps(AValue: Int64);
+    function  GetTimeoutMS(): Int64;
+    procedure SetTimeoutMS(AValue: Int64);
   public
     { Module helpers the dynamic-import closure and the host use. }
     function  LinkDependency(ADep: TFloriaJSModuleRecord): Boolean;
@@ -162,6 +166,8 @@ type
     property VM: TFloriaJSVM read FVM;
     property Compiler: TFloriaJSCompiler read FCompiler;
     property Output: TStringList read FOutput;
+    property MaxSteps: Int64 read GetMaxSteps write SetMaxSteps;
+    property TimeoutMS: Int64 read GetTimeoutMS write SetTimeoutMS;
   end;
 
   { TFloriaJSEngine — Main JavaScript Runtime Engine }
@@ -171,6 +177,7 @@ type
     FContexts: TList<TFloriaJSContext>;
     FDefaultContext: TFloriaJSContext;
     FMemoryLimit: UInt;
+    procedure SetMemoryLimit(ALimit: UInt);
   public
     constructor Create();
     destructor Destroy(); override;
@@ -190,7 +197,7 @@ type
 
     property Initialized: Boolean read FInitialized;
     property DefaultContext: TFloriaJSContext read FDefaultContext;
-    property MemoryLimit: UInt read FMemoryLimit write FMemoryLimit;
+    property MemoryLimit: UInt read FMemoryLimit write SetMemoryLimit;
   end;
 
 implementation
@@ -239,6 +246,8 @@ begin
   FName := AName;
   FOutput := TStringList.Create();
   FHeap := TFloriaJSHeap.Create();
+  if FEngine <> nil then
+    FHeap.MemoryLimit := FEngine.MemoryLimit;
   FGlobalEnv := TFloriaJSEnvironment(FHeap.TrackEnvironment(TFloriaJSEnvironment.Create(nil, FHeap)));
   FVM := TFloriaJSVM.Create(FHeap);
   FVM.GlobalEnv := FGlobalEnv;
@@ -1877,13 +1886,58 @@ end;
 procedure TFloriaJSContext.Reset();
 begin
   FHeap.Clear();
+  if FEngine <> nil then
+    FHeap.MemoryLimit := FEngine.MemoryLimit;
   FGlobalEnv := TFloriaJSEnvironment(FHeap.TrackEnvironment(TFloriaJSEnvironment.Create(nil, FHeap)));
   FVM.ResetStack();
   FOutput.Clear();
   InitContext();
 end;
 
+function TFloriaJSContext.GetMaxSteps(): Int64;
+begin
+  if FVM <> nil then
+    Result := FVM.MaxSteps
+  else
+    Result := 0;
+end;
+
+procedure TFloriaJSContext.SetMaxSteps(AValue: Int64);
+begin
+  if FVM <> nil then
+    FVM.MaxSteps := AValue;
+end;
+
+function TFloriaJSContext.GetTimeoutMS(): Int64;
+begin
+  if FVM <> nil then
+    Result := FVM.TimeoutMS
+  else
+    Result := 0;
+end;
+
+procedure TFloriaJSContext.SetTimeoutMS(AValue: Int64);
+begin
+  if FVM <> nil then
+    FVM.TimeoutMS := AValue;
+end;
+
 { TFloriaJSEngine }
+
+procedure TFloriaJSEngine.SetMemoryLimit(ALimit: UInt);
+var
+  i: Int32;
+  ctx: TFloriaJSContext;
+begin
+  FMemoryLimit := ALimit;
+  if FContexts <> nil then
+    for i := 0 to FContexts.Count - 1 do
+    begin
+      ctx := FContexts[i];
+      if (ctx <> nil) and (ctx.FHeap <> nil) then
+        ctx.FHeap.MemoryLimit := ALimit;
+    end;
+end;
 
 constructor TFloriaJSEngine.Create();
 begin

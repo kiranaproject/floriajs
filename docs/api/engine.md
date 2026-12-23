@@ -180,8 +180,11 @@ It is a no-op when there is no default context.
 
 ### `MemoryLimit`
 
-The property is stored and defaults to 64 MiB, but the current runtime does not
-enforce it. Treat it as reserved for a future allocation policy.
+Defaults to `64 * 1024 * 1024` (64 MiB); `0` disables the limit. Updating
+`Engine.MemoryLimit` updates all existing contexts created by the engine as well
+as future contexts. The heap tracks estimated object, environment, property
+table, and dense-array storage bytes and throws a JavaScript `RangeError`
+(`Memory limit exceeded`) when the limit is crossed.
 
 ## `TFloriaJSContext`
 
@@ -209,7 +212,14 @@ property GlobalEnv: TFloriaJSEnvironment read FGlobalEnv;
 property VM: TFloriaJSVM read FVM;
 property Compiler: TFloriaJSCompiler read FCompiler;
 property Output: TStringList read FOutput;
+property MaxSteps: Int64 read GetMaxSteps write SetMaxSteps;
+property TimeoutMS: Int64 read GetTimeoutMS write SetTimeoutMS;
 ```
+
+`MaxSteps` and `TimeoutMS` default to `0` (unlimited). When non-zero, hitting
+either budget raises `EFloriaJSExecutionLimitError` (which cannot be caught by
+JavaScript `try`/`catch` handlers and is reported as `fjdkHostException` in
+`EvaluateDetailed`).
 
 A context owns:
 

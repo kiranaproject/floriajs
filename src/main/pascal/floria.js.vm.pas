@@ -16,7 +16,7 @@ unit floria.js.vm;
 interface
 
 uses
-  Classes, SysUtils, Math, floria.js.types, floria.js.value,
+  Classes, SysUtils, Math, DateUtils, floria.js.types, floria.js.value,
   floria.js.env, floria.js.bytecode, floria.js.collections, floria.js.utf16;
 
 type
@@ -78,6 +78,15 @@ type
     FTryCount: Int32;
     FTryCapacity: Int32;
 
+    { Execution Budgets }
+    FMaxSteps: Int64;
+    FTimeoutMS: Int64;
+    FExecDepth: Int32;
+    FStepCount: Int64;
+    FDeadlineNS: Int64;
+
+    procedure EnterExecutionBudget();
+    procedure LeaveExecutionBudget();
     procedure EnsureStackCapacity();
     function  CalleeNewTarget(const ACallee: TFloriaJSValue;
       const AEnclosing: TFloriaJSValue): TFloriaJSValue;
@@ -146,6 +155,8 @@ type
     property Heap: TFloriaJSHeap read FHeap;
     property GlobalEnv: TFloriaJSEnvironment read FGlobalEnv write FGlobalEnv;
     property MaxCallDepth: Int32 read FMaxCallDepth write FMaxCallDepth;
+    property MaxSteps: Int64 read FMaxSteps write FMaxSteps;
+    property TimeoutMS: Int64 read FTimeoutMS write FTimeoutMS;
   end;
 
 implementation
@@ -189,6 +200,11 @@ begin
   FActiveGenerator := nil;
   FYieldedValue := JSMakeUndefined();
   FIsSuspending := False;
+  FMaxSteps := 0;
+  FTimeoutMS := 0;
+  FExecDepth := 0;
+  FStepCount := 0;
+  FDeadlineNS := 0;
 
   if FHeap <> nil then
   begin
@@ -199,6 +215,25 @@ begin
       `.catch`, or `.finally` callback ever ran. }
     FHeap.SetJobRunner(@HeapJobRunner);
   end;
+end;
+
+procedure TFloriaJSVM.EnterExecutionBudget();
+begin
+  if FExecDepth = 0 then
+  begin
+    FStepCount := 0;
+    if FTimeoutMS > 0 then
+      FDeadlineNS := InstantNow().Nanoseconds + (FTimeoutMS * 1000000)
+    else
+      FDeadlineNS := 0;
+  end;
+  Inc(FExecDepth);
+end;
+
+procedure TFloriaJSVM.LeaveExecutionBudget();
+begin
+  if FExecDepth > 0 then
+    Dec(FExecDepth);
 end;
 
 function TFloriaJSVM.InvokeNative(const AFn: TFloriaJSFunction;
@@ -1251,10 +1286,12 @@ begin
 
   savedHeap := JSActiveRealmHeap();
   JSSetActiveRealmHeap(FHeap);
+  EnterExecutionBudget();
   PushFrame(ABytecode, AEnv, AThis, initialBaseBP, False, nil, False, AVarEnv);
   try
     Result := RunLoop(initialFP, initialBaseBP);
   finally
+    LeaveExecutionBudget();
     JSSetActiveRealmHeap(savedHeap);
     while FFP > initialFP do
       PopFrame();
@@ -1286,7 +1323,9 @@ var
   iterObj: TFloriaJSIterator;
   genObj: TFloriaJSGenerator;
   targetIP: Int32;
+  hasBudget: Boolean;
 begin
+  hasBudget := (FMaxSteps > 0) or (FTimeoutMS > 0);
   while FFP > AInitialFP do
   begin
     { Keep the exception frame outside the per-instruction dispatch loop.
@@ -1296,6 +1335,15 @@ begin
     try
       while FFP > AInitialFP do
       begin
+        if hasBudget then
+        begin
+          Inc(FStepCount);
+          if (FMaxSteps > 0) and (FStepCount > FMaxSteps) then
+            raise EFloriaJSExecutionLimitError.Create('Maximum execution step count exceeded');
+          if (FTimeoutMS > 0) and ((FStepCount and 1023) = 0) and
+             (InstantNow().Nanoseconds >= FDeadlineNS) then
+            raise EFloriaJSExecutionLimitError.Create('Script execution timed out');
+        end;
         curFrame := @FFrames[FFP];
     if curFrame^.IP >= curFrame^.Bytecode.GetInstructionCount() then
     begin
@@ -2513,6 +2561,8 @@ begin
                   resVal := RunLoop(asyncInitialFP, callBaseBP);
                   promise.Fulfill(resVal);
                 except
+                  on E: EFloriaJSExecutionLimitError do
+                    raise;
                   on E: EFloriaJSThrow do
                     promise.Reject(E.Value);
                   on E: Exception do
@@ -2992,8 +3042,13 @@ var
   callArgs: TFloriaJSValueArray;
   genObj: TFloriaJSGenerator;
   effectiveThis: TFloriaJSValue;
+  savedHeap: TFloriaJSHeap;
   argc, i, initialFP, initialBaseBP, savedTryCount: Int32;
 begin
+  savedHeap := JSActiveRealmHeap();
+  JSSetActiveRealmHeap(FHeap);
+  EnterExecutionBudget();
+  try
   if AFuncVal.IsObject() and (AFuncVal.ObjVal is TFloriaJSProxy) then
     Exit(TFloriaJSProxy(AFuncVal.ObjVal).Call(AArgs, AThisVal));
 
@@ -3093,6 +3148,8 @@ begin
         resVal := RunLoop(initialFP, initialBaseBP);
         promise.Fulfill(resVal);
       except
+        on E: EFloriaJSExecutionLimitError do
+          raise;
         on E: EFloriaJSThrow do
           promise.Reject(E.Value);
         on E: Exception do
@@ -3125,6 +3182,10 @@ begin
   end
   else
     Result := JSMakeUndefined();
+  finally
+    LeaveExecutionBudget();
+    JSSetActiveRealmHeap(savedHeap);
+  end;
 end;
 
 function TFloriaJSVM.ConstructObject(const AFuncVal: TFloriaJSValue; const AArgs: array of TFloriaJSValue): TFloriaJSValue;

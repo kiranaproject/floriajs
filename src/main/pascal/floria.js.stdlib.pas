@@ -23,12 +23,6 @@ uses
   floria.js.bytecode, floria.js.compiler,
   floria.js.timers, floria.js.regexp, floria.js.utf16, floria.js.binary;
 
-var
-  { The heap the standard library was registered against. Native functions are
-    called with a primitive receiver that carries no heap of its own, so the
-    few that must allocate (such as the `Function` constructor) use this. }
-  GSharedStdLibHeap: TFloriaJSHeap = nil;
-
 type
   { Output Logging Callback }
   TFloriaJSLogHandler = procedure(const AMessage: string) of object;
@@ -37,8 +31,20 @@ procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHea
 
 implementation
 
-var
-  GLogOutput: TStringList = nil;
+type
+  { Per-context standard library state bound to `console.*` and `Function`. }
+  TFloriaJSStdLibContext = class
+  private
+    [Unretained] FHeap: TFloriaJSHeap;
+    FLogOutput: TStringList;
+  public
+    constructor Create(AHeap: TFloriaJSHeap; ALogOutput: TStringList);
+    destructor Destroy(); override;
+    function ConsoleLog(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+    function ConsoleError(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+    function ConsoleWarn(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+    function FunctionCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+  end;
 
 { Registers a global built-in function: not a constructor, no `prototype`
   property, a fixed `length`, and a non-enumerable global property. }
@@ -73,37 +79,51 @@ end;
 
 { Console Methods }
 
-function JSConsoleLog(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+constructor TFloriaJSStdLibContext.Create(AHeap: TFloriaJSHeap; ALogOutput: TStringList);
+begin
+  inherited Create();
+  FHeap := AHeap;
+  FLogOutput := ALogOutput;
+end;
+
+destructor TFloriaJSStdLibContext.Destroy();
+begin
+  FHeap := nil;
+  FLogOutput := nil;
+  inherited Destroy();
+end;
+
+function TFloriaJSStdLibContext.ConsoleLog(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   msg: string;
 begin
   msg := JoinArgs(AArgs);
-  if GLogOutput <> nil then
-    GLogOutput.Add(msg)
+  if FLogOutput <> nil then
+    FLogOutput.Add(msg)
   else
     WriteLn(msg);
   Result := JSMakeUndefined();
 end;
 
-function JSConsoleError(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+function TFloriaJSStdLibContext.ConsoleError(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   msg: string;
 begin
   msg := '[ERROR] ' + JoinArgs(AArgs);
-  if GLogOutput <> nil then
-    GLogOutput.Add(msg)
+  if FLogOutput <> nil then
+    FLogOutput.Add(msg)
   else
     WriteLn(StdErr, msg);
   Result := JSMakeUndefined();
 end;
 
-function JSConsoleWarn(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+function TFloriaJSStdLibContext.ConsoleWarn(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   msg: string;
 begin
   msg := '[WARN] ' + JoinArgs(AArgs);
-  if GLogOutput <> nil then
-    GLogOutput.Add(msg)
+  if FLogOutput <> nil then
+    FLogOutput.Add(msg)
   else
     WriteLn(msg);
   Result := JSMakeUndefined();
@@ -675,7 +695,7 @@ end;
   The body is compiled the same way any script is: the arguments and body are
   joined into a function expression, parsed, and compiled into a fresh
   bytecode chunk. A syntax error in the body surfaces as a SyntaxError. }
-function JSFunctionCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
+function TFloriaJSStdLibContext.FunctionCtor(const AArgs: array of TFloriaJSValue; AThis: TFloriaJSValue): TFloriaJSValue;
 var
   params, body, source: string;
   i: Int32;
@@ -688,7 +708,9 @@ var
   fn: TFloriaJSFunction;
   subCode: TFloriaJSBytecode;
 begin
-  heap := GSharedStdLibHeap;
+  heap := FHeap;
+  if heap = nil then
+    heap := JSActiveRealmHeap();
   if heap = nil then
     Exit(JSMakeUndefined());
 
@@ -1125,6 +1147,7 @@ end;
 
 procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap; ALogOutput: TStringList);
 var
+  ctx: TFloriaJSStdLibContext;
   consoleObj, mathObj, promiseObj, globalObj: TFloriaJSObject;
   promiseCtor, bigIntFn, methodFn, booleanObj, aggErrCtor: TFloriaJSFunction;
   numberObj, stringObj, funcObj, evalObj: TFloriaJSFunction;
@@ -1133,8 +1156,8 @@ var
 begin
   if (AEnv = nil) or (AHeap = nil) then Exit;
 
-  GLogOutput := ALogOutput;
-  GSharedStdLibHeap := AHeap;
+  ctx := TFloriaJSStdLibContext.Create(AHeap, ALogOutput);
+  AHeap.OwnHelper(ctx);
 
   // 0. Built-in prototypes and global objects
   FloriaJSRegisterArray(AEnv, AHeap);
@@ -1144,9 +1167,11 @@ begin
 
   // 1. console
   consoleObj := AHeap.NewObject();
-  consoleObj.SetProperty('log', JSMakeFunction(AHeap.NewNativeFunction('log', @JSConsoleLog)));
-  consoleObj.SetProperty('error', JSMakeFunction(AHeap.NewNativeFunction('error', @JSConsoleError)));
-  consoleObj.SetProperty('warn', JSMakeFunction(AHeap.NewNativeFunction('warn', @JSConsoleWarn)));
+  consoleObj.SetProperty('log', JSMakeFunction(AHeap.NewNativeMethod('log', @ctx.ConsoleLog)));
+  consoleObj.SetProperty('info', JSMakeFunction(AHeap.NewNativeMethod('info', @ctx.ConsoleLog)));
+  consoleObj.SetProperty('debug', JSMakeFunction(AHeap.NewNativeMethod('debug', @ctx.ConsoleLog)));
+  consoleObj.SetProperty('error', JSMakeFunction(AHeap.NewNativeMethod('error', @ctx.ConsoleError)));
+  consoleObj.SetProperty('warn', JSMakeFunction(AHeap.NewNativeMethod('warn', @ctx.ConsoleWarn)));
   AEnv.Define('console', JSMakeObject(consoleObj));
 
   // 2. Math
@@ -1288,7 +1313,7 @@ begin
   AEnv.DefineBuiltin('SyntaxError', JSMakeFunction(syntaxErrCtor));
 
   // 4b. Function
-  funcObj := AHeap.NewNativeFunction('Function', @JSFunctionCtor);
+  funcObj := AHeap.NewNativeMethod('Function', @ctx.FunctionCtor);
   funcObj.IntrinsicName := 'Function';
   funcObj.LengthOverride := 1;
   funcObj.SetProperty('prototype', JSMakeObject(AHeap.GetFunctionPrototype()));
@@ -1388,7 +1413,4 @@ begin
   end;
 end;
 
-finalization
-  GSharedStdLibHeap := nil;
-  GLogOutput := nil;
 end.

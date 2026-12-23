@@ -85,6 +85,10 @@ type
     HostExceptionClass: string;
   end;
 
+  { Execution Budget Exception — intentionally not a JS throw so try/catch
+    cannot intercept step or timeout aborts. }
+  EFloriaJSExecutionLimitError = class(Exception);
+
 function FloriaJSMakeOkResult(const AStringVal: string = ''): TFloriaJSResult;
 function FloriaJSMakeErrorResult(const AErrorMsg: string): TFloriaJSResult;
 

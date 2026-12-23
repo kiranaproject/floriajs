@@ -17,7 +17,7 @@ Last refreshed 2026-12-23 (post-Blaise migration):
   outside `floriajs`).
 - Runtime: bytecode VM only. The AST tree-walker is removed.
 - Pipeline: lexer → parser → AST → compiler → `TFloriaJSBytecode` → `TFloriaJSVM`.
-- Test suite: **267 tests pass** with `./build.sh test` (`blaise.testing`).
+- Test suite: **271 tests pass** with `./build.sh test` (`blaise.testing`).
 - Benchmark suite: **13 workloads** with a checked-in Blaise baseline
   (`bench/baseline.txt`); `--check` guards a 20% regression.
 - Node comparison: **13 file-based workloads**, geometric mean **17.1x** Node
@@ -1724,8 +1724,8 @@ of the tree-walking interpreter and external FTML bindings:
 - [x] Fix discovered class-elements bugs (private methods/accessors isolation & init order, nested private scoping, `ToPropertyKey` on computed keys, enumerable static/symbol fields, optional-chaining private access, `\u{...}` / UTF-8 identifier escapes, `constructor` field early error) with regression tests.
 
 ### Phase 3 — Runtime Hygiene, Multi-Context Isolation, and Resource Limits
-- [ ] Eliminate shared unit globals (`GLogOutput`, `GSharedStdLibHeap`, `GNumberPrototype`, bound/scoped `GShapeTransitions`).
-- [ ] Enforce `TFloriaJSEngine.MemoryLimit` and add `MaxSteps`/`TimeoutMS` budgets.
+- [x] Eliminate shared unit globals (`GLogOutput`, `GSharedStdLibHeap`, `GNumberPrototype`, capped `GShapeTransitions`).
+- [x] Enforce `TFloriaJSEngine.MemoryLimit` and add `MaxSteps`/`TimeoutMS` budgets (`EFloriaJSExecutionLimitError`).
 
 ### Phase 4 — Blaise Performance Pass and Compiled-Script API
 - [ ] Tier 1 hot-path reductions (`FPrivateNames` lazy allocation, symbol scan fast-skip, `RunLoop` IC constant deferrals).

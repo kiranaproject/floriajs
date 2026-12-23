@@ -771,10 +771,14 @@ type
     FWeakCollections: TList<TFloriaJSObject>;
     FClearing: Boolean;
     FId: Int32;
+    FMemoryLimit: UInt;
+    FEstimatedBytes: UInt;
+    FInMemoryLimitError: Boolean;
   public
     constructor Create();
     destructor Destroy(); override;
 
+    procedure AccountBytes(ADelta: Int64);
     function  Track(AObj: TFloriaJSObject; AHeapOwned: Boolean = True): TFloriaJSObject;
     function  TrackEnvironment(AEnv: TObject): TObject;
     function  Untrack(AObj: TObject): Boolean;
@@ -894,6 +898,8 @@ type
     function  GetEnvironment(AIndex: Int32): TObject;
     property IsClearing: Boolean read FClearing;
     property Id: Int32 read FId;
+    property MemoryLimit: UInt read FMemoryLimit write FMemoryLimit;
+    property EstimatedBytes: UInt read FEstimatedBytes;
   end;
 
 { Value Factory Helpers }
@@ -968,6 +974,7 @@ function JSArrayIndexFromNumber(const AVal: TFloriaJSValue; out AIndex: Int64): 
   to create errors in the running function's realm rather than the receiver's. }
 procedure JSSetActiveRealmHeap(AHeap: TFloriaJSHeap);
 function JSActiveRealmHeap(): TFloriaJSHeap;
+function FloriaJSShapeTransitionCount(): Int32;
 
 { Cooperative-agent hook: Atomics operations call it so a busy-waiting agent
   can yield to another agent in the diagnostic host. }
@@ -1002,10 +1009,6 @@ var
   { Source of the unique identifiers that tell two heaps apart, even when the
     memory of a dead heap is reused by a new one. }
   GNextHeapId: Int32 = 0;
-  { The heap that owns the shared Number.prototype. Native number methods are
-    called with a primitive receiver, which has no object to take a heap from,
-    so they raise through this one. }
-  GNumberPrototype: TFloriaJSObject = nil;
 
 { Reference Counting Helpers }
 
@@ -1415,6 +1418,9 @@ begin
   if IsPromise() then Result := TFloriaJSPromise(ObjVal) else Result := nil;
 end;
 
+const
+  MAX_SHAPE_TRANSITIONS = 65536;
+
 var
   GShapeTransitions: TDictionary<string, Int64> = nil;
   GNextShapeId: Int64 = 0;
@@ -1445,11 +1451,20 @@ begin
   else
   begin
     Result := AllocateShapeId();
-    GShapeTransitions.Add(key, Result);
+    if GShapeTransitions.Count < MAX_SHAPE_TRANSITIONS then
+      GShapeTransitions.Add(key, Result);
   end;
   GLastShapeParent := AParentShape;
   GLastShapeKey := AKey;
   GLastShapeChild := Result;
+end;
+
+function FloriaJSShapeTransitionCount(): Int32;
+begin
+  if GShapeTransitions <> nil then
+    Result := GShapeTransitions.Count
+  else
+    Result := 0;
 end;
 
 { TFloriaJSObject }
@@ -1718,7 +1733,7 @@ end;
 
 procedure TFloriaJSObject.SetProperty(const AName: string; const AValue: TFloriaJSValue);
 var
-  idx: Int32;
+  idx, oldCap, newCap: Int32;
   owner: TFloriaJSObject;
 begin
   idx := FindPropertyIndex(AName);
@@ -1763,10 +1778,14 @@ begin
 
   if FPropCount >= Length(FProperties) then
   begin
-    if Length(FProperties) = 0 then
-      SetLength(FProperties, 8)
+    oldCap := Length(FProperties);
+    if oldCap = 0 then
+      newCap := 8
     else
-      SetLength(FProperties, Length(FProperties) * 2);
+      newCap := oldCap * 2;
+    if FHeap <> nil then
+      FHeap.AccountBytes(Int64(newCap - oldCap) * 64);
+    SetLength(FProperties, newCap);
   end;
 
   FProperties[FPropCount].Key := AName;
@@ -1828,7 +1847,7 @@ end;
 
 procedure TFloriaJSObject.DefineGetter(const AName: string; const AGetter: TFloriaJSValue);
 var
-  idx: Int32;
+  idx, oldCap, newCap: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -1843,10 +1862,14 @@ begin
 
   if FPropCount >= Length(FProperties) then
   begin
-    if Length(FProperties) = 0 then
-      SetLength(FProperties, 8)
+    oldCap := Length(FProperties);
+    if oldCap = 0 then
+      newCap := 8
     else
-      SetLength(FProperties, Length(FProperties) * 2);
+      newCap := oldCap * 2;
+    if FHeap <> nil then
+      FHeap.AccountBytes(Int64(newCap - oldCap) * 64);
+    SetLength(FProperties, newCap);
   end;
 
   FProperties[FPropCount].Key := AName;
@@ -1865,7 +1888,7 @@ end;
 
 procedure TFloriaJSObject.DefineSetter(const AName: string; const ASetter: TFloriaJSValue);
 var
-  idx: Int32;
+  idx, oldCap, newCap: Int32;
 begin
   idx := FindPropertyIndex(AName);
   if idx >= 0 then
@@ -1880,10 +1903,14 @@ begin
 
   if FPropCount >= Length(FProperties) then
   begin
-    if Length(FProperties) = 0 then
-      SetLength(FProperties, 8)
+    oldCap := Length(FProperties);
+    if oldCap = 0 then
+      newCap := 8
     else
-      SetLength(FProperties, Length(FProperties) * 2);
+      newCap := oldCap * 2;
+    if FHeap <> nil then
+      FHeap.AccountBytes(Int64(newCap - oldCap) * 64);
+    SetLength(FProperties, newCap);
   end;
 
   FProperties[FPropCount].Key := AName;
@@ -3083,6 +3110,8 @@ begin
   if newCap < 8 then
     newCap := 8;
 
+  if FHeap <> nil then
+    FHeap.AccountBytes(Int64(newCap - System.Length(FElements)) * 32);
   SetLength(FElements, newCap);
   { The newly allocated slots start out absent; the caller decides which of
     them hold real elements and which stay holes. }
@@ -3679,8 +3708,8 @@ begin
       begin
         if AThis.IsObject() then
           raise EFloriaJSThrow.Create(JSMakeObject(AThis.AsObject().Heap.NewError('RangeError', 'toString() radix must be between 2 and 36')))
-        else if GNumberPrototype <> nil then
-          raise EFloriaJSThrow.Create(JSMakeObject(GNumberPrototype.Heap.NewError('RangeError', 'toString() radix must be between 2 and 36')))
+        else if JSActiveRealmHeap() <> nil then
+          raise EFloriaJSThrow.Create(JSMakeObject(JSActiveRealmHeap().NewError('RangeError', 'toString() radix must be between 2 and 36')))
         else
           raise EConvertError.Create('toString() radix must be between 2 and 36');
       end;
@@ -4444,6 +4473,9 @@ begin
   FCurrentConstructor := nil;
   FOwnedHelpers := TList<TObject>.Create();
   FClearing := False;
+  FMemoryLimit := 0;
+  FEstimatedBytes := 0;
+  FInMemoryLimitError := False;
   Inc(GNextHeapId);
   FId := GNextHeapId;
 
@@ -4506,17 +4538,48 @@ begin
   inherited Destroy();
 end;
 
+procedure TFloriaJSHeap.AccountBytes(ADelta: Int64);
+var
+  errObj: TFloriaJSError;
+begin
+  if ADelta >= 0 then
+    Inc(FEstimatedBytes, UInt(ADelta))
+  else if UInt(-ADelta) >= FEstimatedBytes then
+    FEstimatedBytes := 0
+  else
+    Dec(FEstimatedBytes, UInt(-ADelta));
+
+  if (FMemoryLimit > 0) and (FEstimatedBytes > FMemoryLimit) and
+     (not FInMemoryLimitError) and (not FClearing) then
+  begin
+    FInMemoryLimitError := True;
+    try
+      errObj := NewError('RangeError', 'Memory limit exceeded');
+      raise EFloriaJSThrow.Create(JSMakeObject(errObj));
+    finally
+      FInMemoryLimitError := False;
+    end;
+  end;
+end;
+
 function TFloriaJSHeap.Track(AObj: TFloriaJSObject; AHeapOwned: Boolean): TFloriaJSObject;
 begin
   if AObj <> nil then
   begin
     if (FObjects.IndexOf(AObj) < 0) then
+    begin
       FObjects.Add(AObj);
-    if AObj.Heap = nil then
-      AObj.Heap := Self;
-    { An object that is owned by somebody else is only registered here, so the
-      heap keeps track of it without ever reclaiming it on its own. }
-    AObj.HeapOwned := AHeapOwned;
+      if AObj.Heap = nil then
+        AObj.Heap := Self;
+      AObj.HeapOwned := AHeapOwned;
+      AccountBytes(128);
+    end
+    else
+    begin
+      if AObj.Heap = nil then
+        AObj.Heap := Self;
+      AObj.HeapOwned := AHeapOwned;
+    end;
   end;
   Result := AObj;
 end;
@@ -4524,7 +4587,10 @@ end;
 function TFloriaJSHeap.TrackEnvironment(AEnv: TObject): TObject;
 begin
   if (AEnv <> nil) and (FEnvironments.IndexOf(AEnv) < 0) then
+  begin
     FEnvironments.Add(AEnv);
+    AccountBytes(64);
+  end;
   Result := AEnv;
 end;
 
@@ -4541,6 +4607,7 @@ begin
     if idx >= 0 then
     begin
       FObjects.Delete(idx);
+      AccountBytes(-128);
       Exit(True);
     end;
   end;
@@ -4551,6 +4618,7 @@ begin
     if idx >= 0 then
     begin
       FEnvironments.Delete(idx);
+      AccountBytes(-64);
       Exit(True);
     end;
   end;
@@ -4652,7 +4720,6 @@ begin
     FNumberPrototype.SetProperty('toString', JSMakeFunction(NewNativeFunction('toString', @JSNumberToString)));
     FNumberPrototype.SetProperty('valueOf', JSMakeFunction(NewNativeFunction('valueOf', @JSNumberValueOf)));
   end;
-  GNumberPrototype := FNumberPrototype;
   Result := FNumberPrototype;
 end;
 
@@ -6274,6 +6341,7 @@ begin
       if obj.HeapOwned and (obj.RefCount <= 0) and (not obj.Pinned) then
       begin
         FObjects.Delete(i);
+        AccountBytes(-128);
         obj.BreakReferences();
         freed := True;
       end;
@@ -6388,7 +6456,6 @@ begin
     FAggregateErrorPrototype := nil;
     FPromisePrototype := nil;
     FAsyncGeneratorPrototype := nil;
-    GNumberPrototype := nil;
     FFunctionPrototype := nil;
     FObjectPrototype := nil;
     FErrorPrototype := nil;
@@ -6407,6 +6474,7 @@ begin
       FWeakCollections.Clear();
     if FOwnedHelpers <> nil then
       FOwnedHelpers.Clear();
+    FEstimatedBytes := 0;
     FClearing := False;
   end;
 end;

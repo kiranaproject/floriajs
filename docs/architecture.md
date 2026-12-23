@@ -321,9 +321,9 @@ Heap-side helpers (array/string methods) call back into JavaScript through
 `TFloriaJSHeap.SetFunctionInvoker`, which the VM wires to `CallFunction`.
 This keeps the built-in units independent of the VM unit.
 
-The console sink is a unit-level global, so it points at the context whose
-standard library was installed last. Multi-context console capture is
-therefore “last registered context wins”.
+The console sink (`TFloriaJSStdLibContext`) and `Function(...)` constructor are
+bound per context through `AHeap.OwnHelper`, so independent contexts log only
+to their own `Output` buffer and allocate on their own heap.
 
 **Timers need a host pump.** `setTimeout`/`setInterval` register callbacks in
 a queue owned by the context's heap. The host must call `Context.PumpTimers()`

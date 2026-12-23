@@ -55,6 +55,10 @@ type
     procedure TestContextDestruction();
     procedure TestBytecodeVMBackendExecution();
     procedure TestContextResetLifecycle();
+    procedure TestMultiContextConsoleAndFunctionIsolation();
+    procedure TestContextCreateDestroyChurn();
+    procedure TestShapeTransitionCapAndMemoryLimit();
+    procedure TestExecutionStepAndTimeoutBudgets();
   end;
 
   { Test 3: Lexer & Tokenizer Suite }
@@ -590,6 +594,162 @@ begin
       ctx.Reset();
     end;
     AssertTrue('Repeated reset keeps stable heap object baseline', ctx.Heap.GetObjectCount() <= initialObjCount + 5);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSEngineTest.TestMultiContextConsoleAndFunctionIsolation();
+var
+  engine: TFloriaJSEngine;
+  ctx1, ctx2: TFloriaJSContext;
+  res1, res2: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    ctx1 := engine.DefaultContext;
+    ctx2 := engine.CreateContext('second');
+
+    res1 := ctx1.Evaluate('console.log("c1-a"); (new Function("x", "return x + 1;"))(10);');
+    AssertTrue('ctx1 first eval succeeds', res1.Success);
+    AssertEquals('ctx1 Function result', '11', res1.StringValue);
+
+    res2 := ctx2.Evaluate('console.log("c2-a"); console.info("c2-b"); (new Function("x", "return x * 2;"))(10);');
+    AssertTrue('ctx2 eval succeeds', res2.Success);
+    AssertEquals('ctx2 Function result', '20', res2.StringValue);
+
+    // Returning to ctx1 must still log to ctx1.Output and not ctx2.Output.
+    res1 := ctx1.Evaluate('console.log("c1-b"); (new Function("a", "b", "return a + b;"))(3, 4);');
+    AssertTrue('ctx1 second eval succeeds', res1.Success);
+    AssertEquals('ctx1 second Function result', '7', res1.StringValue);
+
+    AssertEquals('ctx1 log line count', 2, ctx1.Output.Count);
+    AssertEquals('ctx1 first log line', 'c1-a', ctx1.Output[0]);
+    AssertEquals('ctx1 second log line', 'c1-b', ctx1.Output[1]);
+
+    AssertEquals('ctx2 log line count', 2, ctx2.Output.Count);
+    AssertEquals('ctx2 first log line', 'c2-a', ctx2.Output[0]);
+    AssertEquals('ctx2 second log line', 'c2-b', ctx2.Output[1]);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSEngineTest.TestContextCreateDestroyChurn();
+var
+  engine: TFloriaJSEngine;
+  ctx: TFloriaJSContext;
+  res: TFloriaJSResult;
+  i: Int32;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    for i := 1 to 20 do
+    begin
+      ctx := engine.CreateContext('churn_' + IntToStr(i));
+      res := ctx.Evaluate('console.log("iter", ' + IntToStr(i) + '); new Function("n", "return n + 1;")(' + IntToStr(i) + ');');
+      AssertTrue('churn context succeeds', res.Success);
+      AssertEquals('churn result matches', IntToStr(i + 1), res.StringValue);
+      AssertEquals('churn log isolated', 1, ctx.Output.Count);
+      engine.DestroyContext(ctx);
+    end;
+    res := engine.DefaultContext.Evaluate('console.log("still alive"); 99;');
+    AssertTrue('default context remains healthy after churn', res.Success);
+    AssertEquals('99', res.StringValue);
+    AssertEquals('default output untouched by churn', 1, engine.DefaultContext.Output.Count);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSEngineTest.TestShapeTransitionCapAndMemoryLimit();
+var
+  engine: TFloriaJSEngine;
+  ctx: TFloriaJSContext;
+  res: TFloriaJSResult;
+  diag: TFloriaJSDiagnosticResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    ctx := engine.DefaultContext;
+    ctx.Heap.MemoryLimit := 0;
+
+    // Generate > 65536 distinct property keys to verify the global shape transition table stays bounded.
+    res := ctx.Evaluate(
+      'var i;' +
+      'for (i = 0; i < 67000; i++) {' +
+      '  var o = {};' +
+      '  o["k_" + i] = i;' +
+      '}' +
+      'true;'
+    );
+    AssertTrue('high-cardinality shape creation completes safely', res.Success);
+    AssertTrue('shape transition table must stay capped <= 65536', FloriaJSShapeTransitionCount() <= 65536);
+  finally
+    engine := nil;
+  end;
+
+  engine := TFloriaJSEngine.Create();
+  try
+    ctx := engine.DefaultContext;
+    engine.MemoryLimit := ctx.Heap.EstimatedBytes + 16384;
+
+    res := ctx.Evaluate('var small = [1, 2, 3]; small.length;');
+    AssertTrue('small allocation succeeds within budget', res.Success);
+    AssertEquals('3', res.StringValue);
+
+    diag := ctx.EvaluateDetailed('var xs = []; for (var i = 0; i < 20000; i++) xs.push({});');
+    AssertEquals('runaway allocation fails as JS throw', Ord(fjdkJavaScriptThrow), Ord(diag.Kind));
+    AssertEquals('memory limit raises RangeError', 'RangeError', diag.ErrorName);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSEngineTest.TestExecutionStepAndTimeoutBudgets();
+var
+  engine: TFloriaJSEngine;
+  ctx: TFloriaJSContext;
+  res: TFloriaJSResult;
+  diag: TFloriaJSDiagnosticResult;
+  raisedLimit: Boolean;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    ctx := engine.DefaultContext;
+
+    // 1. Step limit aborts even if JS wraps the loop in try/catch.
+    ctx.MaxSteps := 5000;
+    ctx.TimeoutMS := 0;
+    res := ctx.Evaluate('try { while (true) {} } catch (e) {}');
+    AssertFalse('MaxSteps aborts infinite loop despite try/catch', res.Success);
+
+    diag := ctx.EvaluateDetailed('try { while (true) {} } catch (e) {}');
+    AssertEquals('MaxSteps classifies as host exception', Ord(fjdkHostException), Ord(diag.Kind));
+    AssertEquals('MaxSteps host exception class', 'EFloriaJSExecutionLimitError', diag.HostExceptionClass);
+
+    // EvaluateValue lets EFloriaJSExecutionLimitError propagate directly.
+    raisedLimit := False;
+    try
+      ctx.EvaluateValue('while (true) {}');
+    except
+      on E: EFloriaJSExecutionLimitError do
+        raisedLimit := True;
+    end;
+    AssertTrue('EvaluateValue raises EFloriaJSExecutionLimitError', raisedLimit);
+
+    // 2. Bounded loop still succeeds when steps stay below limit.
+    ctx.MaxSteps := 100000;
+    res := ctx.Evaluate('var s = 0; for (var i = 0; i < 10; i++) s += i; s;');
+    AssertTrue('bounded loop passes within MaxSteps', res.Success);
+    AssertEquals('45', res.StringValue);
+
+    // 3. Wall-clock timeout aborts infinite loop.
+    ctx.MaxSteps := 0;
+    ctx.TimeoutMS := 25;
+    diag := ctx.EvaluateDetailed('try { while (true) {} } catch (e) {}');
+    AssertEquals('TimeoutMS classifies as host exception', Ord(fjdkHostException), Ord(diag.Kind));
+    AssertEquals('TimeoutMS host exception class', 'EFloriaJSExecutionLimitError', diag.HostExceptionClass);
   finally
     engine := nil;
   end;

@@ -37,6 +37,7 @@ type
   TFloriaJSResult          = floria.js.types.TFloriaJSResult;
   TFloriaJSDiagnosticKind   = floria.js.types.TFloriaJSDiagnosticKind;
   TFloriaJSDiagnosticResult = floria.js.types.TFloriaJSDiagnosticResult;
+  EFloriaJSExecutionLimitError = floria.js.types.EFloriaJSExecutionLimitError;
 
   { Host timers }
   TFloriaJSTimerRegistry    = floria.js.timers.TFloriaJSTimerRegistry;
