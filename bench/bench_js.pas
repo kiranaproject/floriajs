@@ -149,6 +149,10 @@ begin
 
   AddWorkload('object/alloc-2k',
     'var n = 0; for (var i = 0; i < 2000; i++) { var o = {v: i}; n = n + o.v; } n;', 2000);
+
+  AddWorkload('collections/map-lookup-5k',
+    'var m = new Map(); for (var i = 0; i < 5000; i++) { m.set(i, i + 1); }' +
+    ' var s = 0; for (var i = 0; i < 5000; i++) { if (m.has(i)) s = s + m.get(i); } s;', 5000);
 end;
 
 var

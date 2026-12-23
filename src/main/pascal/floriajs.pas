@@ -119,6 +119,7 @@ type
   TFloriaJSCompiler        = floria.js.compiler.TFloriaJSCompiler;
 
   { Runtime & Context }
+  TFloriaJSCompiledScript  = floria.js.core.TFloriaJSCompiledScript;
   TFloriaJSContext         = floria.js.core.TFloriaJSContext;
   TFloriaJSEngine          = floria.js.core.TFloriaJSEngine;
 

@@ -26,6 +26,35 @@ type
   TFloriaJSEngine = class;
   TFloriaJSContext = class;
 
+  { Structured parse exception carrying source location }
+  EFloriaJSParseError = class(Exception)
+  private
+    FLine: Int32;
+    FColumn: Int32;
+  public
+    constructor Create(const AMessage: string; ALine, AColumn: Int32);
+    property Line: Int32 read FLine;
+    property Column: Int32 read FColumn;
+  end;
+
+  { Pre-compiled bytecode unit that can be executed repeatedly without re-parsing }
+  TFloriaJSCompiledScript = class
+  private
+    FBytecode: TFloriaJSBytecode;
+    FSourceName: string;
+    FIsExpression: Boolean;
+  public
+    constructor Create(ABytecode: TFloriaJSBytecode;
+      const ASourceName: string = ''; AIsExpression: Boolean = False);
+    destructor Destroy(); override;
+
+    function  Disassemble(): string;
+
+    property Bytecode: TFloriaJSBytecode read FBytecode;
+    property SourceName: string read FSourceName;
+    property IsExpression: Boolean read FIsExpression;
+  end;
+
   { TFloriaJSContext — Execution context for evaluating scripts }
   TFloriaJSContext = class
   private
@@ -41,6 +70,7 @@ type
 
     procedure InitContext();
     function  EvaluateScript(const AScript: string): TFloriaJSValue;
+    function  ExecuteCompiledRaw(ACompiled: TFloriaJSCompiledScript): TFloriaJSValue;
     function  GetTimerRegistry(): TFloriaJSTimerRegistry;
     { Module record helpers. See the implementation for the specification
       sections each one follows. }
@@ -105,6 +135,12 @@ type
     { Executes once and returns phase-aware diagnostics without changing the
       legacy result or its error strings. }
     function  EvaluateDetailed(const AScript: string; const ASourceName: string = ''): TFloriaJSDiagnosticResult;
+    { Compiles a script or single expression once for repeated execution. }
+    function  CompileScript(const AScript: string; const ASourceName: string = ''): TFloriaJSCompiledScript;
+    function  CompileExpression(const AExpr: string; const ASourceName: string = ''): TFloriaJSCompiledScript;
+    function  ExecuteCompiled(ACompiled: TFloriaJSCompiledScript): TFloriaJSResult;
+    function  ExecuteCompiledValue(ACompiled: TFloriaJSCompiledScript): TFloriaJSValue;
+    function  ExecuteCompiledDetailed(ACompiled: TFloriaJSCompiledScript): TFloriaJSDiagnosticResult;
     { Runs the contents of a JavaScript file. A missing or unreadable file is
       reported as a failed result rather than an exception, so a host can show
       the error. }
@@ -202,26 +238,6 @@ type
 
 implementation
 
-type
-  { Internal exception carrying structured parser location without changing
-    the legacy parser error strings exposed by existing APIs. }
-  EFloriaJSParseError = class(Exception)
-  private
-    FLine: Int32;
-    FColumn: Int32;
-  public
-    constructor Create(const AMessage: string; ALine, AColumn: Int32);
-    property Line: Int32 read FLine;
-    property Column: Int32 read FColumn;
-  end;
-
-constructor EFloriaJSParseError.Create(const AMessage: string; ALine, AColumn: Int32);
-begin
-  inherited Create(AMessage);
-  FLine := ALine;
-  FColumn := AColumn;
-end;
-
 procedure AssignDiagnostic(var ADiagnostic: TFloriaJSDiagnosticResult;
   const ABaseResult: TFloriaJSResult; AKind: TFloriaJSDiagnosticKind;
   const ASourceName, AErrorName, AMessage, AHostExceptionClass: string;
@@ -235,6 +251,40 @@ begin
   ADiagnostic.Line := ALine;
   ADiagnostic.Column := AColumn;
   ADiagnostic.HostExceptionClass := AHostExceptionClass;
+end;
+
+{ EFloriaJSParseError }
+
+constructor EFloriaJSParseError.Create(const AMessage: string; ALine, AColumn: Int32);
+begin
+  inherited Create(AMessage);
+  FLine := ALine;
+  FColumn := AColumn;
+end;
+
+{ TFloriaJSCompiledScript }
+
+constructor TFloriaJSCompiledScript.Create(ABytecode: TFloriaJSBytecode;
+  const ASourceName: string = ''; AIsExpression: Boolean = False);
+begin
+  inherited Create();
+  FBytecode := ABytecode;
+  FSourceName := ASourceName;
+  FIsExpression := AIsExpression;
+end;
+
+destructor TFloriaJSCompiledScript.Destroy();
+begin
+  FBytecode := nil;
+  inherited Destroy();
+end;
+
+function TFloriaJSCompiledScript.Disassemble(): string;
+begin
+  if FBytecode <> nil then
+    Result := FBytecode.Disassemble()
+  else
+    Result := '';
 end;
 
 { TFloriaJSContext }
@@ -411,6 +461,151 @@ begin
     on E: Exception do
       AssignDiagnostic(Result, FloriaJSMakeErrorResult(E.Message), fjdkHostException,
         ASourceName, '', E.Message, E.ClassName);
+  end;
+end;
+
+function TFloriaJSContext.CompileScript(const AScript: string;
+  const ASourceName: string = ''): TFloriaJSCompiledScript;
+var
+  parser: TFloriaJSParser;
+  prog: TFloriaJSProgram;
+  code: TFloriaJSBytecode;
+begin
+  parser := TFloriaJSParser.Create(AScript);
+  try
+    prog := parser.ParseProgram();
+    try
+      if parser.HasErrors() then
+        raise EFloriaJSParseError.Create(parser.GetError(0),
+          parser.GetErrorLine(0), parser.GetErrorColumn(0));
+      code := FCompiler.CompileProgram(prog);
+      Result := TFloriaJSCompiledScript.Create(code, ASourceName, False);
+    finally
+      prog := nil;
+    end;
+  finally
+    parser := nil;
+  end;
+end;
+
+function TFloriaJSContext.CompileExpression(const AExpr: string;
+  const ASourceName: string = ''): TFloriaJSCompiledScript;
+var
+  parser: TFloriaJSParser;
+  expr: TFloriaJSExprNode;
+  code: TFloriaJSBytecode;
+begin
+  parser := TFloriaJSParser.Create(AExpr);
+  try
+    expr := parser.ParseExpression();
+    try
+      if parser.HasErrors() then
+        raise EFloriaJSParseError.Create(parser.GetError(0),
+          parser.GetErrorLine(0), parser.GetErrorColumn(0));
+      if parser.CurrentToken.Kind <> tkEOF then
+        raise EFloriaJSParseError.Create(
+          'Unexpected token "' + parser.CurrentToken.Text + '" after expression',
+          parser.CurrentToken.Line, parser.CurrentToken.Column);
+      code := FCompiler.CompileExpression(expr);
+      Result := TFloriaJSCompiledScript.Create(code, ASourceName, True);
+    finally
+      expr := nil;
+    end;
+  finally
+    parser := nil;
+  end;
+end;
+
+function TFloriaJSContext.ExecuteCompiledRaw(
+  ACompiled: TFloriaJSCompiledScript): TFloriaJSValue;
+begin
+  if (ACompiled = nil) or (ACompiled.Bytecode = nil) then
+    Exit(JSMakeUndefined());
+
+  if FHeap <> nil then
+    FHeap.Collect();
+
+  Result := FVM.Execute(ACompiled.Bytecode, FGlobalEnv);
+  DrainPromiseJobs();
+end;
+
+function TFloriaJSContext.ExecuteCompiled(
+  ACompiled: TFloriaJSCompiledScript): TFloriaJSResult;
+var
+  val: TFloriaJSValue;
+begin
+  if (ACompiled = nil) or (ACompiled.Bytecode = nil) then
+    Exit(FloriaJSMakeOkResult('undefined'));
+
+  try
+    val := ExecuteCompiledRaw(ACompiled);
+    Result.Success := True;
+    Result.ResultType := val.Kind;
+    Result.StringValue := val.ToString();
+    Result.NumberValue := val.ToNumber();
+    Result.BooleanValue := val.ToBoolean();
+    Result.ErrorMessage := '';
+  except
+    on E: Exception do
+      Result := FloriaJSMakeErrorResult(E.Message);
+  end;
+end;
+
+function TFloriaJSContext.ExecuteCompiledValue(
+  ACompiled: TFloriaJSCompiledScript): TFloriaJSValue;
+begin
+  Result := ExecuteCompiledRaw(ACompiled);
+  if Result.IsObject() and (Result.ObjVal <> nil) then
+    Result.ObjVal.Pin();
+end;
+
+function TFloriaJSContext.ExecuteCompiledDetailed(
+  ACompiled: TFloriaJSCompiledScript): TFloriaJSDiagnosticResult;
+var
+  val: TFloriaJSValue;
+  srcName: string;
+begin
+  if ACompiled <> nil then
+    srcName := ACompiled.SourceName
+  else
+    srcName := '';
+
+  if (ACompiled = nil) or (ACompiled.Bytecode = nil) then
+  begin
+    AssignDiagnostic(Result, FloriaJSMakeOkResult('undefined'), fjdkSuccess,
+      srcName, '', '', '');
+    Exit;
+  end;
+
+  try
+    val := ExecuteCompiledRaw(ACompiled);
+    Result.Result.Success := True;
+    Result.Result.ResultType := val.Kind;
+    Result.Result.StringValue := val.ToString();
+    Result.Result.NumberValue := val.ToNumber();
+    Result.Result.BooleanValue := val.ToBoolean();
+    Result.Result.ErrorMessage := '';
+    Result.Kind := fjdkSuccess;
+    Result.ErrorName := '';
+    Result.Message := '';
+    Result.SourceName := srcName;
+    Result.Line := 0;
+    Result.Column := 0;
+    Result.HostExceptionClass := '';
+  except
+    on E: EFloriaJSThrow do
+    begin
+      if E.Value.IsObject() and (E.Value.ObjVal is TFloriaJSError) then
+        AssignDiagnostic(Result, FloriaJSMakeErrorResult(E.Message), fjdkJavaScriptThrow,
+          srcName, TFloriaJSError(E.Value.ObjVal).Name,
+          TFloriaJSError(E.Value.ObjVal).Message, '')
+      else
+        AssignDiagnostic(Result, FloriaJSMakeErrorResult(E.Message), fjdkJavaScriptThrow,
+          srcName, '', E.Message, '');
+    end;
+    on E: Exception do
+      AssignDiagnostic(Result, FloriaJSMakeErrorResult(E.Message), fjdkHostException,
+        srcName, '', E.Message, E.ClassName);
   end;
 end;
 

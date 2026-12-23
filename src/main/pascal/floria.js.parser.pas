@@ -229,6 +229,7 @@ type
       top-level await become legal. }
     procedure SetModuleMode(AValue: Boolean);
     property IsModule: Boolean read FIsModule;
+    property CurrentToken: TFloriaJSToken read FCurrent;
     { Marks the source as eval code, optionally a direct eval. }
     property IsEvalCode: Boolean read FIsEvalCode write FIsEvalCode;
     property AllowPrivateNames: Boolean read FAllowPrivateNames write FAllowPrivateNames;

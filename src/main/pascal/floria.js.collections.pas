@@ -71,12 +71,17 @@ type
     FEntries: TFloriaJSMapEntryArray;
     FCount: Int32;
     FCapacity: Int32;
+    FBuckets: array of Int32;
+    FTombstones: Int32;
     { A weak map holds its keys without retaining them. The collector prunes
       entries whose key is dead, so a key can be reclaimed while the map is
       still alive. }
     FWeakKeys: Boolean;
+    function FindSlot(const AKey: TFloriaJSValue; out AInsertSlot: Int32): Int32;
     function FindIndex(const AKey: TFloriaJSValue): Int32;
     procedure EnsureCapacity(AMinCapacity: Int32);
+    procedure RebuildBuckets(ANewSize: Int32);
+    function EnsureBucketCapacity(): Boolean;
   public
     constructor Create(AProto: TFloriaJSObject = nil; AWeakKeys: Boolean = False);
     destructor Destroy(); override;
@@ -113,9 +118,14 @@ type
     FValues: array of TFloriaJSValue;
     FCount: Int32;
     FCapacity: Int32;
+    FBuckets: array of Int32;
+    FTombstones: Int32;
     FWeakValues: Boolean;
+    function FindSlot(const AValue: TFloriaJSValue; out AInsertSlot: Int32): Int32;
     function FindIndex(const AValue: TFloriaJSValue): Int32;
     procedure EnsureCapacity(AMinCapacity: Int32);
+    procedure RebuildBuckets(ANewSize: Int32);
+    function EnsureBucketCapacity(): Boolean;
   public
     constructor Create(AProto: TFloriaJSObject = nil; AWeakValues: Boolean = False);
     destructor Destroy(); override;
@@ -166,6 +176,80 @@ function JSIteratorToArray(const AIterator: TFloriaJSIterator): TFloriaJSArray;
 
 implementation
 
+const
+  BUCKET_EMPTY = -1;
+  BUCKET_TOMBSTONE = -2;
+
+function MixHash32(AH: UInt32): UInt32;
+begin
+  AH := AH xor (AH shr 16);
+  AH := UInt32((UInt64(AH) * UInt64($45D9F3B)) and $FFFFFFFF);
+  Result := AH xor (AH shr 16);
+end;
+
+function SameValueZeroHash(const AValue: TFloriaJSValue): UInt32;
+var
+  d: Float64;
+  bits: UInt64;
+  ptr: Pointer;
+  i: Int32;
+  h: UInt32;
+begin
+  case AValue.Kind of
+    fjstUndefined:
+      Result := $9E3779B9;
+    fjstNull:
+      Result := $85EBCA6B;
+    fjstBoolean:
+      if AValue.NumVal <> 0.0 then
+        Result := $C2B2AE35
+      else
+        Result := $27D4EB2F;
+    fjstNumber:
+      begin
+        if IsNaN(AValue.NumVal) then
+          Exit($7FF81234);
+        { Normalize -0.0 and +0.0 so SameValueZero hashes them identically. }
+        if AValue.NumVal = 0.0 then
+          d := 0.0
+        else
+          d := AValue.NumVal;
+        bits := 0;
+        Move(d, bits, 8);
+        Result := MixHash32(UInt32(bits xor (bits shr 32)));
+      end;
+    fjstString, fjstBigInt:
+      begin
+        if AValue.Kind = fjstString then
+          h := $811C9DC5
+        else
+          h := $811C9DC5 xor $1F1F1F1F;
+        for i := 0 to Length(AValue.StrVal) - 1 do
+        begin
+          h := h xor UInt32(AValue.StrVal[i]);
+          h := UInt32((UInt64(h) * UInt64(16777619)) and $FFFFFFFF);
+        end;
+        Result := h;
+      end;
+    fjstSymbol:
+      begin
+        d := AValue.NumVal;
+        bits := 0;
+        Move(d, bits, 8);
+        Result := MixHash32(UInt32(bits xor (bits shr 32)) xor $517CC1B7);
+      end;
+    fjstObject, fjstArray, fjstFunction:
+      begin
+        ptr := Pointer(AValue.ObjVal);
+        bits := 0;
+        Move(ptr, bits, SizeOf(Pointer));
+        Result := MixHash32(UInt32((bits shr 3) xor (bits shr 32)) xor $165667B1);
+      end;
+  else
+    Result := 0;
+  end;
+end;
+
 { SameValueZero comparison helper }
 function SameValueZero(const A, B: TFloriaJSValue): Boolean;
 begin
@@ -201,6 +285,7 @@ begin
   inherited Create(AProto);
   FCount := 0;
   FCapacity := 8;
+  FTombstones := 0;
   FWeakKeys := AWeakKeys;
   SetLength(FEntries, FCapacity);
 end;
@@ -209,6 +294,7 @@ destructor TFloriaJSMap.Destroy();
 begin
   Clear();
   SetLength(FEntries, 0);
+  SetLength(FBuckets, 0);
   inherited Destroy();
 end;
 
@@ -216,6 +302,7 @@ procedure TFloriaJSMap.BreakReferences();
 begin
   Clear();
   SetLength(FEntries, 0);
+  SetLength(FBuckets, 0);
   FCapacity := 0;
   inherited BreakReferences();
 end;
@@ -231,14 +318,87 @@ begin
   end;
 end;
 
+procedure TFloriaJSMap.RebuildBuckets(ANewSize: Int32);
+var
+  i, mask, slot: Int32;
+begin
+  if ANewSize < 16 then
+    ANewSize := 16;
+  SetLength(FBuckets, ANewSize);
+  for i := 0 to ANewSize - 1 do
+    FBuckets[i] := BUCKET_EMPTY;
+  FTombstones := 0;
+  mask := ANewSize - 1;
+  for i := 0 to FCount - 1 do
+  begin
+    slot := Int32(SameValueZeroHash(FEntries[i].Key) and UInt32(mask));
+    while FBuckets[slot] <> BUCKET_EMPTY do
+      slot := (slot + 1) and mask;
+    FBuckets[slot] := i;
+  end;
+end;
+
+function TFloriaJSMap.EnsureBucketCapacity(): Boolean;
+var
+  cap: Int32;
+begin
+  cap := Length(FBuckets);
+  if cap = 0 then
+  begin
+    RebuildBuckets(16);
+    Exit(True);
+  end;
+  if (FCount + 1 + FTombstones) * 10 >= cap * 7 then
+  begin
+    if (FCount + 1) * 2 >= cap then
+      RebuildBuckets(cap * 2)
+    else
+      RebuildBuckets(cap);
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function TFloriaJSMap.FindSlot(const AKey: TFloriaJSValue;
+  out AInsertSlot: Int32): Int32;
+var
+  mask, slot, firstTombstone, entryIdx: Int32;
+begin
+  AInsertSlot := -1;
+  if Length(FBuckets) = 0 then
+    Exit(-1);
+  mask := Length(FBuckets) - 1;
+  slot := Int32(SameValueZeroHash(AKey) and UInt32(mask));
+  firstTombstone := -1;
+  while True do
+  begin
+    entryIdx := FBuckets[slot];
+    if entryIdx = BUCKET_EMPTY then
+    begin
+      if firstTombstone >= 0 then
+        AInsertSlot := firstTombstone
+      else
+        AInsertSlot := slot;
+      Exit(-1);
+    end;
+    if entryIdx = BUCKET_TOMBSTONE then
+    begin
+      if firstTombstone < 0 then
+        firstTombstone := slot;
+    end
+    else if SameValueZero(FEntries[entryIdx].Key, AKey) then
+      Exit(entryIdx);
+    slot := (slot + 1) and mask;
+  end;
+end;
+
 function TFloriaJSMap.FindIndex(const AKey: TFloriaJSValue): Int32;
 var
-  i: Int32;
+  unusedSlot: Int32;
 begin
-  for i := 0 to FCount - 1 do
-    if SameValueZero(FEntries[i].Key, AKey) then
-      Exit(i);
-  Result := -1;
+  if FCount = 0 then
+    Exit(-1);
+  Result := FindSlot(AKey, unusedSlot);
 end;
 
 function TFloriaJSMap.GetSize(): Int32;
@@ -248,9 +408,9 @@ end;
 
 procedure TFloriaJSMap.SetItem(const AKey, AValue: TFloriaJSValue);
 var
-  idx: Int32;
+  idx, insertSlot: Int32;
 begin
-  idx := FindIndex(AKey);
+  idx := FindSlot(AKey, insertSlot);
   if idx >= 0 then
   begin
     JSReleaseValue(FEntries[idx].Value);
@@ -260,11 +420,16 @@ begin
   else
   begin
     EnsureCapacity(FCount + 1);
+    if EnsureBucketCapacity() or (insertSlot < 0) then
+      FindSlot(AKey, insertSlot);
     FEntries[FCount].Key := AKey;
     FEntries[FCount].Value := AValue;
     if not FWeakKeys then
       JSRetainValue(AKey);
     JSRetainValue(AValue);
+    if FBuckets[insertSlot] = BUCKET_TOMBSTONE then
+      Dec(FTombstones);
+    FBuckets[insertSlot] := FCount;
     Inc(FCount);
   end;
 end;
@@ -287,7 +452,7 @@ end;
 
 function TFloriaJSMap.DeleteItem(const AKey: TFloriaJSValue): Boolean;
 var
-  idx, i: Int32;
+  idx, i, lastIdx: Int32;
 begin
   idx := FindIndex(AKey);
   if idx < 0 then Exit(False);
@@ -296,12 +461,32 @@ begin
     JSReleaseValue(FEntries[idx].Key);
   JSReleaseValue(FEntries[idx].Value);
 
+  lastIdx := FCount - 1;
   for i := idx to FCount - 2 do
     FEntries[i] := FEntries[i + 1];
 
   Dec(FCount);
   FEntries[FCount].Key := JSMakeUndefined();
   FEntries[FCount].Value := JSMakeUndefined();
+
+  if FCount = 0 then
+  begin
+    FTombstones := 0;
+    SetLength(FBuckets, 0);
+  end
+  else if Length(FBuckets) > 0 then
+  begin
+    for i := 0 to High(FBuckets) do
+    begin
+      if FBuckets[i] = idx then
+      begin
+        FBuckets[i] := BUCKET_TOMBSTONE;
+        Inc(FTombstones);
+      end
+      else if (idx < lastIdx) and (FBuckets[i] > idx) then
+        Dec(FBuckets[i]);
+    end;
+  end;
   Result := True;
 end;
 
@@ -318,6 +503,8 @@ begin
     FEntries[i].Value := JSMakeUndefined();
   end;
   FCount := 0;
+  FTombstones := 0;
+  SetLength(FBuckets, 0);
 end;
 
 { A weak map drops the entries whose key object the collector has reclaimed. }
@@ -357,6 +544,21 @@ begin
     end;
   end;
   FCount := kept;
+  if Result and (Length(FBuckets) > 0) then
+  begin
+    if FCount = 0 then
+    begin
+      FTombstones := 0;
+      SetLength(FBuckets, 0);
+    end
+    else
+    begin
+      i := 16;
+      while i * 7 < FCount * 10 do
+        i := i * 2;
+      RebuildBuckets(i);
+    end;
+  end;
 end;
 
 function TFloriaJSMap.PruneWeakEntries(): Boolean;
@@ -384,6 +586,7 @@ begin
   inherited Create(AProto);
   FCount := 0;
   FCapacity := 8;
+  FTombstones := 0;
   FWeakValues := AWeakValues;
   SetLength(FValues, FCapacity);
 end;
@@ -392,6 +595,7 @@ destructor TFloriaJSSet.Destroy();
 begin
   Clear();
   SetLength(FValues, 0);
+  SetLength(FBuckets, 0);
   inherited Destroy();
 end;
 
@@ -399,6 +603,7 @@ procedure TFloriaJSSet.BreakReferences();
 begin
   Clear();
   SetLength(FValues, 0);
+  SetLength(FBuckets, 0);
   FCapacity := 0;
   inherited BreakReferences();
 end;
@@ -414,14 +619,87 @@ begin
   end;
 end;
 
+procedure TFloriaJSSet.RebuildBuckets(ANewSize: Int32);
+var
+  i, mask, slot: Int32;
+begin
+  if ANewSize < 16 then
+    ANewSize := 16;
+  SetLength(FBuckets, ANewSize);
+  for i := 0 to ANewSize - 1 do
+    FBuckets[i] := BUCKET_EMPTY;
+  FTombstones := 0;
+  mask := ANewSize - 1;
+  for i := 0 to FCount - 1 do
+  begin
+    slot := Int32(SameValueZeroHash(FValues[i]) and UInt32(mask));
+    while FBuckets[slot] <> BUCKET_EMPTY do
+      slot := (slot + 1) and mask;
+    FBuckets[slot] := i;
+  end;
+end;
+
+function TFloriaJSSet.EnsureBucketCapacity(): Boolean;
+var
+  cap: Int32;
+begin
+  cap := Length(FBuckets);
+  if cap = 0 then
+  begin
+    RebuildBuckets(16);
+    Exit(True);
+  end;
+  if (FCount + 1 + FTombstones) * 10 >= cap * 7 then
+  begin
+    if (FCount + 1) * 2 >= cap then
+      RebuildBuckets(cap * 2)
+    else
+      RebuildBuckets(cap);
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function TFloriaJSSet.FindSlot(const AValue: TFloriaJSValue;
+  out AInsertSlot: Int32): Int32;
+var
+  mask, slot, firstTombstone, entryIdx: Int32;
+begin
+  AInsertSlot := -1;
+  if Length(FBuckets) = 0 then
+    Exit(-1);
+  mask := Length(FBuckets) - 1;
+  slot := Int32(SameValueZeroHash(AValue) and UInt32(mask));
+  firstTombstone := -1;
+  while True do
+  begin
+    entryIdx := FBuckets[slot];
+    if entryIdx = BUCKET_EMPTY then
+    begin
+      if firstTombstone >= 0 then
+        AInsertSlot := firstTombstone
+      else
+        AInsertSlot := slot;
+      Exit(-1);
+    end;
+    if entryIdx = BUCKET_TOMBSTONE then
+    begin
+      if firstTombstone < 0 then
+        firstTombstone := slot;
+    end
+    else if SameValueZero(FValues[entryIdx], AValue) then
+      Exit(entryIdx);
+    slot := (slot + 1) and mask;
+  end;
+end;
+
 function TFloriaJSSet.FindIndex(const AValue: TFloriaJSValue): Int32;
 var
-  i: Int32;
+  unusedSlot: Int32;
 begin
-  for i := 0 to FCount - 1 do
-    if SameValueZero(FValues[i], AValue) then
-      Exit(i);
-  Result := -1;
+  if FCount = 0 then
+    Exit(-1);
+  Result := FindSlot(AValue, unusedSlot);
 end;
 
 function TFloriaJSSet.GetItem(AIndex: Int32): TFloriaJSValue;
@@ -460,16 +738,38 @@ begin
     end;
   end;
   FCount := kept;
+  if Result and (Length(FBuckets) > 0) then
+  begin
+    if FCount = 0 then
+    begin
+      FTombstones := 0;
+      SetLength(FBuckets, 0);
+    end
+    else
+    begin
+      i := 16;
+      while i * 7 < FCount * 10 do
+        i := i * 2;
+      RebuildBuckets(i);
+    end;
+  end;
 end;
 
 procedure TFloriaJSSet.AddItem(const AValue: TFloriaJSValue);
+var
+  insertSlot: Int32;
 begin
-  if FindIndex(AValue) >= 0 then Exit;
+  if FindSlot(AValue, insertSlot) >= 0 then Exit;
 
   EnsureCapacity(FCount + 1);
+  if EnsureBucketCapacity() or (insertSlot < 0) then
+    FindSlot(AValue, insertSlot);
   FValues[FCount] := AValue;
   if not FWeakValues then
     JSRetainValue(AValue);
+  if FBuckets[insertSlot] = BUCKET_TOMBSTONE then
+    Dec(FTombstones);
+  FBuckets[insertSlot] := FCount;
   Inc(FCount);
 end;
 
@@ -480,17 +780,39 @@ end;
 
 function TFloriaJSSet.DeleteItem(const AValue: TFloriaJSValue): Boolean;
 var
-  idx, i: Int32;
+  idx, i, lastIdx: Int32;
 begin
   idx := FindIndex(AValue);
   if idx < 0 then Exit(False);
 
-  JSReleaseValue(FValues[idx]);
+  if not FWeakValues then
+    JSReleaseValue(FValues[idx]);
+
+  lastIdx := FCount - 1;
   for i := idx to FCount - 2 do
     FValues[i] := FValues[i + 1];
 
   Dec(FCount);
   FValues[FCount] := JSMakeUndefined();
+
+  if FCount = 0 then
+  begin
+    FTombstones := 0;
+    SetLength(FBuckets, 0);
+  end
+  else if Length(FBuckets) > 0 then
+  begin
+    for i := 0 to High(FBuckets) do
+    begin
+      if FBuckets[i] = idx then
+      begin
+        FBuckets[i] := BUCKET_TOMBSTONE;
+        Inc(FTombstones);
+      end
+      else if (idx < lastIdx) and (FBuckets[i] > idx) then
+        Dec(FBuckets[i]);
+    end;
+  end;
   Result := True;
 end;
 
@@ -505,6 +827,8 @@ begin
     FValues[i] := JSMakeUndefined();
   end;
   FCount := 0;
+  FTombstones := 0;
+  SetLength(FBuckets, 0);
 end;
 
 { Map JS Bindings }

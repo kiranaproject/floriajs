@@ -325,7 +325,8 @@ A bound function is a function object of its own, as in ECMAScript:
 - `keys`, `values`, and `entries` return **iterator objects** with `next()`,
   not arrays. `Map` and `Set` are iterable themselves: `for…of` over a `Map`
   yields `[key, value]` pairs and over a `Set` yields its values.
-- Lookup remains linear rather than hash-based.
+- Storage preserves insertion order in dense backing arrays while indexing keys
+  and values via an open-addressing hash table (`SameValueZeroHash`).
 
 ### Date
 
@@ -603,7 +604,7 @@ are grouped by cause, because the three groups have different answers:
 | Timers | Require the host to call `Ctx.PumpTimers()`; no built-in event loop. Timer state is owned by the context's heap, so pumping one context cannot run another context's callbacks. | The host owns the main loop. |
 | Strings | Stored as UTF-8, but `length`, indexing, slicing, `charCodeAt`, and `for…of` expose UTF-16 code units. Regular-expression matching still operates on the UTF-8 representation. | Conversion happens at the JS boundary; the internal storage remains compact. |
 | `globalThis` | A live global object backed by the root environment. | Global lexical bindings intentionally stay out of the object. |
-| `Map`/`Set` storage | Lookup is linear rather than hash-based. | Simplicity; hashing is not scheduled. |
+| `Map`/`Set` storage | Open-addressing hash index with dense insertion-order arrays (`SameValueZeroHash`). | O(1) expected lookup while preserving ECMAScript insertion order and weak pruning. |
 | Regular expressions | Backed by Blaise `RegExpr`; advanced ECMAScript features (lookbehind, named groups, Unicode property escapes) are not guaranteed. `d`, `g`, `i`, `m`, `s`, `u`, `v`, and `y` are accepted; advanced `u`/`v` matching semantics are not guaranteed. | Reuses the standard-library regex engine instead of shipping one. |
 | `Object.freeze` / `seal` | Now update per-property `writable`/`configurable` flags. Frozen objects reject writes, additions, and deletes; sealed objects reject additions and deletes while retaining writability. |
 | `Object.defineProperty` | Honours `value`, `writable`, `enumerable`, `configurable`, `get`, and `set`. Existing non-configurable properties cannot be converted between data and accessor forms. Accessor descriptors do not use `writable`. |

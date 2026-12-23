@@ -17,8 +17,8 @@ Last refreshed 2026-12-23 (post-Blaise migration):
   outside `floriajs`).
 - Runtime: bytecode VM only. The AST tree-walker is removed.
 - Pipeline: lexer → parser → AST → compiler → `TFloriaJSBytecode` → `TFloriaJSVM`.
-- Test suite: **271 tests pass** with `./build.sh test` (`blaise.testing`).
-- Benchmark suite: **13 workloads** with a checked-in Blaise baseline
+- Test suite: **273 tests pass** with `./build.sh test` (`blaise.testing`).
+- Benchmark suite: **14 workloads** with a checked-in Blaise baseline
   (`bench/baseline.txt`); `--check` guards a 20% regression.
 - Node comparison: **13 file-based workloads**, geometric mean **17.1x** Node
   under Blaise; `--check` guards a 25% ratio regression.
@@ -1728,8 +1728,8 @@ of the tree-walking interpreter and external FTML bindings:
 - [x] Enforce `TFloriaJSEngine.MemoryLimit` and add `MaxSteps`/`TimeoutMS` budgets (`EFloriaJSExecutionLimitError`).
 
 ### Phase 4 — Blaise Performance Pass and Compiled-Script API
-- [ ] Tier 1 hot-path reductions (`FPrivateNames` lazy allocation, symbol scan fast-skip, `RunLoop` IC constant deferrals).
-- [ ] Tier 2 `Map`/`Set` hash indexing + `TFloriaJSCompiledScript` reusable compile-once API + refreshed baselines.
+- [x] Tier 1 hot-path reductions (`FPrivateNames` lazy allocation, symbol scan fast-skip, `RunLoop` IC constant deferrals).
+- [x] Tier 2 `Map`/`Set` hash indexing + `TFloriaJSCompiledScript` reusable compile-once API + refreshed baselines (`collections/map-lookup-5k` `99.5 us/op`, Node comparison geomean `17.1x`, `273` unit tests, `5,661` Test262 records).
 
 ### Phase 5 — Standalone `floriajs` CLI and REPL
 - [ ] Add `cli/` pure-JS CLI binary and interactive REPL (`./build.sh cli`).

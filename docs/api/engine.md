@@ -202,7 +202,12 @@ procedure RegisterFunction(const AName: string; AProc: TFloriaJSNativeProc);
 procedure RegisterMethod(const AName: string; AMethod: TFloriaJSNativeMethod);
 
 function  Evaluate(const AScript: string): TFloriaJSResult; virtual;
-function  EvaluateDetailed(const AScript: string): TFloriaJSResult; virtual;
+function  EvaluateDetailed(const AScript: string; const ASourceName: string = ''): TFloriaJSDiagnosticResult;
+function  CompileScript(const AScript: string; const ASourceName: string = ''): TFloriaJSCompiledScript;
+function  CompileExpression(const AExpr: string; const ASourceName: string = ''): TFloriaJSCompiledScript;
+function  ExecuteCompiled(ACompiled: TFloriaJSCompiledScript): TFloriaJSResult;
+function  ExecuteCompiledValue(ACompiled: TFloriaJSCompiledScript): TFloriaJSValue;
+function  ExecuteCompiledDetailed(ACompiled: TFloriaJSCompiledScript): TFloriaJSDiagnosticResult;
 function  EvaluateValue(const AScript: string): TFloriaJSValue; virtual;
 procedure ReleaseValue(const AValue: TFloriaJSValue); virtual;
 procedure Reset(); virtual;
@@ -336,24 +341,53 @@ The original `TFloriaJSResult`, existing virtual method slots, `Evaluate`,
 `Exception`, with the same messages so existing broad exception handlers remain
 compatible.
 
-To avoid re-parsing and re-compiling, compile directly with `Ctx.Compiler`
-and run the chunk with `Ctx.VM.Execute`:
+To avoid re-parsing and re-compiling on repeated runs, use `CompileScript` or
+`CompileExpression` to produce a reusable `TFloriaJSCompiledScript` instance,
+and run it through `ExecuteCompiled`, `ExecuteCompiledValue`, or
+`ExecuteCompiledDetailed`:
 
 ```pascal
-Parser := TFloriaJSParser.Create('1 + 2;');
-try
-  Prog := Parser.ParseProgram();
+var
+  Compiled: TFloriaJSCompiledScript;
+  Res: TFloriaJSResult;
+  Val: TFloriaJSValue;
+begin
+  Compiled := Ctx.CompileScript('count += 1; count * 10;', 'counter.js');
   try
-    Code := Ctx.Compiler.CompileProgram(Prog);
-    Value := Ctx.VM.Execute(Code, Ctx.GlobalEnv);
-    Code := nil;
+    Res := Ctx.ExecuteCompiled(Compiled);
   finally
-    Prog := nil;
+    Compiled := nil;
   end;
-finally
-  parser := nil;
+
+  Compiled := Ctx.CompileExpression('({ total: count + 5 })', 'expr.js');
+  try
+    Val := Ctx.ExecuteCompiledValue(Compiled);
+    try
+      // Use Val.AsObject()...
+    finally
+      Ctx.ReleaseValue(Val);
+    end;
+  finally
+    Compiled := nil;
+  end;
 end;
 ```
+
+### `TFloriaJSCompiledScript`
+
+`TFloriaJSCompiledScript` wraps a compiled `TFloriaJSBytecode` chunk alongside
+its optional `SourceName` and `IsExpression` metadata:
+
+- `CompileScript(AScript, ASourceName)` parses and compiles a full script body,
+  raising `EFloriaJSParseError` or `EFloriaJSCompileError` on invalid source.
+- `CompileExpression(AExpr, ASourceName)` parses and compiles a single
+  expression, raising `EFloriaJSParseError` on syntax errors or trailing tokens.
+- `ExecuteCompiled`, `ExecuteCompiledValue`, and `ExecuteCompiledDetailed`
+  collect the context heap, run the cached bytecode on `Ctx.VM`, and drain
+  queued Promise microtasks without re-parsing. `ExecuteCompiledValue` pins
+  returned heap objects until `ReleaseValue` is called.
+- `Disassemble()` returns the human-readable bytecode listing for the compiled
+  chunk.
 
 ### `EvaluateValue`
 

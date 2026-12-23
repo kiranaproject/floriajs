@@ -59,6 +59,8 @@ type
     procedure TestContextCreateDestroyChurn();
     procedure TestShapeTransitionCapAndMemoryLimit();
     procedure TestExecutionStepAndTimeoutBudgets();
+    procedure TestMapSetHashIndexing();
+    procedure TestCompiledScriptExecution();
   end;
 
   { Test 3: Lexer & Tokenizer Suite }
@@ -750,6 +752,122 @@ begin
     diag := ctx.EvaluateDetailed('try { while (true) {} } catch (e) {}');
     AssertEquals('TimeoutMS classifies as host exception', Ord(fjdkHostException), Ord(diag.Kind));
     AssertEquals('TimeoutMS host exception class', 'EFloriaJSExecutionLimitError', diag.HostExceptionClass);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSEngineTest.TestMapSetHashIndexing();
+var
+  engine: TFloriaJSEngine;
+  ctx: TFloriaJSContext;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    ctx := engine.DefaultContext;
+    res := ctx.Evaluate(
+      'var m = new Map();' +
+      'm.set(-0, "zero");' +
+      'if (m.get(+0) !== "zero") throw new Error("zero-norm");' +
+      'm.set(NaN, "nan");' +
+      'if (m.get(NaN) !== "nan") throw new Error("nan-key");' +
+      'var o1 = { a: 1 }, o2 = { a: 1 };' +
+      'var sym1 = Symbol("k"), sym2 = Symbol("k");' +
+      'm.set(o1, 100); m.set(sym1, 200); m.set(123n, 300);' +
+      'if (m.has(o2) || m.has(sym2)) throw new Error("distinct-obj-sym");' +
+      'if (m.get(o1) !== 100 || m.get(sym1) !== 200 || m.get(123n) !== 300) throw new Error("typed-keys");' +
+      'for (var i = 0; i < 5000; i++) m.set("k" + i, i * 2);' +
+      'if (m.size !== 5005) throw new Error("size-5005: " + m.size);' +
+      'if (m.get("k4999") !== 9998) throw new Error("get-last");' +
+      'for (var j = 0; j < 2500; j++) m.delete("k" + (j * 2));' +
+      'for (var j = 0; j < 2500; j++) m.set("k" + (j * 2), j * 3);' +
+      'if (m.size !== 5005 || m.get("k10") !== 15 || m.get("k11") !== 22) throw new Error("reinsert-tombstone");' +
+      'm.delete(o1); m.delete(sym1);' +
+      'if (m.has(o1) || m.has(sym1)) throw new Error("delete-failed");' +
+      'var s = new Set([-0, +0, NaN, "a", 1n]);' +
+      'if (s.size !== 4 || !s.has(+0) || !s.has(NaN)) throw new Error("set-norm");' +
+      'for (var i = 0; i < 5000; i++) s.add("s" + i);' +
+      'if (s.size !== 5004 || !s.has("s4321")) throw new Error("set-5000");' +
+      's.delete("s100"); if (s.has("s100")) throw new Error("set-delete");' +
+      's.clear(); if (s.size !== 0 || s.has("s4321")) throw new Error("set-clear");' +
+      'var order = [];' +
+      'var om = new Map(); om.set("b", 1); om.set("a", 2); om.set("c", 3); om.delete("a"); om.set("a", 4);' +
+      'for (var k of om.keys()) order.push(k);' +
+      'var ws = new WeakSet(); var wk = { v: 1 }; ws.add(wk);' +
+      'if (!ws.has(wk) || !ws.delete(wk) || ws.has(wk)) throw new Error("weakset-delete");' +
+      'order.join(",");');
+    AssertTrue('Map/Set hash indexing checks pass: ' + res.ErrorMessage, res.Success);
+    AssertEquals('Insertion order preserved across delete/reinsert', 'b,c,a', res.StringValue);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSEngineTest.TestCompiledScriptExecution();
+var
+  engine: TFloriaJSEngine;
+  ctx: TFloriaJSContext;
+  compiled, exprCompiled, throwCompiled: TFloriaJSCompiledScript;
+  res: TFloriaJSResult;
+  val: TFloriaJSValue;
+  diag: TFloriaJSDiagnosticResult;
+  disasm: string;
+  parseFailed: Boolean;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    ctx := engine.DefaultContext;
+    ctx.Evaluate('var count = 0;');
+
+    compiled := ctx.CompileScript('count += 1; count * 10;', 'counter.js');
+    try
+      AssertFalse('Script compilation marks IsExpression=False', compiled.IsExpression);
+      AssertEquals('SourceName preserved', 'counter.js', compiled.SourceName);
+      disasm := compiled.Disassemble();
+      AssertTrue('Disassemble returns non-empty output', Length(disasm) > 0);
+
+      res := ctx.ExecuteCompiled(compiled);
+      AssertTrue('First compiled run succeeds', res.Success);
+      AssertEquals('10', res.StringValue);
+
+      res := ctx.ExecuteCompiled(compiled);
+      AssertTrue('Second compiled run reuses bytecode cleanly', res.Success);
+      AssertEquals('20', res.StringValue);
+    finally
+      compiled := nil;
+    end;
+
+    exprCompiled := ctx.CompileExpression('({ total: count + 5 })', 'expr.js');
+    try
+      AssertTrue('Expression compilation marks IsExpression=True', exprCompiled.IsExpression);
+      val := ctx.ExecuteCompiledValue(exprCompiled);
+      AssertTrue('ExecuteCompiledValue returns object', val.IsObject());
+      AssertEquals(7.0, val.AsObject().GetProperty('total').ToNumber(), 0.0001);
+      ctx.ReleaseValue(val);
+    finally
+      exprCompiled := nil;
+    end;
+
+    throwCompiled := ctx.CompileScript('throw new TypeError("boom");', 'boom.js');
+    try
+      diag := ctx.ExecuteCompiledDetailed(throwCompiled);
+      AssertFalse('Thrown compiled script fails', diag.Result.Success);
+      AssertEquals('Diagnostic kind is JS throw', Ord(fjdkJavaScriptThrow), Ord(diag.Kind));
+      AssertEquals('Diagnostic error name preserved', 'TypeError', diag.ErrorName);
+      AssertEquals('Diagnostic source name preserved', 'boom.js', diag.SourceName);
+    finally
+      throwCompiled := nil;
+    end;
+
+    parseFailed := False;
+    try
+      compiled := ctx.CompileScript('function (', 'bad.js');
+    except
+      on E: EFloriaJSParseError do
+        parseFailed := True;
+    end;
+    AssertTrue('CompileScript raises EFloriaJSParseError on invalid syntax', parseFailed);
   finally
     engine := nil;
   end;
