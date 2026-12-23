@@ -1631,11 +1631,14 @@ begin
   { A well-known symbol can be spelled as its description
     (`Symbol(Symbol.toStringTag)`) while the stored key is canonical. Match by
     description so a descriptor lookup still finds it. }
-  for i := 0 to FPropCount - 1 do
-    if (Copy(FProperties[i].Key, 0, 5) = #1'sym:') and
-       (Copy(AName, 0, 12) = 'Symbol(Symbo') and
-       JSIsWellKnownSymbolKey(AName, SymbolDescriptionOf(FProperties[i].Key)) then
-      Exit(i);
+  if (Length(AName) >= 12) and (AName[0] = Ord('S')) and
+     (Copy(AName, 0, 12) = 'Symbol(Symbo') then
+  begin
+    for i := 0 to FPropCount - 1 do
+      if (Copy(FProperties[i].Key, 0, 5) = #1'sym:') and
+         JSIsWellKnownSymbolKey(AName, SymbolDescriptionOf(FProperties[i].Key)) then
+        Exit(i);
+  end;
   Result := -1;
 end;
 

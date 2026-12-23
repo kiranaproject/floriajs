@@ -233,7 +233,8 @@ type
     function  AddConstant(const AValue: TFloriaJSValue): Int32;
     function  AddStringConstant(const AStr: string): Int32;
     function  AddNumberConstant(ANum: Float64): Int32;
-    function  GetConstant(AIndex: Int32): TFloriaJSValue;
+    function  GetConstant(AIndex: Int32): TFloriaJSValue; inline;
+    function  GetStringConstant(AIndex: Int32): string; inline;
     function  GetConstantCount(): Int32;
 
     { Local Variables & Parameters }
@@ -253,11 +254,11 @@ type
     function  GetSubFunctionCount(): Int32;
 
     { Instruction Access }
-    function  GetInstruction(AIndex: Int32): TFloriaJSInstruction;
-    function  GetInstructionCount(): Int32;
+    function  GetInstruction(AIndex: Int32): TFloriaJSInstruction; inline;
+    function  GetInstructionCount(): Int32; inline;
 
     function  LookupPropertyCache(AIP: Int32; AShape: Int64;
-      out AIndex: Int32): Boolean;
+      out AIndex: Int32): Boolean; inline;
     procedure StorePropertyCache(AIP: Int32; AShape: Int64; AIndex: Int32);
     function  LookupKeyPropertyCache(AIP: Int32; AShape: Int64;
       const AKey: string; out AIndex: Int32): Boolean;
@@ -532,6 +533,17 @@ begin
     Result := JSMakeUndefined();
 end;
 
+function TFloriaJSBytecode.GetStringConstant(AIndex: Int32): string;
+begin
+  if (AIndex >= 0) and (AIndex < FConstCount) then
+  begin
+    if FConstants[AIndex].Kind = fjstString then
+      Exit(FConstants[AIndex].StrVal);
+    Exit(FConstants[AIndex].ToString());
+  end;
+  Result := '';
+end;
+
 function TFloriaJSBytecode.GetConstantCount(): Int32;
 begin
   Result := FConstCount;
@@ -629,20 +641,10 @@ end;
 
 function TFloriaJSBytecode.LookupPropertyCache(AIP: Int32; AShape: Int64;
   out AIndex: Int32): Boolean;
-var
-  i, oldLen: Int32;
 begin
   AIndex := -1;
-  if AIP < 0 then
+  if (AIP < 0) or (AIP >= System.Length(FPropCacheShape)) then
     Exit(False);
-  if AIP >= System.Length(FPropCacheShape) then
-  begin
-    oldLen := System.Length(FPropCacheShape);
-    SetLength(FPropCacheShape, AIP + 1);
-    SetLength(FPropCacheIndex, AIP + 1);
-    for i := oldLen to AIP do
-      FPropCacheShape[i] := -1;
-  end;
   Result := (FPropCacheShape[AIP] = AShape) and (AShape >= 0);
   if Result then
     AIndex := FPropCacheIndex[AIP];
@@ -651,16 +653,19 @@ end;
 procedure TFloriaJSBytecode.StorePropertyCache(AIP: Int32; AShape: Int64;
   AIndex: Int32);
 var
-  i, oldLen: Int32;
+  i, oldLen, targetLen: Int32;
 begin
   if AIP < 0 then
     Exit;
   if AIP >= System.Length(FPropCacheShape) then
   begin
     oldLen := System.Length(FPropCacheShape);
-    SetLength(FPropCacheShape, AIP + 1);
-    SetLength(FPropCacheIndex, AIP + 1);
-    for i := oldLen to AIP do
+    targetLen := FCodeCount;
+    if AIP + 1 > targetLen then
+      targetLen := AIP + 1;
+    SetLength(FPropCacheShape, targetLen);
+    SetLength(FPropCacheIndex, targetLen);
+    for i := oldLen to targetLen - 1 do
       FPropCacheShape[i] := -1;
   end;
   FPropCacheShape[AIP] := AShape;
@@ -669,21 +674,10 @@ end;
 
 function TFloriaJSBytecode.LookupKeyPropertyCache(AIP: Int32; AShape: Int64;
   const AKey: string; out AIndex: Int32): Boolean;
-var
-  i, oldLen: Int32;
 begin
   AIndex := -1;
-  if AIP < 0 then
+  if (AIP < 0) or (AIP >= System.Length(FKeyCacheShape)) then
     Exit(False);
-  if AIP >= System.Length(FKeyCacheShape) then
-  begin
-    oldLen := System.Length(FKeyCacheShape);
-    SetLength(FKeyCacheShape, AIP + 1);
-    SetLength(FKeyCacheIndex, AIP + 1);
-    SetLength(FKeyCacheKey, AIP + 1);
-    for i := oldLen to AIP do
-      FKeyCacheShape[i] := -1;
-  end;
   Result := (FKeyCacheShape[AIP] = AShape) and (AShape >= 0) and
     (FKeyCacheKey[AIP] = AKey);
   if Result then
@@ -693,17 +687,20 @@ end;
 procedure TFloriaJSBytecode.StoreKeyPropertyCache(AIP: Int32; AShape: Int64;
   const AKey: string; AIndex: Int32);
 var
-  i, oldLen: Int32;
+  i, oldLen, targetLen: Int32;
 begin
   if AIP < 0 then
     Exit;
   if AIP >= System.Length(FKeyCacheShape) then
   begin
     oldLen := System.Length(FKeyCacheShape);
-    SetLength(FKeyCacheShape, AIP + 1);
-    SetLength(FKeyCacheIndex, AIP + 1);
-    SetLength(FKeyCacheKey, AIP + 1);
-    for i := oldLen to AIP do
+    targetLen := FCodeCount;
+    if AIP + 1 > targetLen then
+      targetLen := AIP + 1;
+    SetLength(FKeyCacheShape, targetLen);
+    SetLength(FKeyCacheIndex, targetLen);
+    SetLength(FKeyCacheKey, targetLen);
+    for i := oldLen to targetLen - 1 do
       FKeyCacheShape[i] := -1;
   end;
   FKeyCacheShape[AIP] := AShape;

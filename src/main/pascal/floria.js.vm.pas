@@ -1429,7 +1429,7 @@ begin
 
         opLoadGlobal:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             if FGlobalEnv <> nil then
               Push(FGlobalEnv.GetDefault(varName, JSMakeUndefined()))
             else
@@ -1438,7 +1438,7 @@ begin
 
         opStoreGlobal:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             val := Peek();
             if FGlobalEnv <> nil then
               FGlobalEnv.Assign(varName, val, curFrame^.Bytecode.IsStrict);
@@ -1446,7 +1446,7 @@ begin
 
         opSetGlobal:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             val := Pop();
             if FGlobalEnv <> nil then
               FGlobalEnv.Assign(varName, val, curFrame^.Bytecode.IsStrict);
@@ -1454,7 +1454,7 @@ begin
 
         opLoadEnv:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             if (curFrame^.Env <> nil) and curFrame^.Env.Get(varName, val) then
               Push(val)
             else if (FGlobalEnv <> nil) and FGlobalEnv.Get(varName, val) then
@@ -1465,7 +1465,7 @@ begin
 
         opLoadEnvQuiet:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             if (curFrame^.Env <> nil) and curFrame^.Env.Get(varName, val) then
               Push(val)
             else if (FGlobalEnv <> nil) and FGlobalEnv.Get(varName, val) then
@@ -1476,7 +1476,7 @@ begin
 
         opStoreEnv:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             val := Peek();
             if curFrame^.Env <> nil then
               curFrame^.Env.Assign(varName, val, curFrame^.Bytecode.IsStrict)
@@ -1486,7 +1486,7 @@ begin
 
         opDefineEnv:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             val := Pop();
             if curFrame^.VarEnv <> nil then
               curFrame^.VarEnv.Define(varName, val, False, bkVar)
@@ -1496,7 +1496,7 @@ begin
 
         opDefineConst:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             val := Pop();
             if curFrame^.Env <> nil then
             begin
@@ -1512,7 +1512,7 @@ begin
 
         opDefineLet:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             val := Pop();
             if curFrame^.Env <> nil then
             begin
@@ -1528,7 +1528,7 @@ begin
 
         opDeclareVar:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             if curFrame^.VarEnv <> nil then
               curFrame^.VarEnv.DeclareVar(varName)
             else if FGlobalEnv <> nil then
@@ -1537,7 +1537,7 @@ begin
 
         opDeclareLet, opDeclareConst:
           begin
-            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            varName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
             if curFrame^.Env <> nil then
             begin
               if inst.Op = opDeclareConst then
@@ -1685,7 +1685,6 @@ begin
 
         opGetPropNamed:
           begin
-            propName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
             objVal := Pop();
             if objVal.IsObject() and (objVal.Kind = fjstObject) and
                (not (objVal.ObjVal is TFloriaJSProxy)) then
@@ -1698,6 +1697,7 @@ begin
                 Push(currObj.OwnPropertyValue(cacheIdx))
               else
               begin
+                propName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
                 cacheIdx := currObj.IndexOfOwnProperty(propName);
                 if (cacheIdx >= 0) and
                    (not currObj.OwnPropertyHasGetter(cacheIdx)) then
@@ -1706,7 +1706,7 @@ begin
               end;
             end
             else
-              Push(GetMemberValue(objVal, propName));
+              Push(GetMemberValue(objVal, curFrame^.Bytecode.GetStringConstant(inst.Imm)));
           end;
 
         opSetProp:
@@ -1754,17 +1754,8 @@ begin
 
         opSetPropNamed:
           begin
-            propName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
             val := Pop();
             objVal := Pop();
-            { As for opSetProp: a strict assignment to a read-only property of a
-              frozen object throws before the fast path is tried. }
-            if curFrame^.Bytecode.IsStrict and objVal.IsObject() and
-               objVal.AsObject().RejectsWrite(propName) then
-              raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError(
-                'TypeError',
-                'Cannot assign to read only property ''' + propName +
-                ''' of ' + objVal.ToString())));
             if objVal.IsObject() and (objVal.Kind = fjstObject) and
                (not (objVal.ObjVal is TFloriaJSProxy)) then
             begin
@@ -1772,10 +1763,18 @@ begin
               shapeId := currObj.ShapeId();
               if curFrame^.Bytecode.LookupPropertyCache(instIP, shapeId, cacheIdx) and
                  (cacheIdx >= 0) and
+                 (not currObj.IsFrozen) and
                  currObj.OwnPropertyIsWritable(cacheIdx) then
                 currObj.SetOwnPropertyValue(cacheIdx, val)
               else
               begin
+                propName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
+                if curFrame^.Bytecode.IsStrict and
+                   currObj.RejectsWrite(propName) then
+                  raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError(
+                    'TypeError',
+                    'Cannot assign to read only property ''' + propName +
+                    ''' of ' + objVal.ToString())));
                 SetMemberValue(objVal, propName, val);
                 shapeId := currObj.ShapeId();
                 cacheIdx := currObj.IndexOfOwnProperty(propName);
@@ -1785,7 +1784,16 @@ begin
               end;
             end
             else
+            begin
+              propName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
+              if curFrame^.Bytecode.IsStrict and objVal.IsObject() and
+                 objVal.AsObject().RejectsWrite(propName) then
+                raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError(
+                  'TypeError',
+                  'Cannot assign to read only property ''' + propName +
+                  ''' of ' + objVal.ToString())));
               SetMemberValue(objVal, propName, val);
+            end;
             Push(val);
           end;
 
@@ -1803,7 +1811,6 @@ begin
 
         opGetPropNamedOpt:
           begin
-            propName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
             objVal := Pop();
             if objVal.IsNull() or objVal.IsUndefined() then
               Push(JSMakeUndefined())
@@ -1818,6 +1825,7 @@ begin
                 Push(currObj.OwnPropertyValue(cacheIdx))
               else
               begin
+                propName := curFrame^.Bytecode.GetStringConstant(inst.Imm);
                 cacheIdx := currObj.IndexOfOwnProperty(propName);
                 if (cacheIdx >= 0) and
                    (not currObj.OwnPropertyHasGetter(cacheIdx)) then
@@ -1826,7 +1834,7 @@ begin
               end;
             end
             else
-              Push(GetMemberValue(objVal, propName));
+              Push(GetMemberValue(objVal, curFrame^.Bytecode.GetStringConstant(inst.Imm)));
           end;
 
         opDefineGetter:
