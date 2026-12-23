@@ -13,10 +13,10 @@ floriajs/
 ├── scratch/              Local gap-scan harnesses (ignored by Git)
 ├── src/
 │   ├── main/pascal/      Library units
-│   └── test/pascal/      fpcunit test runner
+│   └── test/pascal/      blaise.testing test runner
 ├── target/               Build output (ignored)
 ├── project.xml           PasBuild descriptor
-├── build.sh              Convenience wrapper
+├── build.sh              Blaise build wrapper
 ├── README.md             Project overview
 └── GEMINI.md             Coding rules summary
 ```
@@ -27,31 +27,28 @@ binaries are also ignored.
 ## Build commands
 
 ```bash
-pasbuild compile      # compile the library
-pasbuild test         # compile and run target/TestRunner
-pasbuild install      # install into the local PasBuild repository
-pasbuild clean        # remove build output
-./build.sh examples   # compile examples with FPC directly
+./build.sh compile    # compile the library with Blaise
+./build.sh test       # compile and run target/TestRunner
+./build.sh install    # install into the local PasBuild repository
+./build.sh clean      # remove build output
+./build.sh examples   # compile examples with Blaise
 ```
 
-The test binary is `target/TestRunner`; PasBuild invokes it with
-`--all --format=plain`. You can run it directly for a subset:
+The test binary is `target/TestRunner`. You can run it directly for a subset:
 
 ```bash
 ./target/TestRunner --list
 ./target/TestRunner --suite=TFloriaJSVMTest
 ```
 
-If the FPU raises `Invalid floating point operation` on numeric edge cases,
-remember that the test runner calls
-`SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision])`.
-Native code that performs floating-point work should mask exceptions at the
-appropriate boundary if it relies on `NaN`/`Infinity` propagation.
+`floriajs` relies on standard IEEE-754 floating-point semantics (`NaN`/`Infinity`
+propagation without floating-point trap exceptions).
 
 ## Test suite
 
-`src/test/pascal/TestRunner.pas` uses fpcunit. Test classes are registered at
-the bottom of the file. Published methods are discovered automatically.
+`src/test/pascal/TestRunner.pas` uses `blaise.testing`. Test classes are
+registered at the bottom of the file. Published methods are discovered
+automatically.
 
 Current suites cover:
 
@@ -227,15 +224,15 @@ and [GEMINI.md](../GEMINI.md). In short:
 
 - `project.xml` is the only project descriptor. Never add `pasbuild.json`.
 - Every zero-parameter procedure/function/constructor/destructor and call site
-  uses empty parentheses: `procedure Reset();`, `Engine.Free();`.
+  uses empty parentheses: `procedure Reset();`, `Engine.DestroyContext(Ctx);`.
 - Units use dotted namespaces (`floria.js.*`).
 - Types use `T`, interfaces `I`, private fields `F`, arguments `A`, constants
   `ALL_CAPS_WITH_UNDERSCORES`.
 - Private fields and methods are PascalCase.
 - Public APIs evolve additively.
-- Comments are Pascal comments. **Do not put a `{` inside a `{ … }` comment**:
-  FPC supports nested comments, so an unmatched brace in the text silently
-  swallows following code. Prefer words (“left brace”) over literal braces.
+- Comments are Pascal comments. **Do not put an unmatched `{` inside a `{ ... }`
+  comment**: avoid literal braces inside brace comments by writing words
+  ("left brace") or using `//` comments.
 
 ## Adding a built-in function
 
@@ -310,22 +307,25 @@ not merely successful parsing.
 5. Update [Bytecode VM](bytecode-vm.md#instruction-set) and the disassembly
    expectations.
 
-Bytecode chunks are reference-counted. If a new owner keeps a chunk (function,
-binding, signal cache), call `Retain` and release it when done.
+Bytecode chunks (`TFloriaJSBytecode`) are ordinary ARC-managed Blaise class
+instances; holding a reference keeps the chunk alive as long as the closure or
+cache needs it.
 
 ## Memory and lifetime checklist
 
-The runtime uses reference counting plus safe-point collection, so leaks and
-dangling pointers are the main risks.
+Pascal objects (such as AST nodes and bytecode chunks) use Blaise automatic
+reference counting (ARC). JavaScript heap objects (`TFloriaJSObject` and
+subclasses) also use runtime `Retain`/`Release` tracking plus safe-point
+reclamation in `TFloriaJSHeap`.
 
-- **Retain what you store.** `SetProperty`, `Push`, environment `Define`, and
-  FTML property setters already retain.
+- **Retain what you store.** `SetProperty`, `Push`, and environment `Define`
+  already retain JavaScript values (`TFloriaJSValue`).
 - **Release what you remove.** Use `DeleteProperty`, `Pop`, `SetElement`
   replacements, or call `JSReleaseValue` when detaching a raw value.
 - **Do not free AST nodes manually** if they can be shared. Function bodies use
   `Retain`/`Release`.
-- **Bytecode chunks are reference-counted.** Functions, bindings, and signal
-  caches retain their chunks; producers release their own reference.
+- **Keep bytecode references alive** cleanly via ordinary Blaise ARC object
+  references.
 - **Pin host-facing object values.** `EvaluateValue`/`Call` pin; the host
   unpins with `ReleaseValue`.
 - **Avoid cycles.** The collector does not trace cycles. Do not add

@@ -2,15 +2,18 @@
 
 ## Build & Test Workflow
 
-1. **Compile library**: `pasbuild compile` or `./build.sh compile`
-2. **Run tests**: `pasbuild test` or `./build.sh test`
-3. **Install to local Pasbuild cache**: `pasbuild install` or `./build.sh install`
-4. **Clean artifacts**: `pasbuild clean` or `./build.sh clean`
+1. **Compile library**: `./build.sh compile` (or `pasbuild compile -c blaise`)
+2. **Run tests**: `./build.sh test` (or `pasbuild test -c blaise`)
+3. **Compile examples**: `./build.sh examples`
+4. **Install to local Pasbuild cache**: `./build.sh install`
+5. **Clean artifacts**: `./build.sh clean`
+
+- Always pass `--compiler blaise` (`-c blaise`) or invoke `./build.sh` so PasBuild uses the Blaise compiler (`>= 0.16.0`). Free Pascal (`fpc`) is not used.
 
 ## Dependencies
 
-- **`florialib:0.0.1-SNAPSHOT`**: Floria core library (CSS, SVG, HTML, Image, Canvas, XCB, HarfBuzz, BiDi).
-- **`fpgui-framework` is not used**. Do not add `fpgui-framework` as a dependency.
+- **Zero external library dependencies** in `project.xml` (only the Blaise standard library).
+- **`fpgui-framework` and `florialib` are not dependencies** of `floriajs`. Do not add UI toolkit or external dependencies to `project.xml`.
 
 ## Pasbuild Configuration File
 
@@ -34,7 +37,7 @@
 - **Strictly X11/XCB Only (No Wayland)**:
   - All Linux windowing, event handling, clipboard management, and compositor integration strictly target native **X11/XCB** (`libxcb`, EWMH, ICCCM).
   - **Never reference, propose, design for, or insert Wayland** into code, configuration, architectural documentation, roadmaps, or README files.
-  - Engineering focus is dedicated to premier native X11 desktop support, with optional non-Linux platform abstractions (WinAPI for Windows, Cocoa for macOS).
+  - Engineering focus is dedicated to native X11 desktop support, with optional non-Linux platform abstractions (WinAPI for Windows, Cocoa for macOS).
 
 ## Pascal Coding Conventions
 

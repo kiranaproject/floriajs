@@ -1,17 +1,16 @@
 # Getting Started
 
 This guide takes you from a fresh checkout to an embedded JavaScript runtime in
-a Free Pascal application.
+a Blaise Object Pascal application.
 
 ## Prerequisites
 
 | Requirement | Notes |
 | :--- | :--- |
-| Free Pascal Compiler (FPC) | 3.2.x or newer. The project is developed and tested with FPC 3.2.3. |
-| [PasBuild](https://github.com/graemeg/pasbuild) | The build driver used by `project.xml`. The project is tested with PasBuild 1.9. |
-| `florialib` | Required dependency declared in `project.xml`. Install it into the local PasBuild repository before building floriajs. |
+| [Blaise](https://github.com/graemeg/blaise) | Object Pascal compiler `>= 0.16.0` (with ARC memory management). Free Pascal (`fpc`) is not supported. |
+| [PasBuild](https://github.com/graemeg/pasbuild) | The build driver used by `project.xml`. |
 
-No GUI toolkit is required to use the JavaScript engine.
+`floriajs` has zero external library dependencies and no GUI toolkit requirement.
 
 ## Build and test
 
@@ -19,36 +18,26 @@ From the repository root:
 
 ```bash
 # Compile the library into target/
-pasbuild compile
+./build.sh compile
 
 # Run the full automated test suite
-pasbuild test
+./build.sh test
 
 # Install the package into the local PasBuild repository
-pasbuild install
+./build.sh install
 
 # Build the bundled examples
 ./build.sh examples
 ```
 
-The same commands are available through `build.sh`:
-
-```bash
-./build.sh compile
-./build.sh test
-./build.sh install
-./build.sh examples
-```
-
-If PasBuild is not on your `PATH`, invoke it by its full path or add its
-directory to `PATH`. Build artifacts are written below `target/`.
+If PasBuild is not on your `PATH`, invoke `./build.sh` or set `PASBUILD` in
+the environment. Directly invoking `pasbuild` requires `-c blaise`. Build
+artifacts are written below `target/`.
 
 ## Your first embedded script
 
 ```pascal
 program hello_floriajs;
-
-{$mode objfpc}{$H+}
 
 uses
   SysUtils, floriajs;
@@ -76,7 +65,7 @@ begin
     WriteLn('Captured console output:');
     WriteLn(Ctx.Output.Text);
   finally
-    Engine.Free();
+    Engine := nil;
   end;
 end.
 ```
@@ -91,7 +80,8 @@ Hello, Floria!
 
 `TFloriaJSEngine.Create()` creates a *default context* automatically. A context
 owns its own heap, global environment, bytecode compiler, VM, and console output
-buffer. `Engine.Free()` destroys every context the engine created.
+buffer. Releasing the last reference (`Engine := nil`) destroys every context
+the engine created.
 
 ## The evaluation entry points
 
@@ -100,7 +90,6 @@ buffer. `Engine.Free()` destroys every context the engine created.
 ```pascal
 function Evaluate(const AScript: string): TFloriaJSResult; virtual;
 function EvaluateValue(const AScript: string): TFloriaJSValue; virtual;
-function EvaluateBytecode(const AScript: string): TFloriaJSResult; virtual;
 ```
 
 - **`Evaluate`** never raises for script errors. It returns a
@@ -110,11 +99,9 @@ function EvaluateBytecode(const AScript: string): TFloriaJSResult; virtual;
   propagate. Use it when you need the actual value, an object, an array, or a
   function. Values it returns are pinned; give them back with
   `ReleaseValue` when you are done (see [Memory and lifetime](#memory-and-lifetime)).
-- **`EvaluateBytecode`** is the explicit bytecode-VM entry point. It currently
-  behaves like `Evaluate`; the tree-walking backend has been removed.
 
 The convenience methods on `TFloriaJSEngine` (`Execute`, `ExecuteValue`,
-`ExecuteBytecode`, `ReleaseValue`, `RegisterFunction`) forward to the default
+`ExecuteFile`, `ReleaseValue`, `RegisterFunction`) forward to the default
 context.
 
 ### Execution model
@@ -125,11 +112,8 @@ for hosts that want to compile once and execute repeatedly:
 
 ```pascal
 Code := Ctx.Compiler.CompileProgram(Prog);
-try
-  Value := Ctx.VM.Execute(Code, Ctx.GlobalEnv);
-finally
-  Code.Release();
-end;
+Value := Ctx.VM.Execute(Code, Ctx.GlobalEnv);
+Code := nil;
 ```
 
 See [Bytecode VM](bytecode-vm.md) for the instruction set and execution model.

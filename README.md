@@ -1,6 +1,6 @@
 # floriajs — Floria JavaScript Runtime & Interop Engine
 
-**floriajs** provides a modern, Object Pascal JavaScript engine and execution runtime designed for the **Floria Toolkit** ecosystem. JavaScript is compiled to bytecode and executed on a stack-based virtual machine.
+**floriajs** is a standalone Object Pascal JavaScript engine compiled with the **Blaise** compiler (`>= 0.16.0`) with zero external library dependencies. JavaScript is compiled to bytecode and executed on a stack-based virtual machine.
 
 ---
 
@@ -46,10 +46,8 @@ See [Architecture](docs/architecture.md) for the execution pipeline and the memo
 ```pascal
 program hello_floriajs;
 
-{$mode objfpc}{$H+}
-
 uses
-  Classes, SysUtils, floriajs;
+  SysUtils, floriajs;
 
 var
   engine: TFloriaJSEngine;
@@ -67,7 +65,7 @@ begin
     else
       WriteLn('Execution failed: ', res.ErrorMessage);
   finally
-    engine.Free();
+    engine := nil;
   end;
 end.
 ```
@@ -76,33 +74,30 @@ end.
 
 ## Building & Testing
 
-`floriajs` is built with **[PasBuild](https://github.com/graemeg/pasbuild)** using `project.xml`.
+`floriajs` is built with **[PasBuild](https://github.com/graemeg/pasbuild)** and the **Blaise** compiler (`>= 0.16.0`) using `project.xml`.
 
 ### 1. Compile Library
 ```bash
-pasbuild compile
-# or
 ./build.sh compile
+# or
+pasbuild compile -c blaise
 ```
 
 ### 2. Run Test Suite
 ```bash
-pasbuild test
-# or
 ./build.sh test
+# or
+pasbuild test -c blaise
 ```
 
-### 3. Install to Local PasBuild Repository
+### 3. Build Examples & Install to Local PasBuild Repository
 ```bash
-pasbuild install
-# or
+./build.sh examples
 ./build.sh install
 ```
 
 ### 4. Clean Build Artifacts
 ```bash
-pasbuild clean
-# or
 ./build.sh clean
 ```
 

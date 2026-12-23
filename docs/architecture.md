@@ -1,10 +1,10 @@
 # Architecture
 
-floriajs is a **bytecode virtual machine** for JavaScript. The lexer and parser
-produce an AST, which is compiled to flat bytecode before execution; the old
-recursive tree-walking evaluator has been retired. External declarative layers
-such as FTML (`floria-ftml` in `florialib`) extend `TFloriaJSParser` and build
-on `TFloriaJSContext`.
+floriajs is a **bytecode virtual machine** for JavaScript written in Blaise
+Object Pascal. The lexer and parser produce an AST, which is compiled to flat
+bytecode before execution; the old recursive tree-walking evaluator has been
+retired. External embedders such as declarative UI hosts can extend
+`TFloriaJSParser` and build on `TFloriaJSContext`.
 
 This page describes the pipeline, the units, the execution model, and the
 memory model. The instruction set and VM internals are covered in more detail
@@ -130,8 +130,8 @@ environment, a compiler, a VM, and a console buffer.
 - **Literal parsing** supports array/object spread, holes, shorthand
   properties, computed keys, methods, getters/setters, and regex literals.
 - `protected` token helpers and statement/import parsers allow external parser
-  subclasses (such as `TFloriaFTMLParser` in `florialib/ftml`) to reuse the
-  lexer and JavaScript expression/statement rules directly.
+  subclasses to reuse the lexer and JavaScript expression/statement rules
+  directly.
 
 Errors are accumulated in a `TStringList` instead of aborting immediately.
 `HasErrors`, `GetErrorCount`, and `GetError` expose them. `ParseProgram` still
@@ -141,7 +141,7 @@ check `HasErrors`.
 ## AST and ownership
 
 - Every node derives from `TFloriaJSASTNode` and carries line/column metadata.
-- Nodes are owned by their parent and freed in the parent's destructor.
+- Nodes are owned by their parent under Blaise ARC.
 - Function bodies are shared with closures through `Retain`/`Release` on
   `TFloriaJSASTNode`.
 - `IFloriaJSASTVisitor` exists for tooling. The compiler does not use the
@@ -187,13 +187,13 @@ function CompileFunctionBody(const AName: string; AParams: TStringList;
 The compiler uses VM local slots for compiler temporaries and, in leaf
 functions with simple parameters and no closures/`eval`/`with`, for parameters
 and `var` bindings. Other user variables are resolved through environments by
-name, which keeps closure, block-scope, and FTML delegate-object semantics
-unchanged.
+name, which preserves closure, block-scope, and dynamic delegate-object
+semantics.
 
 ## Bytecode
 
 A chunk (`TFloriaJSBytecode`) contains code, constants, local/argument names,
-sub-functions, `IsArrow`/`IsAsync` flags, and a reference count.
+sub-functions, and `IsArrow`/`IsAsync`/`IsGenerator` flags.
 
 ```pascal
 TFloriaJSInstruction = packed record
@@ -282,8 +282,8 @@ not a tracing collector.
 
 - `TFloriaJSObject` has `Retain`/`Release`; containers retain what they store
   and release what they replace.
-- Bytecode chunks are reference-counted too. Functions retain their chunk, and
-  FTML bindings retain their compiled expression.
+- Bytecode chunks (`TFloriaJSBytecode`) are managed via Blaise ARC. Functions
+  hold strong references to their chunk.
 - The heap tracks objects and registered environments.
 - `TFloriaJSHeap.ReclaimOrphanedEnvironments` removes detached environments no
   longer reachable from a live closure. `Collect` removes heap-owned objects
@@ -292,17 +292,17 @@ not a tracing collector.
   pin object results; `ReleaseValue` unpins them.
 - Shared prototypes (Object, Array, String, errors, and the built-in
   constructors' prototypes) are pinned by the heap.
-- Functions expose `prototype` lazily. That prototype deliberately has no
-  `constructor` back-reference, to avoid a reference cycle.
+- Functions expose `prototype` lazily. That prototype carries an own
+  non-enumerable `constructor` property that holds a weak owner reference back
+  to the function and clears it on function destruction to avoid reference
+  cycles.
 - The VM frees uncaptured call/block environments eagerly when frames/scopes
   pop, and detaches captured environments for later reclamation.
 - `TFloriaJSHeap.Clear` frees all environments, then all objects, and resets
   cached prototypes. `TFloriaJSContext.Reset` uses it.
 
-There is no cycle collector, so host code should avoid cycles that cross the
-host–runtime boundary. Bytecode chunks and functions are retained/released
-explicitly; a chunk shared by a function, binding, or signal cache must not be
-freed by the producer.
+There is no cycle collector for JS heap objects, so host code should avoid
+cycles that cross the host–runtime boundary.
 
 ## Standard library layering
 
@@ -331,19 +331,16 @@ periodically (or use the compatibility wrapper `FloriaJSProcessTimers(Heap)`)
 and provide the event loop that decides when to call it; the VM does not run a
 wall-clock timer loop. Separate contexts have separate timer queues.
 
-## Engine, backend, and caching
+## Engine and caching
 
-`TFloriaJSContext` exposes the VM, compiler, and a compatibility backend flag:
+`TFloriaJSContext` exposes the VM and compiler directly:
 
 ```pascal
 property VM: TFloriaJSVM read FVM;
 property Compiler: TFloriaJSCompiler read FCompiler;
-property Backend: TFloriaJSExecutionBackend read FBackend write FBackend;
 ```
 
-`TFloriaJSExecutionBackend` still has `fjbInterpreter` and `fjbBytecodeVM`, but
-the tree-walking evaluator was removed. Both values currently execute through
-the bytecode VM; `fjbInterpreter` is retained for source compatibility.
+All evaluation executes through the bytecode VM (`TFloriaJSVM`).
 
 `Evaluate` parses and compiles the source on each call. There is no automatic
 bytecode cache. Hosts that execute the same script repeatedly should compile it

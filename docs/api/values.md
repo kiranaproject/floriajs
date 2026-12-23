@@ -37,6 +37,7 @@ field; it is not separate storage.
 | `IsArray()` | kind is `fjstArray` |
 | `IsFunction()` | kind is `fjstFunction` |
 | `IsSymbol()` | kind is `fjstSymbol` |
+| `IsBigInt()` | kind is `fjstBigInt` |
 | `IsPromise()` | object is a `TFloriaJSPromise` |
 | `IsTruthy()` | alias for `ToBoolean()` |
 
@@ -101,7 +102,7 @@ undefined behaviour at the Pascal level.
 | string | the string itself |
 | symbol | `Symbol(description)` (or `Symbol()`) |
 | array | elements joined with `,` |
-| function | `function name() { [native code] }` (placeholder, including user functions) |
+| function | preserved original source for user functions/classes (via `Function.prototype.toString`), or `function name() { [native code] }` for native/bound functions |
 | error | `Name: message` |
 | other object | `[object Object]` |
 
@@ -155,9 +156,9 @@ procedure DefineSetter(const AName: string; const ASetter: TFloriaJSValue);
 function  GetOwnProperty(const AName: string): TFloriaJSValue;
 function  HasOwnProperty(const AName: string): Boolean; virtual;
 function  GetPropertyCount(): Integer;
-function  GetPropertyKey(AIndex: Integer): string;
-function  GetPropertyValue(AIndex: Integer): TFloriaJSValue;
-procedure GetKeys(AOutKeys: TStrings);
+function  GetPropertyKey(AIndex: Int32): string;
+function  GetPropertyValue(AIndex: Int32): TFloriaJSValue;
+procedure GetKeys(AOutKeys: TStringList);
 
 property Prototype: TFloriaJSObject read FPrototype write SetPrototype;
 property RefCount: Integer read FRefCount;
@@ -171,8 +172,8 @@ property HeapOwned: Boolean read FHeapOwned write FHeapOwned;
   object.
 - `GetPropertyWithReceiver` is the VM-facing lookup used for prototype
   traversal. It forwards the original receiver through the chain so getters
-  and methods execute with the correct `this`, including FTML item properties
-  and promise methods. Most host code can use `GetProperty`.
+  and methods execute with the correct `this`, including prototype and promise
+  methods. Most host code can use `GetProperty`.
 - `SetProperty` invokes a setter when one is defined; otherwise it updates an
   existing property or appends a new one. It retains the new value and releases
   the old one.
@@ -281,12 +282,8 @@ function  HasOwnProperty(const AName: string): Boolean; override;
 ```pascal
 constructor CreateNative(const AName: string; AProc: TFloriaJSNativeProc);
 constructor CreateNativeMethod(const AName: string; AMethod: TFloriaJSNativeMethod);
-constructor CreateUser(const AName: string; AParams: TStrings;
-  ABody: TFloriaJSStmtNode; AClosure: Pointer;
-  AOwnsBody: Boolean = False; AIsAsync: Boolean = False;
-  AIsArrow: Boolean = False);
 constructor CreateBytecode(const AName: string; ABytecode: TObject;
-  AClosure: Pointer; AIsArrow: Boolean = False;
+  AClosure: TObject; AIsArrow: Boolean = False;
   AIsAsync: Boolean = False);
 destructor Destroy(); override;
 
@@ -304,10 +301,9 @@ property NotConstructable: Boolean read FNotConstructable
   write FNotConstructable;
 property NativeProc: TFloriaJSNativeProc read FNativeProc;
 property NativeMethod: TFloriaJSNativeMethod read FNativeMethod;
-property ParamNames: TStringList read FParamNames;
-property Body: TFloriaJSStmtNode read FBody;
 property Bytecode: TObject read FBytecode write FBytecode;
-property ClosureEnv: Pointer read FClosureEnv;
+property SourceText: string read FSourceText write FSourceText;
+property ClosureEnv: TObject read FClosureEnv;
 ```
 
 Native callback signatures:
@@ -321,22 +317,20 @@ TFloriaJSNativeMethod = function(const AArgs: array of TFloriaJSValue;
 
 - `CreateNative` is for free functions; `RegisterFunction` uses it.
 - `CreateNativeMethod` binds an object method; `RegisterMethod` uses it.
-- `CreateUser` stores an AST body. The VM compiles the body lazily on first
-  call if no bytecode is attached. It retains the AST body unless `AOwnsBody`
-  says the caller has already transferred a reference; the destructor always
-  releases it.
 - `CreateBytecode` takes a compiled `TFloriaJSBytecode` chunk (stored as
-  `TObject` to keep the value unit independent of the bytecode unit) and
-  retains it. This is what `OP_CLOSURE` uses for nested functions.
-- `Bytecode` exposes the compiled chunk, or `nil` for native/AST-backed
-  functions that have not been compiled yet.
+  `TObject` under Blaise ARC to keep the value unit independent of the bytecode
+  unit). This is what `OP_CLOSURE` uses for compiled functions.
+- `Bytecode` exposes the compiled chunk, or `nil` for native functions.
 - `prototype` is created lazily on first access for non-arrow functions. Its
-  `constructor` back-reference is a weak link: it is cleared when the function
-  is destroyed, and the prototype then delegates to `Object.prototype`.
+  `constructor` property holds a weak owner reference back to the function: it
+  is cleared when the function is destroyed, and the prototype then delegates
+  to `Object.prototype`.
 - Arrow functions have no `prototype` and are rejected by `new`.
 - `SuppressPrototype` keeps the lazy `prototype` from being created. Bound
   functions set it, because ECMAScript gives them no own `prototype`.
-- `toString` is provided as a placeholder: `function <name>() { [native code] }`.
+- `SourceText` preserves the original source spelling for
+  `Function.prototype.toString`; native/bound functions fall back to
+  `function <name>() { [native code] }`.
 - `GetProperty('prototype')` is the safe way to obtain the constructor
   prototype for `instanceof` or host-side checks.
 
@@ -435,12 +429,8 @@ function  NewError(const AName, AMessage: string): TFloriaJSError;
 function  NewPromise(): TFloriaJSPromise;
 function  NewNativeFunction(const AName: string; AProc: TFloriaJSNativeProc): TFloriaJSFunction;
 function  NewNativeMethod(const AName: string; AMethod: TFloriaJSNativeMethod): TFloriaJSFunction;
-function  NewUserFunction(const AName: string; AParams: TStrings;
-  ABody: TFloriaJSStmtNode; AClosure: Pointer;
-  AOwnsBody: Boolean = False; AIsAsync: Boolean = False;
-  AIsArrow: Boolean = False): TFloriaJSFunction;
 function  NewBytecodeFunction(const AName: string; ABytecode: TObject;
-  AClosure: Pointer; AIsArrow: Boolean = False;
+  AClosure: TObject; AIsArrow: Boolean = False;
   AIsAsync: Boolean = False): TFloriaJSFunction;
 function  NewBoundFunction(const AName: string;
   const ATarget, ABoundThis: TFloriaJSValue;
@@ -503,7 +493,7 @@ property Id: Integer read FId;
   lazily on first call. The AST body must outlive the function; the function
   retains it unless ownership is transferred.
 - `NewBytecodeFunction` creates a function from an already compiled
-  `TFloriaJSBytecode`; the heap retains the chunk through the function.
+  `TFloriaJSBytecode`; the function holds a reference to the chunk under ARC.
 
 ### Prototypes
 

@@ -281,9 +281,8 @@ begin
         compiler := nil;
       end;
 
-      try
-        { Strict eval gets its own variable environment; non-strict direct eval
-          uses the caller's environment so `var` declarations are visible there.
+      { Strict eval gets its own variable environment; non-strict direct eval
+        uses the caller's environment so `var` declarations are visible there.
           The re-entrant path deliberately skips heap collection and microtask
           draining while the caller's frame still holds live values. }
         if code.IsStrict then
@@ -328,10 +327,8 @@ begin
             end;
           end;
         end;
-      finally
-        code.Release();
-      end;
     finally
+      code := nil;
       prog := nil;
     end;
   finally

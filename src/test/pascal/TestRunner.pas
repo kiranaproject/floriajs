@@ -3040,7 +3040,7 @@ begin
 
       code := compiler.CompileFunctionBody('f', nil, decl.Body);
       fn := TFloriaJSFunction.CreateBytecode('f', code, env, False, False);
-      code.Release();
+      code := nil;
 
       { The declaration is discarded, exactly as it is when the script that
         created it ends: the bytecode must stay alive for the closure. }
@@ -4767,11 +4767,8 @@ var
       prog := parser.ParseProgram();
       try
         code := compiler.CompileProgram(prog);
-        try
-          Result := vm.Execute(code, env);
-        finally
-          code.Release();
-        end;
+        Result := vm.Execute(code, env);
+        code := nil;
       finally
         prog := nil;
       end;

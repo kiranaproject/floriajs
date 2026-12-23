@@ -74,9 +74,7 @@ A chunk contains:
 - **Function length**: the observable `fn.length`, counted before the first
   default-valued or rest parameter.
 - **Sub-functions**: nested function chunks created by `opClosure`.
-- **Flags**: `IsArrow`, `IsAsync`.
-- **Reference count**: `Retain`/`Release`, so closures can outlive the script
-  that declared them.
+- **Flags**: `IsArrow`, `IsAsync`, `IsGenerator`, `IsAsyncGenerator`.
 
 Key methods:
 
@@ -225,20 +223,10 @@ explicit `undefined` elements and strings expand to characters.
 ```pascal
 property VM: TFloriaJSVM read FVM;
 property Compiler: TFloriaJSCompiler read FCompiler;
-property Backend: TFloriaJSExecutionBackend read FBackend write FBackend;
 ```
 
-The public backend enum is:
-
-```pascal
-TFloriaJSExecutionBackend = (fjbInterpreter, fjbBytecodeVM);
-```
-
-`fjbBytecodeVM` is the default. `fjbInterpreter` is retained as a
-compatibility enum value; the tree-walking evaluator no longer exists, and
-both values currently execute through the bytecode VM. `EvaluateBytecode`
-(and `TFloriaJSEngine.ExecuteBytecode`) exists as an explicit VM entry point;
-`Evaluate` also uses the VM.
+`Evaluate`, `EvaluateValue`, and `EvaluateModule` execute exclusively through
+the bytecode VM; the tree-walking evaluator has been removed.
 
 `Evaluate` parses and compiles the source each time. If the same script is
 executed repeatedly, keep the returned `TFloriaJSBytecode` and call
@@ -246,9 +234,9 @@ executed repeatedly, keep the returned `TFloriaJSBytecode` and call
 
 ## Host binding integration
 
-External host layers (such as `floria-ftml` in `florialib`) build on the VM
-and compiler through `TFloriaJSContext.VM`, `TFloriaJSContext.Compiler`,
-`TFloriaJSCompiler.CompileExpression`, and `TFloriaJSCompiler.CompileFunctionBody`.
+External host layers build on the VM and compiler through `TFloriaJSContext.VM`,
+`TFloriaJSContext.Compiler`, `TFloriaJSCompiler.CompileExpression`, and
+`TFloriaJSCompiler.CompileFunctionBody`.
 
 ## Performance
 
@@ -282,5 +270,5 @@ the roadmap.
   4. Add a VM test in `TFloriaJSVMTest`, then a JavaScript-level test.
 - Keep instruction operands in `Imm` (constant index, local slot, jump target,
   or argument count) and keep stack effects consistent with the compiler.
-- Treat `TFloriaJSBytecode` as shareable: `Retain` before sharing with a
-  function or binding, and `Release` when done.
+- `TFloriaJSBytecode` chunks are ARC-managed Blaise objects and can be shared
+  safely across functions and cached sites.

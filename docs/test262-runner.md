@@ -233,7 +233,7 @@ The checked-in `run_host_smoke.py`, `run_metadata_smoke.py`, `run_negative_smoke
 `tools/ci_smoke.sh` is the deterministic, short pull-request entrypoint. It:
 
 1. fetches the pinned revision into a sparse checkout if `.upstream/` is absent;
-2. builds the host with `pasbuild`, falling back to `fpc`;
+2. builds the host with `pasbuild -c blaise`;
 3. runs all adapter fixture suites;
 4. runs every reviewed corpus against its baseline with `--fail-on-regression`;
 5. writes generated reports and a Markdown summary to `test262/results/ci/`, which is ignored by Git.

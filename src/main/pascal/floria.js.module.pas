@@ -184,9 +184,6 @@ end;
 
 destructor TFloriaJSModuleRecord.Destroy();
 begin
-  { The compiled chunk is reference counted; the record holds one reference. }
-  if Chunk <> nil then
-    TFloriaJSBytecode(Chunk).Release();
   Chunk := nil;
   Body := nil;
   Dependencies := nil;

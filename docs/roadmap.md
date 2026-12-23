@@ -10,13 +10,18 @@ then performance.
 
 ## Current snapshot
 
-Last refreshed 2026-11-27:
+Last refreshed 2026-12-23 (post-Blaise migration):
 
+- Compiler & dependencies: Blaise `>= 0.16.0` (tested on `0.18.0-SNAPSHOT`),
+  zero external PasBuild dependencies (`florialib` and FTML bindings live
+  outside `floriajs`).
 - Runtime: bytecode VM only. The AST tree-walker is removed.
 - Pipeline: lexer → parser → AST → compiler → `TFloriaJSBytecode` → `TFloriaJSVM`.
-- Test suite: **295 tests pass** with `pasbuild test`.
-- Benchmark suite: **16 workloads** with a checked-in baseline; `--check` guards a 20% regression.
-- Node comparison: **13 file-based workloads**, geometric mean **5.9x** Node; `--check` guards a 25% ratio regression.
+- Test suite: **266 tests pass** with `./build.sh test` (`blaise.testing`).
+- Benchmark suite: **13 workloads** with a checked-in Blaise baseline
+  (`bench/baseline.txt`); `--check` guards a 20% regression.
+- Node comparison: **13 file-based workloads**, geometric mean **17.1x** Node
+  under Blaise; `--check` guards a 25% ratio regression.
 - Gap scan: **188 probes OK / 6 ERR** with `bash scratch/run_gapscan.sh`; every remaining ERR is an expected rejection.
   The expected errors are deliberate (`throw`, `const`/`for const` reassignment,
   `alert`, calling a non-function, and an invalid assignment target); the probe
@@ -24,6 +29,7 @@ Last refreshed 2026-11-27:
 - Unit count: 28 units.
 - Documentation claims: **164 checked, 0 failing** with
   `bash scratch/run_docclaims.sh`.
+- Test262 suite: **3,994 records pass** across 23 curated and focused corpora.
 
 Do not treat “tests pass” as “ECMAScript-compliant”. Several defects below are
 currently untested because the existing tests assert only the happy path.
@@ -31,7 +37,7 @@ currently untested because the existing tests assert only the happy path.
 ### Already landed (do not reimplement)
 
 - Bytecode compiler, bytecode chunks, stack VM, frame/try handling, closures,
-  async functions, and VM execution of FTML bindings/signals.
+  and async functions. (FTML binding/signal units were extracted to `florialib`.)
 - Basic const rejection, duplicate `let`/`const` rejection in ordinary block
   lists, undeclared-read `ReferenceError` (with `typeof` exemption), and
   basic function declaration hoisting.
@@ -1699,10 +1705,34 @@ than “fixing” them accidentally:
 5. **RegExp engine.** Backed by Pascal `RegExpr`; lookbehind, named groups, and
    Unicode property escapes are not guaranteed.
 6. **Full ECMAScript conformance** is not a goal; the target is a practical
-   embedded UI runtime.
+   embedded JavaScript runtime.
 
-Unsupported syntax still fails loudly at parse time. `debugger` is a supported
-no-op keyword, not deferred.
+---
+
+## Post-Blaise Milestones
+
+Following the migration to the Blaise compiler (`0.3.1-SNAPSHOT`) and removal
+of the tree-walking interpreter and external FTML bindings:
+
+### Phase 1 — Blaise Tooling, Dead-Code Cleanup, and Documentation Alignment
+- [x] Port `test262/` host, report builder, CI scripts, and feature policy to Blaise.
+- [x] Port `bench/` runner and local `scratch/` gap-scan / doc-claim probes to Blaise.
+- [x] Remove dead pre-ARC boilerplate (`pic` profile, no-op `TFloriaJSBytecode.Retain`/`Release`, stale FPC/FTML/removed-API docs).
+
+### Phase 2 — Class-Elements Test262 Coverage and Fixes
+- [ ] Add focused `class-elements` Test262 corpus and re-check `module-code` and `Function.prototype.toString`.
+- [ ] Fix discovered class-elements bugs (fields, private names, static blocks, auto-accessors, computed keys, `new.target`) with regression tests.
+
+### Phase 3 — Runtime Hygiene, Multi-Context Isolation, and Resource Limits
+- [ ] Eliminate shared unit globals (`GLogOutput`, `GSharedStdLibHeap`, `GNumberPrototype`, bound/scoped `GShapeTransitions`).
+- [ ] Enforce `TFloriaJSEngine.MemoryLimit` and add `MaxSteps`/`TimeoutMS` budgets.
+
+### Phase 4 — Blaise Performance Pass and Compiled-Script API
+- [ ] Tier 1 hot-path reductions (`FPrivateNames` lazy allocation, symbol scan fast-skip, `RunLoop` IC constant deferrals).
+- [ ] Tier 2 `Map`/`Set` hash indexing + `TFloriaJSCompiledScript` reusable compile-once API + refreshed baselines.
+
+### Phase 5 — Standalone `floriajs` CLI and REPL
+- [ ] Add `cli/` pure-JS CLI binary and interactive REPL (`./build.sh cli`).
 
 ---
 
@@ -1710,7 +1740,7 @@ no-op keyword, not deferred.
 
 - Refresh the baseline before planning:
   ```bash
-  pasbuild test
+  ./build.sh test
   bash scratch/run_gapscan.sh
   ./build.sh examples
   ```

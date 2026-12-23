@@ -724,17 +724,13 @@ begin
 
       comp := TFloriaJSCompiler.Create();
       code := comp.CompileProgram(prog);
-      try
-        { The chunk's first subfunction is the function expression itself. }
-        if code.GetSubFunctionCount() = 0 then
-          Exit(JSMakeUndefined());
-        subCode := code.GetSubFunction(0);
-        subCode.Retain();
-        fn := heap.NewBytecodeFunction('anonymous', subCode, nil, False, False);
-        Result := JSMakeFunction(fn);
-      finally
-        code.Release();
-      end;
+      { The chunk's first subfunction is the function expression itself. }
+      if code.GetSubFunctionCount() = 0 then
+        Exit(JSMakeUndefined());
+      subCode := code.GetSubFunction(0);
+      fn := heap.NewBytecodeFunction('anonymous', subCode, nil, False, False);
+      Result := JSMakeFunction(fn);
+      code := nil;
     finally
       prog := nil;
     end;

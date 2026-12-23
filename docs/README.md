@@ -1,9 +1,8 @@
 # floriajs Documentation
 
-**floriajs** is an embeddable JavaScript runtime written in Object Pascal. It
-has no desktop dependency and can be embedded in any Object Pascal application.
-The declarative UI layer (FTML) lives in `florialib` (`floria-ftml`) on top of
-`floriajs`.
+**floriajs** is an embeddable JavaScript runtime written in Blaise Object Pascal.
+It has zero external library dependencies and can be embedded in any Blaise
+Object Pascal application.
 
 This directory is the reference documentation. The short project overview and
 the quick-start example live in the top-level [README](../README.md).

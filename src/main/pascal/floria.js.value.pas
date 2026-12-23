@@ -3416,8 +3416,6 @@ begin
   FNativeProc := nil;
   FNativeMethod := nil;
   FBytecode := ABytecode;
-  if FBytecode <> nil then
-    TFloriaJSBytecode(FBytecode).Retain();
   FClosureEnv := AClosure;
   FIsAsync := AIsAsync;
   FIsAsyncGenerator := False;
@@ -3455,11 +3453,7 @@ begin
     FPrototypes := nil;
   end;
 
-  if FBytecode <> nil then
-  begin
-    TFloriaJSBytecode(FBytecode).Release();
-    FBytecode := nil;
-  end;
+  FBytecode := nil;
   FClosureEnv := nil;
   inherited Destroy();
 end;
@@ -5143,11 +5137,7 @@ begin
   end;
   SetLength(FTrySnapshots, 0);
   FTrySnapshotCount := 0;
-  if FBytecode <> nil then
-  begin
-    TFloriaJSBytecode(FBytecode).Release();
-    FBytecode := nil;
-  end;
+  FBytecode := nil;
   { The generator kept its activation environment alive for as long as it could
     resume. Detaching it lets the heap reclaim it once nothing else refers to
     it; without this every generator left an environment behind. During a full
@@ -5187,7 +5177,6 @@ begin
     JSReleaseValue(FReturnValue);
     JSReleaseValue(FPendingThrow);
     if FAsyncPromise <> nil then FAsyncPromise.Release();
-    if FBytecode <> nil then TFloriaJSBytecode(FBytecode).Release();
     if FEnv <> nil then TFloriaJSEnvironment(FEnv).Detach();
     if FCurrentEnv <> nil then TFloriaJSEnvironment(FCurrentEnv).Unpin();
   end;
@@ -5224,15 +5213,8 @@ begin
 end;
 
 procedure TFloriaJSGenerator.SetBytecode(ABytecode: TObject);
-var
-  old: TFloriaJSBytecode;
 begin
-  old := TFloriaJSBytecode(FBytecode);
   FBytecode := ABytecode;
-  if (ABytecode <> nil) and (TFloriaJSBytecode(ABytecode) <> old) then
-    TFloriaJSBytecode(ABytecode).Retain();
-  if (old <> nil) and (old <> TFloriaJSBytecode(ABytecode)) then
-    old.Release();
 end;
 
 procedure TFloriaJSGenerator.SetArgs(const AArgs: TFloriaJSValueArray);
@@ -6840,7 +6822,7 @@ begin
     Exit(JSMakeBigInt(BigIntShiftRight(ALeft.StrVal, shift)));
   end;
   shift := Int32(Trunc(ARight.ToNumber())) and 31;
-  { `>>` propagates the sign bit. FPC's `shr` on a signed type is logical and
+  { `>>` propagates the sign bit. Pascal's `shr` on a signed type is logical and
     would turn -8 >> 1 into a large positive number, so fill the vacated high
     bits explicitly. }
   Result := JSMakeNumber(Sar32(Int32(Trunc(ALeft.ToNumber())), shift));

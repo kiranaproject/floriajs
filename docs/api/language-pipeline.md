@@ -16,8 +16,6 @@ source → lexer → parser → AST → compiler → bytecode → VM
 ```pascal
 program run_script;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils, floria.js.lexer, floria.js.parser, floria.js.ast,
   floria.js.value, floria.js.env, floria.js.stdlib,
@@ -51,24 +49,21 @@ begin
             raise Exception.Create(Parser.GetError(0));
 
           Code := Compiler.CompileProgram(Prog);
-          try
-            Value := VM.Execute(Code, Env);
-            WriteLn(Value.ToString());   // 42
-          finally
-            Code.Release();
-          end;
+          Value := VM.Execute(Code, Env);
+          WriteLn(Value.ToString());   // 42
+          Code := nil;
         finally
-          Prog.Free();
+          Prog := nil;
         end;
       finally
-        Parser.Free();
+        Parser := nil;
       end;
     finally
-      VM.Free();
-      Compiler.Free();
+      VM := nil;
+      Compiler := nil;
     end;
   finally
-    Heap.Free();   { also frees Env; do not free Env separately }
+    Heap := nil;   { releases Env and tracked objects under ARC }
   end;
 end.
 ```
@@ -146,8 +141,7 @@ property Errors: TStringList read FErrors;
 - `ParseExpression` parses a single expression.
 - Protected parser helpers (`Advance`, `Check`, `Match`, `Consume`,
   `ParseStatement`, `ParseBlockStatement`, `ParseFunctionDeclaration`,
-  `ParseImportDeclaration`, etc.) are exposed for parser subclasses such as
-  `TFloriaFTMLParser` in `florialib/ftml`.
+  `ParseImportDeclaration`, etc.) are exposed for parser subclasses.
 - Errors are collected, not thrown. Always check `HasErrors` before compiling
   a result. A partial tree may still be returned.
 - Precedence constants are public (`PREC_COMMA`, `PREC_ASSIGNMENT`, …,
@@ -221,13 +215,10 @@ function CompileFunctionBody(const AName: string; AParams: TStringList;
 - `CompileProgram` returns a chunk with top-level code and hidden `$result`
   local for completion values.
 - `CompileExpression` returns a chunk that evaluates one expression. Host
-  layers (such as reactive bindings in `florialib/ftml`) use this during
-  creation.
+  layers that evaluate repeated expressions use this during compilation.
 - `CompileFunctionBody` compiles a function body into a reusable prototype
-  chunk. The VM uses it for lazy compilation of AST-backed user functions and
-  signal handlers.
-- The returned chunk has reference count 1. Call `Release` when you are done
-  unless you hand it to a function/binding that retains it.
+  chunk.
+- Chunks are managed by Blaise ARC and require no manual `Retain`/`Release`.
 
 ## Bytecode — `floria.js.bytecode`
 
@@ -235,19 +226,16 @@ function CompileFunctionBody(const AName: string; AParams: TStringList;
 constructor Create(const AName: string = '');
 destructor Destroy(); override;
 
-procedure Retain();
-procedure Release();
+function  Emit(AOp: TFloriaJSOpcode; AImm: Int32 = 0; ALine: Int32 = 0): Int32;
+procedure PatchJump(AIndex: Int32; ATarget: Int32);
+function  CurrentIP(): Int32;
 
-function  Emit(AOp: TFloriaJSOpcode; AImm: Int32 = 0; ALine: Int32 = 0): Integer;
-procedure PatchJump(AIndex: Integer; ATarget: Integer);
-function  CurrentIP(): Integer;
+function  AddConstant(const AValue: TFloriaJSValue): Int32;
+function  AddStringConstant(const AStr: string): Int32;
+function  AddNumberConstant(ANum: Float64): Int32;
+function  GetConstant(AIndex: Int32): TFloriaJSValue;
 
-function  AddConstant(const AValue: TFloriaJSValue): Integer;
-function  AddStringConstant(const AStr: string): Integer;
-function  AddNumberConstant(ANum: Double): Integer;
-function  GetConstant(AIndex: Integer): TFloriaJSValue;
-
-function  AddLocal(const AName: string): Integer;
+function  AddLocal(const AName: string): Int32;
 function  FindLocal(const AName: string): Integer;
 function  AddArgument(const AName: string): Integer;
 function  AddSubFunction(AFunc: TFloriaJSBytecode): Integer;
@@ -319,7 +307,7 @@ property MaxCallDepth: Integer read FMaxCallDepth write FMaxCallDepth;
 
 ```pascal
 procedure FloriaJSRegisterStdLib(AEnv: TFloriaJSEnvironment;
-  AHeap: TFloriaJSHeap; ALogOutput: TStrings = nil);
+  AHeap: TFloriaJSHeap; ALogOutput: TStringList = nil);
 
 procedure FloriaJSRegisterArray(AEnv: TFloriaJSEnvironment; AHeap: TFloriaJSHeap);
 procedure FloriaJSRegisterString(AHeap: TFloriaJSHeap);
@@ -353,8 +341,6 @@ procedure FloriaJSProcessTimers(AHeap: TFloriaJSHeap);
 
 ## Engine integration
 
-`TFloriaJSContext` exposes `VM` and `Compiler` and uses them for `Evaluate`,
-`EvaluateValue`, and FTML. `TFloriaJSExecutionBackend` still contains
-`fjbInterpreter` for source compatibility, but the tree-walking evaluator is
-gone; both enum values currently execute bytecode. Use `EvaluateBytecode` (or
-`TFloriaJSEngine.ExecuteBytecode`) when you want to make the VM choice explicit.
+`TFloriaJSContext` exposes `VM` and `Compiler` and executes all evaluation paths
+(`Evaluate`, `EvaluateDetailed`, `EvaluateValue`, `EvaluateModule`) through the
+bytecode VM; the tree-walking evaluator has been removed.

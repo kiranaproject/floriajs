@@ -20,12 +20,4 @@
   <test>
     <testSource>TestRunner.pas</testSource>
   </test>
-
-  <profiles>
-    <profile>
-      <id>pic</id>
-      <compilerOptions>
-      </compilerOptions>
-    </profile>
-  </profiles>
 </project>

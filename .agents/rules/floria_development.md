@@ -52,8 +52,8 @@ All units in Floria JS follow dotted Pascal namespaces (e.g., `floria.js.types`,
 ---
 
 ## 2. Build, Dependency & Packaging Workflows
-- **PasBuild Descriptor Invariant (`project.xml`)**: In PasBuild, the project configuration and dependency descriptor is strictly `project.xml`. There is no `pasbuild.json` or YAML file. Never search for, reference, or attempt to generate `pasbuild.json`. All project metadata, build settings, source paths, and package dependencies must be inspected and edited in `project.xml`.
-- **Installing FloriaLib Modifications**: `florialib` is consumed via PasBuild package management (`project.xml`). Whenever modifying code inside `florialib`, **always immediately run `pasbuild install` inside the `florialib` directory** before compiling or testing downstream projects (`floriajs`).
+- **PasBuild Descriptor Invariant (`project.xml`)**: In PasBuild, the project configuration descriptor is strictly `project.xml`. There is no `pasbuild.json` or YAML file. Never search for, reference, or attempt to generate `pasbuild.json`. All project metadata, build settings, source paths, and compiler requirements must be inspected and edited in `project.xml`.
+- **Standalone Blaise Library**: `floriajs` has zero external PasBuild dependencies (`florialib` and `fpgui-framework` are not dependencies) and builds exclusively with the Blaise compiler (`./build.sh ...` or `pasbuild ... -c blaise`).
 
 ---
 

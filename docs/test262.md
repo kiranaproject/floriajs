@@ -1,6 +1,9 @@
 # Test262 diagnostic support
 
-FloriaJS implements a practical JavaScript subset for embedded scripts and FTML handlers; it is **not currently a conforming ECMAScript implementation**. The work in `test262/` is intended to measure compatibility, not to claim full Test262 support.
+FloriaJS implements a practical JavaScript subset for embedded scripts and
+applications; it is **not currently a conforming ECMAScript implementation**.
+The work in `test262/` is intended to measure compatibility, not to claim full
+Test262 support.
 
 ## Current status: Phase 13, P3, and the post-P3 conformance closures complete
 
@@ -47,11 +50,10 @@ The execution policy in `test262/config/feature-policy.json` covers these diagno
 | `noStrict` | Execute once in non-strict mode with the standard harness. |
 | Default test | Execute non-strict and strict scenarios. The strict variant prepends a leading `"use strict";` to the test source. |
 | `onlyStrict` | Execute the strict scenario. |
-| `module` | Resolve relative imports into a diagnostic bundle and execute the module graph. |
+| `module` | Resolve relative imports through the native module loader (`[[ImportEntries]]`/`[[RequestedModules]]`) and evaluate the linked module graph. |
 | `async` | Execute the non-strict scenario with `doneprintHandle.js`; require exactly one `Test262:AsyncTestComplete` done-print message. |
 | Tests using `setTimeout`/`setInterval` | Run only through async scenarios; the host pumps the owner context until completion or the external deadline. |
-| `negative` with `parse`/`runtime` | Execute and compare the actual phase and constructor with the metadata; the `$DONOTEVALUATE()` sentinel is a failure. |
-| `negative` with `resolution` | `unsupported`: resolution failures are not modelled as module-link errors. |
+| `negative` with `parse`/`runtime`/`resolution` | Execute and compare the actual phase and constructor with the metadata; the `$DONOTEVALUATE()` sentinel is a failure. |
 | `intl402` / `staging/intl402` | Skip: ECMA-402 is not implemented. |
 | Filename containing `_FIXTURE` | Never execute as a standalone test; it is module-test input. |
 | `detachArrayBuffer.js` include | Unsupported until ArrayBuffer detachment exists. `propertyHelper.js` is now supported. |
@@ -82,7 +84,7 @@ The policy must not disguise the following existing differences as passes:
 - TDZ is implemented for program/block/function/switch/classic-for scopes, but not for `for…in`/`for…of` bindings or catch parameters;
 - `$262.global`/`globalThis` are live, but global lexical bindings are still not object properties (as designed);
 - `Symbol.toPrimitive` is consulted first; some built-ins still use the simpler object-to-string conversion;
-- agents are cooperative rather than preemptive; `WeakMap`/`WeakSet` are not truly weak; module linking uses live getters and supports star-export cycles; `Atomics.waitAsync` waiters are resolved by `Atomics.notify`, including across cooperative agents;
+- agents are cooperative rather than preemptive; `WeakMap`/`WeakSet` are genuinely weak via separate backing classes pruned around heap sweeps; module linking uses live getters and supports star-export cycles; `Atomics.waitAsync` waiters are resolved by `Atomics.notify`, including across cooperative agents;
 - realms are isolated and cross-realm intrinsic selection works for the supported constructors; `String.prototype.concat` calls a user-supplied `toString`, but general object-to-string coercion is still incomplete.
 
 The complete feature list and intentional embedded trade-offs are documented in [language support](language-support.md). A missing prerequisite should be classified as unsupported rather than automatically treated as a specification-mandated early error.
@@ -681,8 +683,8 @@ Module-native work is complete: linking, resolution-phase errors, module early
 errors, live bindings, and the namespace exotic object all behave as the
 specification requires.
 
-Validation: **288 FPCUnit tests**, **155 documentation claims**, curated corpus
-**354 records — 354 pass**, extended diagnostic **3446 records — 3446 pass**.
+Validation: **266 Blaise tests** (following removal of old interpreter and FTML suites), **164 documentation claims**, curated corpus
+**354 records — 354 pass**, extended diagnostic and focused corpora **3,994 records total — 3,994 pass**.
 
 ## Next phase
 

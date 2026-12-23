@@ -211,16 +211,12 @@ type
     FNeedsArguments: Boolean;
     FIsStrict: Boolean;
     FFunctionLength: Int32;
-    FRefCount: Int32;
 
     procedure EnsureCodeCapacity();
     procedure EnsureConstCapacity();
   public
     constructor Create(const AName: string = '');
     destructor Destroy(); override;
-
-    procedure Retain();
-    procedure Release();
 
     { Instruction Emission }
     function  Emit(AOp: TFloriaJSOpcode; AImm: Int32 = 0; ALine: Int32 = 0): Int32;
@@ -418,7 +414,6 @@ constructor TFloriaJSBytecode.Create(const AName: string);
 begin
   inherited Create();
   FName := AName;
-  FRefCount := 1;
   FCodeCount := 0;
   FCodeCapacity := 32;
   SetLength(FCode, FCodeCapacity);
@@ -449,16 +444,6 @@ begin
   FArgNames := nil;
   FSubFunctions := nil;
   inherited Destroy();
-end;
-
-procedure TFloriaJSBytecode.Retain();
-begin
-  Inc(FRefCount);
-end;
-
-procedure TFloriaJSBytecode.Release();
-begin
-  Dec(FRefCount);
 end;
 
 procedure TFloriaJSBytecode.EnsureCodeCapacity();
@@ -596,11 +581,6 @@ end;
 
 function TFloriaJSBytecode.AddSubFunction(AFunc: TFloriaJSBytecode): Int32;
 begin
-  { The parent owns a reference to each sub-function, and releases it on
-    destroy. Retaining here means a sub-function held elsewhere (a generator's
-    saved bytecode, for example) survives the parent's release. }
-  if AFunc <> nil then
-    AFunc.Retain();
   FSubFunctions.Add(AFunc);
   Result := FSubFunctions.Count - 1;
 end;

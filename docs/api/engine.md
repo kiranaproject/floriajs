@@ -88,15 +88,16 @@ function  CreateContext(const AName: string = ''): TFloriaJSContext;
 procedure DestroyContext(AContext: TFloriaJSContext);
 
 function  Execute(const AScript: string): TFloriaJSResult; virtual;
+function  ExecuteDetailed(const AScript: string; const ASourceName: string = ''): TFloriaJSDiagnosticResult;
+function  ExecuteFile(const AFileName: string): TFloriaJSResult; virtual;
+function  ExecuteFileDetailed(const AFileName: string): TFloriaJSDiagnosticResult;
 function  ExecuteValue(const AScript: string): TFloriaJSValue; virtual;
-function  ExecuteBytecode(const AScript: string): TFloriaJSResult; virtual;
 procedure ReleaseValue(const AValue: TFloriaJSValue); virtual;
 procedure RegisterFunction(const AName: string; AProc: TFloriaJSNativeProc);
 
 property Initialized: Boolean read FInitialized;
 property DefaultContext: TFloriaJSContext read FDefaultContext;
-property MemoryLimit: NativeUInt read FMemoryLimit write FMemoryLimit;
-property Backend: TFloriaJSExecutionBackend read GetBackend write SetBackend;
+property MemoryLimit: UInt read FMemoryLimit write FMemoryLimit;
 ```
 
 ### Construction and contexts
@@ -123,11 +124,12 @@ try
     Engine.DestroyContext(B);
   end;
 finally
-  Engine.Free();
+  Engine := nil;
 end;
 ```
 
-Do not call `Free` on a context that the engine still tracks.
+Do not call `Free` on a context that the engine still tracks; let
+`DestroyContext` or `Engine := nil` clean it up.
 
 ### `ExecuteFile` and `EvaluateFile`
 
@@ -155,14 +157,9 @@ These forward to `DefaultContext`:
 
 - If no default context exists, `Execute` returns an error result with
   “No active execution context”, and `ExecuteValue` returns `undefined`.
-- Otherwise they behave exactly like `TFloriaJSContext.Evaluate` and
-  `EvaluateValue` (see below).
+- Otherwise they behave identically to `TFloriaJSContext.Evaluate` and
+  `EvaluateValue` (see below). All execution uses the bytecode VM.
 - `ReleaseValue` forwards to the default context's `ReleaseValue`.
-- `ExecuteBytecode` is the explicit VM entry point; it currently produces the
-  same result as `Execute` because `Evaluate` always uses the bytecode VM.
-- `Backend` selects between `fjbInterpreter` and `fjbBytecodeVM`. The
-  tree-walking interpreter has been removed; both values currently execute
-  bytecode. `fjbInterpreter` is retained for source compatibility.
 
 ### `RegisterFunction`
 
@@ -202,19 +199,15 @@ procedure RegisterFunction(const AName: string; AProc: TFloriaJSNativeProc);
 procedure RegisterMethod(const AName: string; AMethod: TFloriaJSNativeMethod);
 
 function  Evaluate(const AScript: string): TFloriaJSResult; virtual;
+function  EvaluateDetailed(const AScript: string): TFloriaJSResult; virtual;
 function  EvaluateValue(const AScript: string): TFloriaJSValue; virtual;
-function  EvaluateBytecode(const AScript: string): TFloriaJSResult; virtual;
-function  Call(const AFuncName: string; const AArgs: array of TFloriaJSValue): TFloriaJSValue; virtual;
 procedure ReleaseValue(const AValue: TFloriaJSValue); virtual;
 procedure Reset(); virtual;
 
-property Engine: TFloriaJSEngine read FEngine;
-property Name: string read FName write FName;
 property Heap: TFloriaJSHeap read FHeap;
 property GlobalEnv: TFloriaJSEnvironment read FGlobalEnv;
 property VM: TFloriaJSVM read FVM;
 property Compiler: TFloriaJSCompiler read FCompiler;
-property Backend: TFloriaJSExecutionBackend read FBackend write FBackend;
 property Output: TStringList read FOutput;
 ```
 
@@ -228,8 +221,7 @@ A context owns:
 - the standard library installation.
 
 The constructor accepts `AEngine = nil`; this is useful for standalone use or
-when another object manages the context (the FTML engine does this when it
-creates its own context). It defaults to the bytecode backend.
+when another object manages the context. Execution runs on the bytecode VM.
 
 ### Variables and globals
 
@@ -330,20 +322,9 @@ if Diag.Kind = fjdkJavaScriptThrow then
 ```
 
 The original `TFloriaJSResult`, existing virtual method slots, `Evaluate`,
-`EvaluateFile`, `Execute`, and `ExecuteFile` are unchanged. Compiler early
-errors now use `EFloriaJSCompileError`, a subclass of `Exception`, with the
-same legacy messages so existing broad exception handlers remain compatible.
-
-### `EvaluateBytecode`
-
-```pascal
-function EvaluateBytecode(const AScript: string): TFloriaJSResult;
-```
-
-Explicitly selects `fjbBytecodeVM` for the duration of the call and delegates
-to `Evaluate`. Since the tree-walking evaluator has been removed, this is
-currently equivalent to `Evaluate`; it exists for hosts that want a clear
-backend intent and for compatibility with code written during the migration.
+`EvaluateFile`, `Execute`, and `ExecuteFile` are unchanged. Compiler early errors now use `EFloriaJSCompileError`, a subclass of
+`Exception`, with the same messages so existing broad exception handlers remain
+compatible.
 
 To avoid re-parsing and re-compiling, compile directly with `Ctx.Compiler`
 and run the chunk with `Ctx.VM.Execute`:
@@ -354,16 +335,13 @@ try
   Prog := Parser.ParseProgram();
   try
     Code := Ctx.Compiler.CompileProgram(Prog);
-    try
-      Value := Ctx.VM.Execute(Code, Ctx.GlobalEnv);
-    finally
-      Code.Release();
-    end;
+    Value := Ctx.VM.Execute(Code, Ctx.GlobalEnv);
+    Code := nil;
   finally
-    Prog.Free();
+    Prog := nil;
   end;
 finally
-  Parser.Free();
+  parser := nil;
 end;
 ```
 

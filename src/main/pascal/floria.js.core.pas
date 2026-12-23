@@ -499,11 +499,8 @@ begin
         FHeap.Collect();
 
       code := FCompiler.CompileProgram(prog);
-      try
-        Result := FVM.Execute(code, FGlobalEnv);
-      finally
-        code.Release();
-      end;
+      Result := FVM.Execute(code, FGlobalEnv);
+      code := nil;
 
       DrainPromiseJobs();
     finally
@@ -540,15 +537,12 @@ begin
           raise EFloriaJSThrow.Create(JSMakeObject(
             FHeap.NewError('SyntaxError', E.Message)));
       end;
-      try
-        { Deliberately no Collect() and no Promise-job drain here. The caller
-          is a native function inside a live VM frame; collection could free
-          values that frame still holds, and draining microtasks would run
-          them at the wrong nesting depth. }
-        Result := FVM.Execute(code, FGlobalEnv);
-      finally
-        code.Release();
-      end;
+      { Deliberately no Collect() and no Promise-job drain here. The caller
+        is a native function inside a live VM frame; collection could free
+        values that frame still holds, and draining microtasks would run
+        them at the wrong nesting depth. }
+      Result := FVM.Execute(code, FGlobalEnv);
+      code := nil;
     finally
       prog := nil;
     end;
