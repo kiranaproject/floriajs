@@ -583,11 +583,6 @@ assignment operator, including plain `=`.
   `Promise.resolve`/`reject`/`all`/`race`. There is no host event loop, so
   timer-based work still needs an explicit `Ctx.PumpTimers()` call.
 
-## FTML expressions
-
-FTML property expressions and signal handlers use this same language. See the
-[FTML guide](ftml.md) for scope rules, bindings, anchors, and signals.
-
 ## Semantic deviations
 
 These are the differences most likely to surprise a JavaScript developer. They
@@ -604,7 +599,7 @@ are grouped by cause, because the three groups have different answers:
 
 | Area | Behaviour | Why |
 | :--- | :--- | :--- |
-| Execution engine | Bytecode interpreter with frame slots, object shape tokens, per-site property caches, and AOT FTML binding snippets. No machine-code JIT, full hidden-class transitions, or persistent bytecode cache. | Keeps the runtime embeddable and dependency-free. |
+| Execution engine | Bytecode interpreter with frame slots, object shape tokens, and per-site property caches. No machine-code JIT, full hidden-class transitions, or persistent bytecode cache. | Keeps the runtime embeddable and dependency-free. |
 | Timers | Require the host to call `Ctx.PumpTimers()`; no built-in event loop. Timer state is owned by the context's heap, so pumping one context cannot run another context's callbacks. | The host owns the main loop. |
 | Strings | Stored as UTF-8, but `length`, indexing, slicing, `charCodeAt`, and `for…of` expose UTF-16 code units. Regular-expression matching still operates on the UTF-8 representation. | Conversion happens at the JS boundary; the internal storage remains compact. |
 | `globalThis` | A live global object backed by the root environment. | Global lexical bindings intentionally stay out of the object. |

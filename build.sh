@@ -39,7 +39,7 @@ case "${TARGET}" in
     ;;
   clean)
     pasbuild clean
-    rm -f examples/hello_floriajs examples/parse_ftml_demo examples/reactive_ftml_demo
+    rm -f examples/hello_floriajs
     ;;
   *)
     echo "Usage: $0 [compile|blaise|test|install|examples|clean]"

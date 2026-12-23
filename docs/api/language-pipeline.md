@@ -2,7 +2,8 @@
 
 `TFloriaJSContext` is the recommended entry point. Use the lower-level units
 when you need to inspect tokens or the AST, compile a script once and run it
-many times, embed the VM in an existing heap, or drive FTML parsing directly.
+many times, embed the VM in an existing heap, or extend `TFloriaJSParser` in an
+external DSL parser.
 
 The pipeline is:
 
@@ -131,7 +132,6 @@ destructor Destroy(); override;
 
 function ParseProgram(): TFloriaJSProgram;
 function ParseExpression(): TFloriaJSExprNode;
-function ParseFTMLComponent(): TFloriaFTMLComponent;
 
 function HasErrors(): Boolean;
 function GetErrorCount(): Integer;
@@ -144,7 +144,10 @@ property Errors: TStringList read FErrors;
   borrows it; the caller keeps ownership.
 - `ParseProgram` parses statements until `tkEOF`.
 - `ParseExpression` parses a single expression.
-- `ParseFTMLComponent` parses one FTML component and its children.
+- Protected parser helpers (`Advance`, `Check`, `Match`, `Consume`,
+  `ParseStatement`, `ParseBlockStatement`, `ParseFunctionDeclaration`,
+  `ParseImportDeclaration`, etc.) are exposed for parser subclasses such as
+  `TFloriaFTMLParser` in `florialib/ftml`.
 - Errors are collected, not thrown. Always check `HasErrors` before compiling
   a result. A partial tree may still be returned.
 - Precedence constants are public (`PREC_COMMA`, `PREC_ASSIGNMENT`, …,
@@ -194,7 +197,6 @@ Object literal entries carry a `TFloriaJSPropertyKind`:
 | `TFloriaJSLabeledStmt` | `label:` | `LabelName`, `Body` |
 | `TFloriaJSFunctionDecl` | function declaration | `Name`, `Parameters`, `Body`, `IsAsync` |
 | `TFloriaJSProgram` | program root | `Statements` |
-| `TFloriaFTMLComponent` | FTML component | `ComponentType`, `Id`, properties, signals, functions, children |
 
 ### Ownership
 
@@ -218,8 +220,9 @@ function CompileFunctionBody(const AName: string; AParams: TStringList;
 
 - `CompileProgram` returns a chunk with top-level code and hidden `$result`
   local for completion values.
-- `CompileExpression` returns a chunk that evaluates one expression. FTML
-  bindings use this during creation.
+- `CompileExpression` returns a chunk that evaluates one expression. Host
+  layers (such as reactive bindings in `florialib/ftml`) use this during
+  creation.
 - `CompileFunctionBody` compiles a function body into a reusable prototype
   chunk. The VM uses it for lazy compilation of AST-backed user functions and
   signal handlers.

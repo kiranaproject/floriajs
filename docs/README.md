@@ -1,9 +1,9 @@
 # floriajs Documentation
 
-**floriajs** is an embeddable JavaScript runtime and declarative UI (FTML)
-engine written in Object Pascal. It is designed for the Floria Toolkit, but the
-JavaScript core has no desktop dependency and can be embedded in any Free Pascal
-or Delphi-compatible application.
+**floriajs** is an embeddable JavaScript runtime written in Object Pascal. It
+has no desktop dependency and can be embedded in any Object Pascal application.
+The declarative UI layer (FTML) lives in `florialib` (`floria-ftml`) on top of
+`floriajs`.
 
 This directory is the reference documentation. The short project overview and
 the quick-start example live in the top-level [README](../README.md).
@@ -16,7 +16,6 @@ the quick-start example live in the top-level [README](../README.md).
 | [Language support](language-support.md) | See which JavaScript syntax and standard-library APIs are implemented, and which ones are not. |
 | [Architecture](architecture.md) | Understand the lexer → parser → compiler → bytecode VM pipeline, the value model, and the memory model. |
 | [Bytecode VM](bytecode-vm.md) | Understand the opcode set, compiler output, stack machine, call frames, and how to extend it. |
-| [FTML guide](ftml.md) | Write declarative component markup with reactive property bindings, anchors, and signals. |
 | [Development guide](development.md) | Contribute code, run the test suite and gap scan, and add new built-ins safely. |
 | [Test262 support](test262.md) | Understand the diagnostic Test262 policy, pinned corpus, result vocabulary, async execution, and current limitations. |
 | [Test262 host](test262-host.md) | Build the single-scenario host and understand its CLI, JSON results, exit statuses, and fixture checks. |
@@ -31,7 +30,6 @@ the quick-start example live in the top-level [README](../README.md).
 | [Engine and context](api/engine.md) | `TFloriaJSEngine`, `TFloriaJSContext`, results, contexts, console capture, lifetime. |
 | [Values and heap](api/values.md) | `TFloriaJSValue`, objects, arrays, functions, errors, promises, the heap, coercion helpers, and ECMAScript-exact number formatting/parsing. |
 | [Language pipeline](api/language-pipeline.md) | Lexer, parser, AST, bytecode compiler, VM, and standard-library registration. |
-| [FTML API](api/ftml.md) | `TFloriaFTMLEngine`, item classes, bindings, signals, and host integration. |
 
 ## Status at a glance
 
@@ -99,8 +97,6 @@ Implemented and covered by the test suite:
   `Set`, `Date`, `Symbol`, `RegExp`, URI helpers, and host timers.
 - Strict runtime checks: reading/writing properties of `null`/`undefined` and
   calling a non-function throw catchable `TypeError` objects.
-- FTML: component instantiation, IDs, compiled reactive property bindings,
-  dependency tracking, anchors, signals, and document lifecycle management.
 
 Not implemented yet (see [language support](language-support.md) for details):
 

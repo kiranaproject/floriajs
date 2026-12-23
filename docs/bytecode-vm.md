@@ -244,17 +244,11 @@ both values currently execute through the bytecode VM. `EvaluateBytecode`
 executed repeatedly, keep the returned `TFloriaJSBytecode` and call
 `VM.Execute` yourself instead of re-parsing.
 
-## FTML integration
+## Host binding integration
 
-- Each reactive binding compiles its expression **once**, when the binding is
-  created, and reuses the chunk on every dependency update.
-- Signal handlers are compiled lazily on first dispatch and cached on the
-  signal entry.
-- `TFloriaFTMLBindingManager` holds the VM and compiler and executes binding
-  chunks with the item's environment.
-- `IFloriaFTMLEngineContext` exposes `GetVM` and `GetCompiler` to items.
-
-See the [FTML guide](ftml.md) and [FTML API](api/ftml.md).
+External host layers (such as `floria-ftml` in `florialib`) build on the VM
+and compiler through `TFloriaJSContext.VM`, `TFloriaJSContext.Compiler`,
+`TFloriaJSCompiler.CompileExpression`, and `TFloriaJSCompiler.CompileFunctionBody`.
 
 ## Performance
 
@@ -272,8 +266,6 @@ It is a **bytecode interpreter** with several hot-path reductions:
   receivers.
 - The dispatch loop enters one Pascal `try`/`except` per run so a JavaScript
   throw can be routed to `HandleThrow`.
-- Simple FTML binding expressions compile to AOT snippets and run without a VM
-  frame.
 - There is no machine-code JIT and no persistent bytecode cache.
 
 The remaining optional performance work is the machine-code JIT described in

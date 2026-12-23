@@ -25,7 +25,7 @@ for arg in "$@"; do
 done
 
 echo "Building benchmarks..."
-for prog in bench_js bench_ftml; do
+for prog in bench_js; do
   "$FPC" -Mobjfpc -Sh -O2 -FU"$BUILD" \
     -Fu"$REPO/src/main/pascal" -Fu"$HERE" -FE"$BUILD" \
     "$HERE/$prog.pas" >/dev/null
@@ -35,13 +35,7 @@ OUT="$BUILD/results.tsv"
 : > "$OUT"
 
 echo
-"$BUILD/bench_js"   --out "$BUILD/js.tsv"
-echo
-"$BUILD/bench_ftml" --out "$BUILD/ftml.tsv"
-
-# Merge the two result files, skipping the header of the second.
-cat "$BUILD/js.tsv" > "$OUT"
-tail -n +2 "$BUILD/ftml.tsv" >> "$OUT"
+"$BUILD/bench_js" --out "$OUT"
 
 case "$MODE" in
   save)

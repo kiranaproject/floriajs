@@ -64,8 +64,6 @@ Current suites cover:
 - bytecode VM: chunks, local variables, jumps, calls, objects, try/catch, and
   compile-and-run;
 - Priority 3: Map, Set, Date, Symbol, RegExp, URI, and host globals;
-- FTML: item types, compiled bindings, engine loading, anchors/layout,
-  lifecycle;
 - lifetime/reclamation: loop and recursion heap stability, closures, shared
   AST/bytecode reference counting;
 - switch/try-catch, construction (`new`/`this`/prototypes), array methods;
@@ -139,12 +137,10 @@ bash bench/run_bench.sh --save     # also update bench/baseline.txt
 bash bench/run_bench.sh --check    # fail on a >20% regression vs the baseline
 ```
 
-Two programs:
+Benchmark program:
 
 - `bench/bench_js.pas` — VM workloads: loops, calls, property access, strings,
   arithmetic, allocation.
-- `bench/bench_ftml.pas` — reactive binding propagation, one to three levels
-  deep.
 
 Each workload is **compiled once** and then executed many times, so the figures
 describe the interpreter and not the parser. `us/op` is microseconds per loop
@@ -223,12 +219,6 @@ They are worth knowing before adding a workload.
    behind: the heap grew by about a thousand objects per run and later samples
    were twice as slow as earlier ones.
 
-A third trap is specific to the FTML benchmark: writing the **same** value to a
-property short-circuits the update path and costs about a seventh of a real
-change. The workload therefore always writes a new value, and the program
-asserts that the binding actually propagated — otherwise the timings could
-describe a no-op.
-
 ## Coding conventions
 
 The authoritative rules are in
@@ -238,7 +228,7 @@ and [GEMINI.md](../GEMINI.md). In short:
 - `project.xml` is the only project descriptor. Never add `pasbuild.json`.
 - Every zero-parameter procedure/function/constructor/destructor and call site
   uses empty parentheses: `procedure Reset();`, `Engine.Free();`.
-- Units use dotted namespaces (`floria.js.*`, `floria.ftml.*`).
+- Units use dotted namespaces (`floria.js.*`).
 - Types use `T`, interfaces `I`, private fields `F`, arguments `A`, constants
   `ALL_CAPS_WITH_UNDERSCORES`.
 - Private fields and methods are PascalCase.

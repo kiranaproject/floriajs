@@ -11,8 +11,7 @@ a Free Pascal application.
 | [PasBuild](https://github.com/graemeg/pasbuild) | The build driver used by `project.xml`. The project is tested with PasBuild 1.9. |
 | `florialib` | Required dependency declared in `project.xml`. Install it into the local PasBuild repository before building floriajs. |
 
-No GUI toolkit is required to use the JavaScript engine. The FTML runtime is
-also toolkit-independent; rendering is the host application's responsibility.
+No GUI toolkit is required to use the JavaScript engine.
 
 ## Build and test
 
@@ -265,10 +264,6 @@ JavaScript `throw` values are propagated as `EFloriaJSThrow`. A thrown Error
 object's `ToString` renders as `Name: message`, for example
 `TypeError: not a function`.
 
-For FTML documents, use `TFloriaFTMLEngine.LoadString`; it checks parse errors
-and exposes `HasErrors` and `LastError` instead of raising for syntax problems.
-See the [FTML guide](ftml.md).
-
 ## Memory and lifetime
 
 Values are reference-counted. Host code does not usually need to think about
@@ -322,10 +317,8 @@ The `examples/` directory contains compilable programs:
 | File | Demonstrates |
 | :--- | :--- |
 | `hello_floriajs.pas` | Engine/context setup, native function registration, console capture, recursion. |
-| `parse_ftml_demo.pas` | Parsing an FTML component tree and inspecting properties/signals. |
-| `reactive_ftml_demo.pas` | Loading a document, reactive bindings, anchors, and signal dispatch. |
 
-Build them with:
+Build it with:
 
 ```bash
 ./build.sh examples
@@ -337,5 +330,4 @@ Build them with:
 - [Architecture](architecture.md) and [Bytecode VM](bytecode-vm.md) — execution model and instruction set.
 - [Engine and context API](api/engine.md) — complete API reference.
 - [Values and heap API](api/values.md) — native values and coercion.
-- [FTML guide](ftml.md) — declarative UI with reactive bindings.
 - [Development guide](development.md) — tests, conventions, and adding features.

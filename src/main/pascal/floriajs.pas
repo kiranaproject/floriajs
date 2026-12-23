@@ -29,10 +29,7 @@ uses
   floria.js.namespace,
   floria.js.stdlib,
   floria.js.timers,
-  floria.js.core,
-  floria.ftml.types,
-  floria.ftml.binding,
-  floria.ftml.engine;
+  floria.js.core;
 
 type
   { Core Types & Constants }
@@ -95,9 +92,6 @@ type
   TFloriaJSExportDecl      = floria.js.ast.TFloriaJSExportDecl;
   TFloriaJSProgram         = floria.js.ast.TFloriaJSProgram;
 
-  { Declarative / FTML Component Node }
-  TFloriaFTMLComponent     = floria.js.ast.TFloriaFTMLComponent;
-
   { Parser }
   TFloriaJSParser          = floria.js.parser.TFloriaJSParser;
   TFloriaJSModuleRecord    = floria.js.module.TFloriaJSModuleRecord;
@@ -126,24 +120,6 @@ type
   { Runtime & Context }
   TFloriaJSContext         = floria.js.core.TFloriaJSContext;
   TFloriaJSEngine          = floria.js.core.TFloriaJSEngine;
-
-  { Declarative FTML Framework (Floria Toolkit Markup Language) }
-  TFloriaFTMLItem           = floria.ftml.types.TFloriaFTMLItem;
-  TFloriaFTMLItemClass      = floria.ftml.types.TFloriaFTMLItemClass;
-  TFloriaFTMLContainer      = floria.ftml.types.TFloriaFTMLContainer;
-  TFloriaFTMLRectangle      = floria.ftml.types.TFloriaFTMLRectangle;
-  TFloriaFTMLPanel          = floria.ftml.types.TFloriaFTMLPanel;
-  TFloriaFTMLText           = floria.ftml.types.TFloriaFTMLText;
-  TFloriaFTMLButton         = floria.ftml.types.TFloriaFTMLButton;
-  TFloriaFTMLTextInput      = floria.ftml.types.TFloriaFTMLTextInput;
-  TFloriaFTMLColumn         = floria.ftml.types.TFloriaFTMLColumn;
-  TFloriaFTMLRow            = floria.ftml.types.TFloriaFTMLRow;
-  IFloriaFTMLBindingManager = floria.ftml.types.IFloriaFTMLBindingManager;
-  IFloriaFTMLEngineContext  = floria.ftml.types.IFloriaFTMLEngineContext;
-
-  TFloriaFTMLBinding        = floria.ftml.binding.TFloriaFTMLBinding;
-  TFloriaFTMLBindingManager = floria.ftml.binding.TFloriaFTMLBindingManager;
-  TFloriaFTMLEngine         = floria.ftml.engine.TFloriaFTMLEngine;
 
 const
   FLORIA_JS_VERSION_STRING = floria.js.types.FLORIA_JS_VERSION_STRING;

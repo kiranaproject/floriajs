@@ -1,9 +1,10 @@
 # Architecture
 
-floriajs is a **bytecode virtual machine** for JavaScript with a separate
-declarative UI layer (FTML). The lexer and parser still produce an AST, but the
-AST is compiled to flat bytecode before execution; the old recursive
-tree-walking evaluator has been retired.
+floriajs is a **bytecode virtual machine** for JavaScript. The lexer and parser
+produce an AST, which is compiled to flat bytecode before execution; the old
+recursive tree-walking evaluator has been retired. External declarative layers
+such as FTML (`floria-ftml` in `florialib`) extend `TFloriaJSParser` and build
+on `TFloriaJSContext`.
 
 This page describes the pipeline, the units, the execution model, and the
 memory model. The instruction set and VM internals are covered in more detail
@@ -12,7 +13,7 @@ in [Bytecode VM](bytecode-vm.md).
 ## Pipeline
 
 ```text
-JavaScript source / FTML source
+JavaScript source
             │
             ▼
    TFloriaJSLexer  ── tokens ──►  TFloriaJSParser
@@ -40,9 +41,7 @@ JavaScript source / FTML source
 ```
 
 `TFloriaJSContext` wires the pipeline together: it owns a heap, a global
-environment, a compiler, a VM, and a console buffer. `TFloriaFTMLEngine` builds
-on the same context to instantiate component trees, compile bindings, and
-dispatch signals.
+environment, a compiler, a VM, and a console buffer.
 
 ## Units
 
@@ -52,8 +51,8 @@ dispatch signals.
 | :--- | :--- |
 | `floria.js.types` | Version constants, result codes, `TFloriaJSType`, `TFloriaJSResult`. |
 | `floria.js.lexer` | Single-pass UTF-8 tokenizer, including regex literals. |
-| `floria.js.ast` | Expression/statement node classes, FTML component AST, visitor interface. |
-| `floria.js.parser` | Pratt expression parser, recursive-descent statements, FTML parser. |
+| `floria.js.ast` | Expression and statement node classes, visitor interface. |
+| `floria.js.parser` | Pratt expression parser, recursive-descent statements, protected extension seam for subclasses. |
 | `floria.js.bytecode` | Opcode set, instruction record, constant pool, bytecode chunks, disassembler. |
 | `floria.js.compiler` | AST-to-bytecode compiler. |
 | `floria.js.vm` | Stack-based bytecode interpreter, call frames, exception handlers. |
@@ -77,14 +76,6 @@ dispatch signals.
 | `floria.js.timers` | `setTimeout`/`setInterval` host timers. |
 | `floria.js.stdlib` | Installs globals and the units above; `console`, `Math`, `Promise`, errors, `globalThis`. |
 | `floria.js.core` | Public `TFloriaJSEngine` and `TFloriaJSContext` façade. |
-
-### FTML
-
-| Unit | Responsibility |
-| :--- | :--- |
-| `floria.ftml.types` | Item hierarchy, property storage, anchors, signals, anchor-line objects. |
-| `floria.ftml.binding` | Compiled reactive bindings and dependency tracking. |
-| `floria.ftml.engine` | FTML parsing/instantiation, ID registry, document lifecycle. |
 | `floriajs` | Umbrella unit re-exporting the public API. |
 
 ## Lexer
@@ -138,12 +129,14 @@ dispatch signals.
   and destructured parameters), classes, and expression statements.
 - **Literal parsing** supports array/object spread, holes, shorthand
   properties, computed keys, methods, getters/setters, and regex literals.
-- A separate recursive-descent entry point for FTML (`ParseFTMLComponent`).
+- `protected` token helpers and statement/import parsers allow external parser
+  subclasses (such as `TFloriaFTMLParser` in `florialib/ftml`) to reuse the
+  lexer and JavaScript expression/statement rules directly.
 
 Errors are accumulated in a `TStringList` instead of aborting immediately.
-`HasErrors`, `GetErrorCount`, and `GetError` expose them. `ParseProgram` and
-`ParseFTMLComponent` still return a (possibly partial) tree, so callers that
-care about correctness must check `HasErrors`.
+`HasErrors`, `GetErrorCount`, and `GetError` expose them. `ParseProgram` still
+returns a (possibly partial) tree, so callers that care about correctness must
+check `HasErrors`.
 
 ## AST and ownership
 
@@ -338,33 +331,6 @@ periodically (or use the compatibility wrapper `FloriaJSProcessTimers(Heap)`)
 and provide the event loop that decides when to call it; the VM does not run a
 wall-clock timer loop. Separate contexts have separate timer queues.
 
-## FTML runtime
-
-`TFloriaFTMLEngine` adds a declarative layer on top of the VM:
-
-1. `TFloriaJSParser.ParseFTMLComponent` produces a component AST.
-2. `InstantiateItem` creates a `TFloriaFTMLItem` subclass per component, builds
-   the hierarchy, creates a scoped environment per item (with the item as its
-   delegate object), registers IDs, and binds functions and signal handlers.
-3. `SetupItemBindings` evaluates literal properties once and creates reactive
-   bindings for expressions.
-4. Each binding compiles its expression once to a `TFloriaJSBytecode` chunk via
-   the context compiler. On evaluation, the binding manager runs the chunk on
-   the context VM with the item environment.
-5. Dependency reads are recorded through the item's `GetPropertyWithReceiver`,
-   so the binding manager knows which properties to re-evaluate when they
-   change.
-6. Signal handlers are compiled lazily to bytecode on first dispatch and cached
-   in the signal entry.
-7. Anchors are resolved between items; `Column`/`Row` provide simple stacking
-   relayout. Rendering and widget creation are host responsibilities.
-
-Document reloads are carefully ordered: bindings are destroyed while their AST,
-bytecode, and target items are still valid, IDs are withdrawn from the global
-scope, and documents referenced by escaping runtime closures are kept alive
-until those closures are gone. See the [FTML guide](ftml.md) for the
-user-facing view and [FTML API](api/ftml.md) for the types.
-
 ## Engine, backend, and caching
 
 `TFloriaJSContext` exposes the VM, compiler, and a compatibility backend flag:
@@ -386,16 +352,14 @@ once and call `VM.Execute` directly.
 ## Performance
 
 The VM removes recursive AST dispatch, uses a flat instruction loop and local
-slots, compiles control flow to jumps, and caches compiled FTML bindings and
-signals. The roadmap records roughly **3–4×** throughput improvement over the
-retired tree walker.
+slots, and compiles control flow to jumps. The roadmap records roughly **3–4×**
+throughput improvement over the retired tree walker.
 
 It remains a pure bytecode interpreter, but the hot paths have been reduced:
 leaf-function parameters and `var` bindings resolve to frame slots, ordinary
-objects carry shape tokens with per-site property caches, the dispatch loop
-enters its `try`/`except` once per run instead of once per instruction, and
-simple FTML bindings compile to AOT snippets. A machine-code JIT and persistent
-bytecode caching remain future work.
+objects carry shape tokens with per-site property caches, and the dispatch loop
+enters its `try`/`except` once per run instead of once per instruction. A
+machine-code JIT and persistent bytecode caching remain future work.
 
 ## Design constraints
 

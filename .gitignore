@@ -16,8 +16,6 @@ backup/
 lib/
 .ide/
 examples/hello_floriajs
-examples/parse_ftml_demo
-examples/reactive_ftml_demo
 scratch/
 
 # Test262 upstream checkout and generated results

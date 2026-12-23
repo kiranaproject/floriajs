@@ -12,8 +12,7 @@ Full documentation lives in [`docs/`](docs/README.md):
 - [Language support](docs/language-support.md) — implemented syntax, built-ins, and semantic differences.
 - [Architecture](docs/architecture.md) — lexer, parser, compiler, bytecode VM, values, and memory model.
 - [Bytecode VM](docs/bytecode-vm.md) — opcodes, compiler output, stack machine, and extension points.
-- [FTML guide](docs/ftml.md) — declarative component markup, reactive bindings, anchors, and signals.
-- [API reference](docs/README.md#api-reference) — engine, values, pipeline, and FTML APIs.
+- [API reference](docs/README.md#api-reference) — engine, values, and pipeline APIs.
 - [Development guide](docs/development.md) — tests, gap scan, conventions, and adding features.
 - [Roadmap](docs/roadmap.md) — prioritised missing features.
 
@@ -27,8 +26,8 @@ Full documentation lives in [`docs/`](docs/README.md):
 | :--- | :--- | :--- |
 | **`floria.js.types`** | Fundamental types, result codes, and value tags | `TFloriaJSType`, `TFloriaJSResult`, `FLORIA_JS_OK` |
 | **`floria.js.lexer`** | JavaScript tokenizer | `TFloriaJSLexer`, `TFloriaJSToken` |
-| **`floria.js.ast`** | Expression, statement, and FTML AST nodes | `TFloriaJSExprNode`, `TFloriaJSStmtNode` |
-| **`floria.js.parser`** | Pratt expression parser and statement/FTML parser | `TFloriaJSParser` |
+| **`floria.js.ast`** | Expression and statement AST nodes | `TFloriaJSExprNode`, `TFloriaJSStmtNode` |
+| **`floria.js.parser`** | Pratt expression parser and recursive-descent statement parser | `TFloriaJSParser` |
 | **`floria.js.bytecode`** | Opcodes, instructions, constants, bytecode chunks | `TFloriaJSBytecode`, `TFloriaJSOpcode` |
 | **`floria.js.compiler`** | AST-to-bytecode compiler | `TFloriaJSCompiler` |
 | **`floria.js.vm`** | Stack-based bytecode interpreter | `TFloriaJSVM` |
@@ -38,7 +37,6 @@ Full documentation lives in [`docs/`](docs/README.md):
 | **`floria.js.collections` / `.date` / `.symbol` / `.regexp` / `.uri` / `.timers`** | Advanced standard-library types and host globals | Map/Set, Date, Symbol, RegExp, URI, timers |
 | **`floria.js.stdlib`** | Global library registration | `console`, `Math`, `Promise`, globals |
 | **`floria.js.core`** | Runtime execution engine and context management | `TFloriaJSEngine`, `TFloriaJSContext` |
-| **`floria.ftml.*`** | Declarative UI runtime | `TFloriaFTMLEngine`, `TFloriaFTMLItem` |
 | **`floriajs`** | Umbrella unit re-exporting the public API | Single-unit inclusion (`uses floriajs;`) |
 
 See [Architecture](docs/architecture.md) for the execution pipeline and the memory model.

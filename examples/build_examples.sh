@@ -10,7 +10,7 @@ fi
 mkdir -p ../target/units
 
 echo "Building floriajs examples..."
-for ex in hello_floriajs parse_ftml_demo reactive_ftml_demo; do
+for ex in hello_floriajs; do
     echo "  Compiling ${ex}.pas..."
     "${BLAISE}" --unit-cache ../target/units --unit-path ../src/main/pascal --source "${ex}.pas" --output "${ex}"
 done
