@@ -169,6 +169,7 @@ type
     FTarget: TFloriaJSExprNode;
     FOperator: TFloriaJSTokenKind;
     FValue: TFloriaJSExprNode;
+    FPrivateDefineKind: Int32;
   public
     constructor Create(ATarget: TFloriaJSExprNode; AOp: TFloriaJSTokenKind; AValue: TFloriaJSExprNode; ALine, ACol: Int32);
     destructor Destroy(); override;
@@ -182,6 +183,7 @@ type
     property Op: TFloriaJSTokenKind read FOperator;
     property OpKind: TFloriaJSTokenKind read FOperator;
     property Value: TFloriaJSExprNode read FValue;
+    property PrivateDefineKind: Int32 read FPrivateDefineKind write FPrivateDefineKind;
   end;
 
   { Member Expression: obj.prop or obj[prop] }
@@ -1133,6 +1135,7 @@ begin
   FTarget := ATarget;
   FOperator := AOp;
   FValue := AValue;
+  FPrivateDefineKind := 0;
 end;
 
 destructor TFloriaJSAssignExpr.Destroy();

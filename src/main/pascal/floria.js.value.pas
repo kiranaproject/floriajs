@@ -102,6 +102,20 @@ type
     Configurable: Boolean;
   end;
 
+    { Private names (`#x`) live in a side table so no string or symbol key can
+      ever reach them. The key includes the class brand, which is why two
+      classes may each have a `#x` without colliding. }
+    TFloriaJSPrivateKind = (fjpkField, fjpkMethod, fjpkAccessor);
+    TFloriaJSPrivateEntry = record
+      Key: string;
+      Kind: TFloriaJSPrivateKind;
+      Value: TFloriaJSValue;
+      Getter: TFloriaJSValue;
+      Setter: TFloriaJSValue;
+      HasGetter: Boolean;
+      HasSetter: Boolean;
+    end;
+
   { Heap-allocated Base JavaScript Object }
   TFloriaJSObject = class
   private
@@ -115,11 +129,7 @@ type
     FIsFrozen: Boolean;
     FIsSealed: Boolean;
     FIsExtensible: Boolean;
-    { Private names (`#x`) live in a side table so no string or symbol key can
-      ever reach them. The key includes the class brand, which is why two
-      classes may each have a `#x` without colliding. }
-    FPrivateNames: TStringList;
-    FPrivateValues: array of TFloriaJSValue;
+    FPrivateEntries: array of TFloriaJSPrivateEntry;
     FPrivateCount: Int32;
     [Unretained] FHeap: TFloriaJSHeap;
     FHeapOwned: Boolean;
@@ -129,6 +139,8 @@ type
     FShapeId: Int64;
     function FindPropertyIndex(const AName: string): Int32;
     function FindWellKnownSymbolIndex(const AName: string): Int32;
+    function FindPrivateIndex(const AKey: string): Int32;
+    procedure EnsurePrivateSlot(const AKey: string; out AIdx: Int32);
     procedure SetPrototype(AProto: TFloriaJSObject);
   public
     constructor Create(AProto: TFloriaJSObject = nil);
@@ -187,6 +199,10 @@ type
     function  HasPrivateName(const AKey: string): Boolean;
     function  GetPrivateName(const AKey: string): TFloriaJSValue;
     procedure SetPrivateName(const AKey: string; const AValue: TFloriaJSValue);
+    procedure DefinePrivateName(const AKey: string; const AValue: TFloriaJSValue);
+    procedure DefinePrivateMethod(const AKey: string; const AValue: TFloriaJSValue);
+    procedure DefinePrivateGetter(const AKey: string; const AGetter: TFloriaJSValue);
+    procedure DefinePrivateSetter(const AKey: string; const ASetter: TFloriaJSValue);
     { True when [[Set]] refuses to write AName. The default refuses only for a
       non-writable own data property; an exotic object may refuse more. }
     function  RejectsWrite(const AName: string): Boolean; virtual;
@@ -1452,9 +1468,7 @@ begin
   FIsExtensible := True;
   SetLength(FProperties, 0);
   FPropCount := 0;
-  FPrivateNames := TStringList.Create();
-  FPrivateNames.CaseSensitive := True;
-  SetLength(FPrivateValues, 0);
+  SetLength(FPrivateEntries, 0);
   FPrivateCount := 0;
   { The prototype is a reference to another object, so it is owned as well. }
   if FPrototype <> nil then
@@ -1465,20 +1479,20 @@ destructor TFloriaJSObject.Destroy();
 var
   i: Int32;
 begin
-  if FPrivateNames <> nil then
-  begin
-    for i := 0 to FPrivateCount - 1 do
-      JSReleaseValue(FPrivateValues[i]);
-    SetLength(FPrivateValues, 0);
-    FPrivateCount := 0;
-    FPrivateNames := nil;
-  end;
   { Every property holds a reference to the value it stores, and the prototype
     is a reference to another object. The references are given up before the
     object goes away, unless the heap is tearing down, because then every
     object is released at once and the order would not matter. }
   if (FHeap = nil) or (not FHeap.IsClearing) then
   begin
+    for i := 0 to FPrivateCount - 1 do
+    begin
+      JSReleaseValue(FPrivateEntries[i].Value);
+      if FPrivateEntries[i].HasGetter then
+        JSReleaseValue(FPrivateEntries[i].Getter);
+      if FPrivateEntries[i].HasSetter then
+        JSReleaseValue(FPrivateEntries[i].Setter);
+    end;
     for i := 0 to FPropCount - 1 do
     begin
       JSReleaseValue(FProperties[i].Value);
@@ -1493,6 +1507,8 @@ begin
   FPrototype := nil;
   SetLength(FProperties, 0);
   FPropCount := 0;
+  SetLength(FPrivateEntries, 0);
+  FPrivateCount := 0;
 
   { An object that is destroyed takes itself off the list of the heap, so that
     the heap never keeps a pointer that is no longer valid. }
@@ -1538,10 +1554,13 @@ var
 begin
   if (FHeap = nil) or (not FHeap.IsClearing) then
   begin
-    if FPrivateNames <> nil then
+    for i := 0 to FPrivateCount - 1 do
     begin
-      for i := 0 to FPrivateCount - 1 do
-        JSReleaseValue(FPrivateValues[i]);
+      JSReleaseValue(FPrivateEntries[i].Value);
+      if FPrivateEntries[i].HasGetter then
+        JSReleaseValue(FPrivateEntries[i].Getter);
+      if FPrivateEntries[i].HasSetter then
+        JSReleaseValue(FPrivateEntries[i].Setter);
     end;
     for i := 0 to FPropCount - 1 do
     begin
@@ -1557,8 +1576,7 @@ begin
   FPrototype := nil;
   SetLength(FProperties, 0);
   FPropCount := 0;
-  FPrivateNames := nil;
-  SetLength(FPrivateValues, 0);
+  SetLength(FPrivateEntries, 0);
   FPrivateCount := 0;
 end;
 
@@ -1934,51 +1952,162 @@ begin
   Result := (not FProperties[idx].Writable) or FProperties[idx].HasGetter;
 end;
 
+function TFloriaJSObject.FindPrivateIndex(const AKey: string): Int32;
+var
+  i: Int32;
+begin
+  for i := 0 to FPrivateCount - 1 do
+    if FPrivateEntries[i].Key = AKey then
+      Exit(i);
+  Result := -1;
+end;
+
+procedure TFloriaJSObject.EnsurePrivateSlot(const AKey: string; out AIdx: Int32);
+begin
+  AIdx := FindPrivateIndex(AKey);
+  if AIdx >= 0 then
+    Exit;
+  if FPrivateCount >= Length(FPrivateEntries) then
+  begin
+    if Length(FPrivateEntries) = 0 then
+      SetLength(FPrivateEntries, 4)
+    else
+      SetLength(FPrivateEntries, Length(FPrivateEntries) * 2);
+  end;
+  AIdx := FPrivateCount;
+  FPrivateEntries[AIdx].Key := AKey;
+  FPrivateEntries[AIdx].Kind := fjpkField;
+  FPrivateEntries[AIdx].Value := JSMakeUndefined();
+  FPrivateEntries[AIdx].Getter := JSMakeUndefined();
+  FPrivateEntries[AIdx].Setter := JSMakeUndefined();
+  FPrivateEntries[AIdx].HasGetter := False;
+  FPrivateEntries[AIdx].HasSetter := False;
+  Inc(FPrivateCount);
+  Inc(FShapeId);
+end;
+
 function TFloriaJSObject.HasPrivateName(const AKey: string): Boolean;
 begin
-  Result := (FPrivateNames <> nil) and (FPrivateNames.IndexOf(AKey) >= 0);
+  Result := FindPrivateIndex(AKey) >= 0;
 end;
 
 function TFloriaJSObject.GetPrivateName(const AKey: string): TFloriaJSValue;
 var
   idx: Int32;
+  h: TFloriaJSHeap;
 begin
-  idx := -1;
-  if FPrivateNames <> nil then
-    idx := FPrivateNames.IndexOf(AKey);
-  if idx >= 0 then
-    Result := FPrivateValues[idx]
-  else
-    Result := JSMakeUndefined();
+  idx := FindPrivateIndex(AKey);
+  if idx < 0 then
+    Exit(JSMakeUndefined());
+  if FPrivateEntries[idx].Kind = fjpkAccessor then
+  begin
+    if not FPrivateEntries[idx].HasGetter then
+    begin
+      h := FHeap;
+      if h = nil then h := JSActiveRealmHeap();
+      if h <> nil then
+        raise EFloriaJSThrow.Create(JSMakeObject(h.NewError('TypeError',
+          'Private member was defined without a getter')));
+      raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('TypeError',
+        'Private member was defined without a getter')));
+    end;
+    if FHeap <> nil then
+      Exit(FHeap.InvokeFunction(FPrivateEntries[idx].Getter, JSEmptyArgs(), JSMakeObject(Self)));
+    if JSActiveRealmHeap() <> nil then
+      Exit(JSActiveRealmHeap().InvokeFunction(FPrivateEntries[idx].Getter, JSEmptyArgs(), JSMakeObject(Self)));
+    Exit(JSMakeUndefined());
+  end;
+  Result := FPrivateEntries[idx].Value;
+end;
+
+procedure TFloriaJSObject.DefinePrivateName(const AKey: string; const AValue: TFloriaJSValue);
+var
+  idx: Int32;
+begin
+  EnsurePrivateSlot(AKey, idx);
+  FPrivateEntries[idx].Kind := fjpkField;
+  JSReleaseValue(FPrivateEntries[idx].Value);
+  FPrivateEntries[idx].Value := AValue;
+  JSRetainValue(AValue);
+end;
+
+procedure TFloriaJSObject.DefinePrivateMethod(const AKey: string; const AValue: TFloriaJSValue);
+var
+  idx: Int32;
+begin
+  EnsurePrivateSlot(AKey, idx);
+  FPrivateEntries[idx].Kind := fjpkMethod;
+  JSReleaseValue(FPrivateEntries[idx].Value);
+  FPrivateEntries[idx].Value := AValue;
+  JSRetainValue(AValue);
+end;
+
+procedure TFloriaJSObject.DefinePrivateGetter(const AKey: string; const AGetter: TFloriaJSValue);
+var
+  idx: Int32;
+begin
+  EnsurePrivateSlot(AKey, idx);
+  FPrivateEntries[idx].Kind := fjpkAccessor;
+  if FPrivateEntries[idx].HasGetter then
+    JSReleaseValue(FPrivateEntries[idx].Getter);
+  FPrivateEntries[idx].Getter := AGetter;
+  FPrivateEntries[idx].HasGetter := True;
+  JSRetainValue(AGetter);
+end;
+
+procedure TFloriaJSObject.DefinePrivateSetter(const AKey: string; const ASetter: TFloriaJSValue);
+var
+  idx: Int32;
+begin
+  EnsurePrivateSlot(AKey, idx);
+  FPrivateEntries[idx].Kind := fjpkAccessor;
+  if FPrivateEntries[idx].HasSetter then
+    JSReleaseValue(FPrivateEntries[idx].Setter);
+  FPrivateEntries[idx].Setter := ASetter;
+  FPrivateEntries[idx].HasSetter := True;
+  JSRetainValue(ASetter);
 end;
 
 procedure TFloriaJSObject.SetPrivateName(const AKey: string;
   const AValue: TFloriaJSValue);
 var
   idx: Int32;
+  h: TFloriaJSHeap;
 begin
-  if FPrivateNames = nil then
+  idx := FindPrivateIndex(AKey);
+  if idx < 0 then
     Exit;
-  idx := FPrivateNames.IndexOf(AKey);
-  if idx >= 0 then
+  if FPrivateEntries[idx].Kind = fjpkMethod then
   begin
-    JSReleaseValue(FPrivateValues[idx]);
-    FPrivateValues[idx] := AValue;
-    JSRetainValue(AValue);
+    h := FHeap;
+    if h = nil then h := JSActiveRealmHeap();
+    if h <> nil then
+      raise EFloriaJSThrow.Create(JSMakeObject(h.NewError('TypeError',
+        'Private method is not writable')));
+    raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('TypeError',
+      'Private method is not writable')));
+  end;
+  if FPrivateEntries[idx].Kind = fjpkAccessor then
+  begin
+    if not FPrivateEntries[idx].HasSetter then
+    begin
+      h := FHeap;
+      if h = nil then h := JSActiveRealmHeap();
+      if h <> nil then
+        raise EFloriaJSThrow.Create(JSMakeObject(h.NewError('TypeError',
+          'Private member was defined without a setter')));
+      raise EFloriaJSThrow.Create(JSMakeObject(TFloriaJSError.Create('TypeError',
+        'Private member was defined without a setter')));
+    end;
+    if FHeap <> nil then
+      FHeap.InvokeFunction(FPrivateEntries[idx].Setter, JSArgs1(AValue), JSMakeObject(Self))
+    else if JSActiveRealmHeap() <> nil then
+      JSActiveRealmHeap().InvokeFunction(FPrivateEntries[idx].Setter, JSArgs1(AValue), JSMakeObject(Self));
     Exit;
   end;
-  if FPrivateCount >= Length(FPrivateValues) then
-  begin
-    if Length(FPrivateValues) = 0 then
-      SetLength(FPrivateValues, 8)
-    else
-      SetLength(FPrivateValues, Length(FPrivateValues) * 2);
-  end;
-  FPrivateNames.Add(AKey);
-  FPrivateValues[FPrivateCount] := AValue;
+  JSReleaseValue(FPrivateEntries[idx].Value);
+  FPrivateEntries[idx].Value := AValue;
   JSRetainValue(AValue);
-  Inc(FPrivateCount);
-  Inc(FShapeId);
 end;
 
 function TFloriaJSObject.SetPrototypeOf(const AProto: TFloriaJSValue): Boolean;
@@ -6346,13 +6475,27 @@ begin
   { Symbol.toPrimitive takes precedence over the ordinary valueOf/toString
     order. The hint is passed as a string and the result must be primitive. }
   fn := obj.GetWellKnownProperty('Symbol.toPrimitive');
-  if fn.IsFunction() and (heap <> nil) then
+  if (not fn.IsUndefined()) and (not fn.IsNull()) then
   begin
-    candidate := heap.InvokeFunction(fn, JSArgs1(JSMakeString(AHint)), AValue);
-    if candidate.Kind in [fjstObject, fjstArray, fjstFunction] then
+    if not fn.IsFunction() then
+    begin
+      if heap <> nil then
+        raise EFloriaJSThrow.Create(JSMakeObject(
+          heap.NewError('TypeError', 'Symbol.toPrimitive property is not a function')));
+      if JSActiveRealmHeap() <> nil then
+        raise EFloriaJSThrow.Create(JSMakeObject(
+          JSActiveRealmHeap().NewError('TypeError', 'Symbol.toPrimitive property is not a function')));
       raise EFloriaJSThrow.Create(JSMakeObject(
-        heap.NewError('TypeError', 'Cannot convert object to primitive value')));
-    Exit(candidate);
+        TFloriaJSError.Create('TypeError', 'Symbol.toPrimitive property is not a function')));
+    end;
+    if heap <> nil then
+    begin
+      candidate := heap.InvokeFunction(fn, JSArgs1(JSMakeString(AHint)), AValue);
+      if candidate.Kind in [fjstObject, fjstArray, fjstFunction] then
+        raise EFloriaJSThrow.Create(JSMakeObject(
+          heap.NewError('TypeError', 'Cannot convert object to primitive value')));
+      Exit(candidate);
+    end;
   end;
 
   if AHint = 'string' then

@@ -1224,14 +1224,7 @@ begin
     raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError('TypeError', 'Cannot set properties of undefined (setting ''' + APropName + ''')')));
 
   if AObj.IsObject() then
-  begin
-    { A symbol-keyed property is not enumerable: it does not appear in
-      Object.keys, for...in, or JSON. The key prefix marks it. }
-    if (Length(APropName) > 0) and (APropName[0] = 1) then
-      AObj.AsObject().SetPropertyNonEnumerable(APropName, AVal)
-    else
-      AObj.AsObject().SetProperty(APropName, AVal);
-  end;
+    AObj.AsObject().SetProperty(APropName, AVal);
 end;
 
 function TFloriaJSVM.Execute(ABytecode: TFloriaJSBytecode; AEnv: TFloriaJSEnvironment): TFloriaJSValue;
@@ -1844,6 +1837,26 @@ begin
               objVal.AsObject().Prototype := propVal.AsObject();
           end;
 
+        opDefineField:
+          begin
+            { Pop value, pop object, define an enumerable configurable writable
+              own property. Public static class fields are installed this way. }
+            val := Pop();
+            objVal := Pop();
+            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            if objVal.IsObject() and (objVal.ObjVal <> nil) then
+              objVal.AsObject().DefineDataProperty(varName, val, True, True, True);
+          end;
+
+        opDefineFieldKey:
+          begin
+            val := Pop();
+            keyVal := Pop();
+            objVal := Pop();
+            if objVal.IsObject() and (objVal.ObjVal <> nil) then
+              objVal.AsObject().DefineDataProperty(JSPropertyKeyName(keyVal), val, True, True, True);
+          end;
+
         opDefineHidden:
           begin
             { Pop value, pop object, define a non-enumerable property. Class
@@ -2177,25 +2190,42 @@ begin
         opNewTarget:
           Push(curFrame^.NewTarget);
 
+        opToPropertyKey:
+          begin
+            val := Pop();
+            if val.IsSymbol() then
+              Push(val)
+            else if val.IsObject() then
+            begin
+              keyVal := JSToPrimitive(val, 'string');
+              if keyVal.IsSymbol() then
+                Push(keyVal)
+              else
+                Push(JSMakeString(keyVal.ToString()));
+            end
+            else
+              Push(JSMakeString(val.ToString()));
+          end;
+
         opGetPrivate:
           begin
             objVal := Pop();
-            if not objVal.IsObject() then
+            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            if (not objVal.IsObject()) or (not objVal.AsObject().HasPrivateName(varName)) then
               raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError('TypeError',
                 'Cannot read private member from an object whose class did not declare it')));
-            Push(objVal.AsObject().GetPrivateName(
-              curFrame^.Bytecode.GetConstant(inst.Imm).ToString()));
+            Push(objVal.AsObject().GetPrivateName(varName));
           end;
 
         opSetPrivate:
           begin
             val := Pop();
             objVal := Pop();
-            if not objVal.IsObject() then
+            varName := curFrame^.Bytecode.GetConstant(inst.Imm).ToString();
+            if (not objVal.IsObject()) or (not objVal.AsObject().HasPrivateName(varName)) then
               raise EFloriaJSThrow.Create(JSMakeObject(FHeap.NewError('TypeError',
                 'Cannot write private member to an object whose class did not declare it')));
-            objVal.AsObject().SetPrivateName(
-              curFrame^.Bytecode.GetConstant(inst.Imm).ToString(), val);
+            objVal.AsObject().SetPrivateName(varName, val);
             Push(val);
           end;
 
@@ -2204,7 +2234,34 @@ begin
             val := Pop();
             objVal := Pop();
             if objVal.IsObject() then
-              objVal.AsObject().SetPrivateName(
+              objVal.AsObject().DefinePrivateName(
+                curFrame^.Bytecode.GetConstant(inst.Imm).ToString(), val);
+          end;
+
+        opDefinePrivateMethod:
+          begin
+            val := Pop();
+            objVal := Pop();
+            if objVal.IsObject() then
+              objVal.AsObject().DefinePrivateMethod(
+                curFrame^.Bytecode.GetConstant(inst.Imm).ToString(), val);
+          end;
+
+        opDefinePrivateGetter:
+          begin
+            val := Pop();
+            objVal := Pop();
+            if objVal.IsObject() then
+              objVal.AsObject().DefinePrivateGetter(
+                curFrame^.Bytecode.GetConstant(inst.Imm).ToString(), val);
+          end;
+
+        opDefinePrivateSetter:
+          begin
+            val := Pop();
+            objVal := Pop();
+            if objVal.IsObject() then
+              objVal.AsObject().DefinePrivateSetter(
                 curFrame^.Bytecode.GetConstant(inst.Imm).ToString(), val);
           end;
 
@@ -2738,6 +2795,8 @@ begin
                   for i := 0 to currObj.GetEnumerablePropertyCount() - 1 do
                   begin
                     propKeyStr := currObj.GetEnumerablePropertyKey(i);
+                    if (Length(propKeyStr) >= 5) and (Copy(propKeyStr, 0, 5) = #1'sym:') then
+                      Continue;
                     if keysList.IndexOf(propKeyStr) < 0 then
                       keysList.Add(propKeyStr);
                   end;

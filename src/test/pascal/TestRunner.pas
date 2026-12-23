@@ -379,6 +379,7 @@ type
     procedure TestForOfOverCollections();
     procedure TestForOfDestructuring();
     procedure TestClassBasics();
+    procedure TestClassElementsConformance();
     procedure TestClassInheritance();
     procedure TestClassSuper();
     procedure TestClassMemberEnumerability();
@@ -9839,6 +9840,123 @@ begin
     AssertTrue('an async method returning an async arrow', res.Success);
     res := engine.Execute('String(globalThis.aa);');
     AssertEquals('the chain resolves', '7', res.StringValue);
+  finally
+    engine := nil;
+  end;
+end;
+
+procedure TFloriaJSPriority2Test.TestClassElementsConformance();
+var
+  engine: TFloriaJSEngine;
+  res: TFloriaJSResult;
+begin
+  engine := TFloriaJSEngine.Create();
+  try
+    // Private methods and accessors must not appear as own properties and must
+    // initialize before instance fields.
+    res := engine.Execute(
+      'class C {' +
+      '  x = this.#m();' +
+      '  #m() { return 42; }' +
+      '  static #sm() { return 7; }' +
+      '  static callSm() { return this.#sm(); }' +
+      '}' +
+      'var c = new C();' +
+      '[c.x, C.callSm(), C.prototype.hasOwnProperty("#m"), C.hasOwnProperty("#sm"), c.hasOwnProperty("#m")].join(",");'
+    );
+    AssertTrue('private method isolation and init order', res.Success);
+    AssertEquals('private methods run and are hidden', '42,7,false,false,false', res.StringValue);
+
+    // Private getter/setter and brand TypeError checks.
+    res := engine.Execute(
+      'class C {' +
+      '  #v = 10;' +
+      '  get #p() { return this.#v; }' +
+      '  set #p(n) { this.#v = n * 2; }' +
+      '  async * #gen() {}' +
+      '  run(o) {' +
+      '    if (o) return o.#p;' +
+      '    this.#p = 6;' +
+      '    return this.#p + "," + this.#gen.name;' +
+      '  }' +
+      '}' +
+      'var c = new C();' +
+      'var errName = "";' +
+      'try { c.run({}); } catch (e) { errName = e.name; }' +
+      'c.run(null) + "|" + errName;'
+    );
+    AssertTrue('private accessors and brand check', res.Success);
+    AssertEquals('private accessor works and missing brand throws TypeError', '12,#gen|TypeError', res.StringValue);
+
+    // Optional chaining with private fields.
+    res := engine.Execute(
+      'class C {' +
+      '  #f = "ok";' +
+      '  getF(o) { return o?.c.#f; }' +
+      '  direct(o) { return o?.#f; }' +
+      '}' +
+      'var c = new C();' +
+      '[c.getF({c: c}), c.getF(null), c.direct(undefined), c.direct(c)].join(",");'
+    );
+    AssertTrue('optional chain private access', res.Success);
+    AssertEquals('optional chain resolves and short-circuits private access', 'ok,,,ok', res.StringValue);
+
+    // Computed keys invoke ToPropertyKey and reject non-callable @@toPrimitive.
+    res := engine.Execute(
+      'var bad = { [Symbol.toPrimitive]: {} };' +
+      'try { class C { [bad] = 1; } "no-throw"; } catch (e) { e.name; }'
+    );
+    AssertTrue('computed key toPrimitive validation', res.Success);
+    AssertEquals('non-callable Symbol.toPrimitive throws TypeError', 'TypeError', res.StringValue);
+
+    // Public static fields and symbol fields are enumerable descriptors, while
+    // for..in / Object.keys / JSON.stringify still skip symbol keys.
+    res := engine.Execute(
+      'var s = Symbol("k");' +
+      'class C { static a = 1; [s] = 2; }' +
+      'var c = new C();' +
+      '[Object.keys(C).join(","), Object.getOwnPropertyDescriptor(c, s).enumerable, c.propertyIsEnumerable(s)].join("|");'
+    );
+    AssertTrue('static and symbol field enumerability', res.Success);
+    AssertEquals('static keys and symbol enumerability match spec', 'a|true|true', res.StringValue);
+
+    // Nested class private names and shadowing.
+    res := engine.Execute(
+      'class Outer {' +
+      '  #a = "outerA";' +
+      '  #b = "outerB";' +
+      '  makeInner() {' +
+      '    var outer = this;' +
+      '    return class Inner {' +
+      '      #a = "innerA";' +
+      '      read() { return this.#a + ":" + outer.#b; }' +
+      '    };' +
+      '  }' +
+      '  readOuter() { return this.#a; }' +
+      '}' +
+      'var o = new Outer();' +
+      'var Inner = o.makeInner();' +
+      'o.readOuter() + "|" + new Inner().read();'
+    );
+    AssertTrue('nested class private scoping', res.Success);
+    AssertEquals('outer and shadowed private names stay distinct', 'outerA|innerA:outerB', res.StringValue);
+
+    // Unicode braced escapes and UTF-8 ZWJ in identifiers and private names.
+    res := engine.Execute(
+      'class C {' +
+      '  #\u{6F} = 5;' +
+      '  #ZW_\u200D_J = 9;' +
+      '  accesso\u{72} = 3;' +
+      '  read() { return this.#o + this.#ZW_‍_J + this.accessor; }' +
+      '}' +
+      'new C().read();'
+    );
+    AssertTrue('unicode escapes and ZWJ in private identifiers', res.Success);
+    AssertEquals('escaped and UTF-8 private names resolve identically', '17', res.StringValue);
+
+    // Non-private field named constructor is a syntax error.
+    res := engine.Execute('class C { constructor; }');
+    AssertFalse('field named constructor is rejected', res.Success);
   finally
     engine := nil;
   end;

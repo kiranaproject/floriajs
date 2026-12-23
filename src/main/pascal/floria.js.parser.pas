@@ -1587,6 +1587,13 @@ begin
     Exit;
   end;
 
+  if (AMember.Kind = fjcmField) and (not AMember.IsPrivate) and
+     (not AMember.Computed) and (AMember.Name = 'constructor') then
+  begin
+    ErrorAtCurrent('Classes may not have a field named constructor');
+    Exit;
+  end;
+
   if (AMember.Kind = fjcmMethod) and (not AMember.IsStatic) and
      (AMember.Name = 'constructor') then
   begin
@@ -1694,7 +1701,7 @@ begin
     // accessor. Each modifier is only a modifier when a property name follows
     // it, so `static()`, `async = 1`, and `get() {}` still name members.
     isStatic := False;
-    if Check(tkStatic) and StartsPropertyName(FLexer.PeekToken().Kind) then
+    if (not FCurrent.HasEscape) and Check(tkStatic) and StartsPropertyName(FLexer.PeekToken().Kind) then
     begin
       Advance();
       isStatic := True;
@@ -1707,7 +1714,7 @@ begin
     memberIsAccessor := False;
 
     { get/set accessors, when a property name follows. }
-    if (FCurrent.Kind = tkIdentifier) and
+    if (not FCurrent.HasEscape) and (FCurrent.Kind = tkIdentifier) and
        ((FCurrent.Text = 'get') or (FCurrent.Text = 'set')) and
        StartsPropertyName(FLexer.PeekToken().Kind) and
        (FLexer.PeekToken().Kind <> tkMultiply) and
@@ -1716,7 +1723,7 @@ begin
       if FCurrent.Text = 'get' then kind := fjcmGetter else kind := fjcmSetter;
       Advance();
     end
-    else if (FCurrent.Kind = tkIdentifier) and (FCurrent.Text = 'accessor') and
+    else if (not FCurrent.HasEscape) and (FCurrent.Kind = tkIdentifier) and (FCurrent.Text = 'accessor') and
             StartsPropertyName(FLexer.PeekToken().Kind) and
             (FLexer.PeekToken().Kind <> tkMultiply) and
             (FLexer.PeekToken().Line = FCurrent.Line) then
@@ -1725,7 +1732,7 @@ begin
       Advance();
       memberIsAccessor := True;
     end
-    else if (FCurrent.Kind = tkAsync) and
+    else if (not FCurrent.HasEscape) and (FCurrent.Kind = tkAsync) and
             StartsPropertyName(FLexer.PeekToken().Kind) and
             (FLexer.PeekToken().Kind <> tkAssign) and
             (FLexer.PeekToken().Kind <> tkSemicolon) and

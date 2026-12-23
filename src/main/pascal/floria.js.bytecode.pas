@@ -73,13 +73,19 @@ type
     opSetPrivate,        // Pop val, pop obj -> obj's private name = val: Imm = const index
     opHasPrivate,        // Pop obj -> push whether obj has the private name: Imm = const index
     opDefinePrivate,     // Pop value, pop obj -> define a private name: Imm = const index
+    opDefinePrivateMethod, // Pop value, pop obj -> define a private method: Imm = const index
+    opDefinePrivateGetter, // Pop getter, pop obj -> define a private getter: Imm = const index
+    opDefinePrivateSetter, // Pop setter, pop obj -> define a private setter: Imm = const index
     opPrivateIn,         // Pop val, pop obj -> push whether obj carries the brand: Imm = const index
     opNewTarget,         // Push the current frame's new.target
+    opToPropertyKey,     // Pop val -> convert to property key (Symbol or ToPrimitive string)
     opDefineGetter,      // Pop getter, peek obj -> define getter: Imm = const index (or -1 if key on stack)
     opDefineSetter,      // Pop setter, peek obj -> define setter: Imm = const index (or -1 if key on stack)
     opObjectRest,        // Pop N keys, pop obj -> push rest object: Imm = key count
     opDeleteProp,        // Pop prop, pop obj -> push delete obj[prop]
     opSetProto,          // Pop proto, pop obj -> set obj's prototype (class wiring)
+    opDefineField,       // Pop value, pop obj -> define enumerable writable configurable prop: Imm = name
+    opDefineFieldKey,    // Pop value, pop key, pop obj -> define enumerable writable configurable prop by key
     opDefineHidden,      // Pop value, pop obj -> define non-enumerable prop: Imm = name
     opDefineGetterHidden,// Pop getter, pop obj -> define non-enumerable getter: Imm = name
     opDefineSetterHidden,// Pop setter, pop obj -> define non-enumerable setter: Imm = name
@@ -331,13 +337,19 @@ begin
     opSetPrivate:       Result := 'SET_PRIVATE';
     opHasPrivate:       Result := 'HAS_PRIVATE';
     opDefinePrivate:    Result := 'DEFINE_PRIVATE';
+    opDefinePrivateMethod: Result := 'DEFINE_PRIV_METHOD';
+    opDefinePrivateGetter: Result := 'DEFINE_PRIV_GETTER';
+    opDefinePrivateSetter: Result := 'DEFINE_PRIV_SETTER';
     opPrivateIn:        Result := 'PRIVATE_IN';
     opNewTarget:        Result := 'NEW_TARGET';
+    opToPropertyKey:    Result := 'TO_PROPERTY_KEY';
     opDefineGetter:     Result := 'DEFINE_GETTER';
     opDefineSetter:     Result := 'DEFINE_SETTER';
     opObjectRest:       Result := 'OBJECT_REST';
     opDeleteProp:       Result := 'DELETE_PROP';
     opSetProto:         Result := 'SET_PROTO';
+    opDefineField:      Result := 'DEFINE_FIELD';
+    opDefineFieldKey:   Result := 'DEFINE_FIELD_KEY';
     opDefineHidden:     Result := 'DEFINE_HIDDEN';
     opDefineGetterHidden: Result := 'DEFINE_GETTER_HIDDEN';
     opDefineSetterHidden: Result := 'DEFINE_SETTER_HIDDEN';
@@ -739,7 +751,7 @@ begin
       comment := '; ' + GetConstant(inst.Imm).ToString();
     opLoadLoc, opStoreLoc, opSetLoc:
       comment := '; ' + GetLocalName(inst.Imm);
-    opLoadGlobal, opStoreGlobal, opSetGlobal, opLoadEnv, opStoreEnv, opDefineEnv, opDefineConst, opDefineLet, opDeclareVar, opDeclareLet, opDeclareConst, opGetPropNamed, opSetPropNamed, opGetPropNamedOpt, opGetPrivate, opSetPrivate, opHasPrivate, opDefinePrivate, opPrivateIn, opNewTarget, opDefineHidden, opDefineGetterHidden, opDefineSetterHidden, opDefineHiddenKey, opDefineGetterKey, opDefineSetterKey, opDeleteEnv:
+    opLoadGlobal, opStoreGlobal, opSetGlobal, opLoadEnv, opStoreEnv, opDefineEnv, opDefineConst, opDefineLet, opDeclareVar, opDeclareLet, opDeclareConst, opGetPropNamed, opSetPropNamed, opGetPropNamedOpt, opGetPrivate, opSetPrivate, opHasPrivate, opDefinePrivate, opDefinePrivateMethod, opDefinePrivateGetter, opDefinePrivateSetter, opPrivateIn, opNewTarget, opDefineField, opDefineHidden, opDefineGetterHidden, opDefineSetterHidden, opDefineHiddenKey, opDefineGetterKey, opDefineSetterKey, opDeleteEnv:
       comment := '; ' + GetConstant(inst.Imm).ToString();
     opJump, opJumpIfFalse, opJumpIfTrue, opJumpIfNullish, opJumpNullish, opJumpIfFalseyPeek, opJumpIfTruthyPeek, opPushTry:
       comment := Format('-> %04d', [inst.Imm]);

@@ -34,6 +34,11 @@ type
     EnvDepth: Int32;
   end;
 
+  TFloriaJSPrivateScope = record
+    Name: string;
+    Brand: string;
+  end;
+
   { Bytecode Compiler }
   TFloriaJSCompiler = class
   private
@@ -51,6 +56,8 @@ type
     { Space-separated private names of the class body being compiled. }
     FClassPrivateNames: string;
     FNextClassId: Int32;
+    FPrivateScopes: array of TFloriaJSPrivateScope;
+    FPrivateScopeCount: Int32;
     { Strictness inherited from the enclosing program/function/class body. }
     FIsStrictMode: Boolean;
     FResultLoc: Int32;
@@ -68,6 +75,8 @@ type
 
     function  IsSlotName(const AName: string): Boolean;
     function  SlotIndex(const AName: string): Int32;
+    function  ResolvePrivateKey(const AName: string): string;
+    procedure PushPrivateScope(const AName, ABrand: string);
 
     procedure PushLoopContext(const ALabel: string = ''; AIsLoop: Boolean = True);
     procedure PopLoopContext(ABreakTarget: Int32);
@@ -148,6 +157,11 @@ begin
   Result := '$ck' + ABrand + '_' + IntToStr(AIndex);
 end;
 
+function PrivateSlotName(const ABrand: string; AIndex: Int32): string;
+begin
+  Result := '$privslot_' + ABrand + '_' + IntToStr(AIndex);
+end;
+
 { The hidden slot an `accessor x` field stores its value in. }
 function AccessorSlot(const AName: string): string;
 begin
@@ -191,6 +205,7 @@ type
   TChainLink = record
     Kind: TChainLinkKind;
     IsOptional: Boolean;
+    IsPrivate: Boolean;
     PropName: string;
     PropExpr: TFloriaJSExprNode;
     CallNode: TFloriaJSCallExpr;
@@ -222,6 +237,8 @@ begin
   FClassBrand := '';
   FClassPrivateNames := '';
   FNextClassId := 0;
+  FPrivateScopeCount := 0;
+  SetLength(FPrivateScopes, 0);
   FLoopDepth := 0;
   FLoopCapacity := 16;
   SetLength(FLoopStack, FLoopCapacity);
@@ -239,6 +256,30 @@ begin
   SetLength(FLoopStack, 0);
   SetLength(FTryStack, 0);
   inherited Destroy();
+end;
+
+function TFloriaJSCompiler.ResolvePrivateKey(const AName: string): string;
+var
+  i: Int32;
+begin
+  for i := FPrivateScopeCount - 1 downto 0 do
+    if FPrivateScopes[i].Name = AName then
+      Exit(PrivateKey(FPrivateScopes[i].Brand, AName));
+  Result := PrivateKey(FClassBrand, AName);
+end;
+
+procedure TFloriaJSCompiler.PushPrivateScope(const AName, ABrand: string);
+begin
+  if FPrivateScopeCount >= Length(FPrivateScopes) then
+  begin
+    if Length(FPrivateScopes) = 0 then
+      SetLength(FPrivateScopes, 8)
+    else
+      SetLength(FPrivateScopes, Length(FPrivateScopes) * 2);
+  end;
+  FPrivateScopes[FPrivateScopeCount].Name := AName;
+  FPrivateScopes[FPrivateScopeCount].Brand := ABrand;
+  Inc(FPrivateScopeCount);
 end;
 
 function TFloriaJSCompiler.IsSlotName(const AName: string): Boolean;
@@ -1298,8 +1339,11 @@ begin
     compiler.FIsStrictMode := strict;
     compiler.FResultLoc := -1;
     { A method body belongs to the class being compiled, so a private access
-      inside it uses the same brand. }
+      inside it inherits the enclosing private scopes and class id counter. }
     compiler.FClassBrand := FClassBrand;
+    compiler.FNextClassId := FNextClassId;
+    for i := 0 to FPrivateScopeCount - 1 do
+      compiler.PushPrivateScope(FPrivateScopes[i].Name, FPrivateScopes[i].Brand);
     subCode.ClassBrand := FClassBrand;
     subCode.ClassPrivateNames := FClassPrivateNames;
     compiler.FParamNames := AParams;
@@ -1382,6 +1426,7 @@ begin
     subCode.Emit(opReturn);
     Result := subCode;
   finally
+    FNextClassId := compiler.FNextClassId;
     compiler := nil;
   end;
 end;
@@ -1880,7 +1925,7 @@ begin
   begin
     CompileExpr(ABin.Right);
     FBytecode.Emit(opPrivateIn, FBytecode.AddStringConstant(
-      PrivateKey(FClassBrand, TFloriaJSIdentifierExpr(ABin.Left).Name)), ABin.Line);
+      ResolvePrivateKey(TFloriaJSIdentifierExpr(ABin.Left).Name)), ABin.Line);
     Exit;
   end;
 
@@ -2081,8 +2126,12 @@ begin
     end
     else if member.IsPrivate then
     begin
-      nameIdx := FBytecode.AddStringConstant(
-        PrivateKey(FClassBrand, member.PropertyName));
+      if AAssign.PrivateDefineKind > 0 then
+        nameIdx := FBytecode.AddStringConstant(
+          PrivateKey(FClassBrand, member.PropertyName))
+      else
+        nameIdx := FBytecode.AddStringConstant(
+          ResolvePrivateKey(member.PropertyName));
 
       if AAssign.Op in [tkNullishAssign, tkAndAssign, tkOrAssign] then
       begin
@@ -2117,6 +2166,18 @@ begin
           tkShiftRightUnsignedAssign: FBytecode.Emit(opSar);
         end;
         FBytecode.Emit(opSetPrivate, nameIdx, AAssign.Line);
+      end
+      else if AAssign.PrivateDefineKind > 0 then
+      begin
+        CompileExpr(AAssign.Value);
+        case AAssign.PrivateDefineKind of
+          2: FBytecode.Emit(opDefinePrivateMethod, nameIdx, AAssign.Line);
+          3: FBytecode.Emit(opDefinePrivateGetter, nameIdx, AAssign.Line);
+          4: FBytecode.Emit(opDefinePrivateSetter, nameIdx, AAssign.Line);
+        else
+          FBytecode.Emit(opDefinePrivate, nameIdx, AAssign.Line);
+        end;
+        FBytecode.Emit(opUndefined, 0, AAssign.Line);
       end
       else
       begin
@@ -2220,6 +2281,10 @@ begin
       CompileExpr(AMember.PropertyExpr);
       FBytecode.Emit(opGetPropOptional, 0, AMember.Line);
     end
+    else if AMember.IsPrivate then
+      FBytecode.Emit(opGetPrivate,
+        FBytecode.AddStringConstant(ResolvePrivateKey(AMember.PropertyName)),
+        AMember.Line)
     else
       FBytecode.Emit(opGetPropNamedOpt, FBytecode.AddStringConstant(AMember.PropertyName), AMember.Line);
   end
@@ -2232,7 +2297,7 @@ begin
     end
     else if AMember.IsPrivate then
       FBytecode.Emit(opGetPrivate,
-        FBytecode.AddStringConstant(PrivateKey(FClassBrand, AMember.PropertyName)),
+        FBytecode.AddStringConstant(ResolvePrivateKey(AMember.PropertyName)),
         AMember.Line)
     else
       FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant(AMember.PropertyName), AMember.Line);
@@ -2334,6 +2399,10 @@ begin
       CompileExpr(member.PropertyExpr);
       FBytecode.Emit(opGetProp, 0, member.Line);
     end
+    else if member.IsPrivate then
+      FBytecode.Emit(opGetPrivate,
+        FBytecode.AddStringConstant(ResolvePrivateKey(member.PropertyName)),
+        member.Line)
     else
       FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant(member.PropertyName), member.Line);
 
@@ -2387,6 +2456,7 @@ begin
       if rawCount = Length(rawLinks) then
         SetLength(rawLinks, rawCount * 2);
       rawLinks[rawCount].IsOptional := TFloriaJSMemberExpr(curr).IsOptional;
+      rawLinks[rawCount].IsPrivate := TFloriaJSMemberExpr(curr).IsPrivate;
       rawLinks[rawCount].Line := curr.Line;
       rawLinks[rawCount].Column := curr.Column;
       if TFloriaJSMemberExpr(curr).Computed then
@@ -2412,6 +2482,7 @@ begin
         SetLength(rawLinks, rawCount * 2);
       rawLinks[rawCount].Kind := clkCall;
       rawLinks[rawCount].IsOptional := TFloriaJSCallExpr(curr).IsOptional;
+      rawLinks[rawCount].IsPrivate := False;
       rawLinks[rawCount].CallNode := TFloriaJSCallExpr(curr);
       rawLinks[rawCount].PropExpr := nil;
       rawLinks[rawCount].PropName := '';
@@ -2466,8 +2537,17 @@ begin
 
       if links[linkIdx].Kind = clkMemberNamed then
       begin
-        propConst := FBytecode.AddStringConstant(links[linkIdx].PropName);
-        FBytecode.Emit(opGetPropNamed, propConst, links[linkIdx].Line);
+        if links[linkIdx].IsPrivate then
+        begin
+          propConst := FBytecode.AddStringConstant(
+            ResolvePrivateKey(links[linkIdx].PropName));
+          FBytecode.Emit(opGetPrivate, propConst, links[linkIdx].Line);
+        end
+        else
+        begin
+          propConst := FBytecode.AddStringConstant(links[linkIdx].PropName);
+          FBytecode.Emit(opGetPropNamed, propConst, links[linkIdx].Line);
+        end;
       end
       else
       begin
@@ -2496,8 +2576,17 @@ begin
 
       if links[linkIdx].Kind = clkMemberNamed then
       begin
-        propConst := FBytecode.AddStringConstant(links[linkIdx].PropName);
-        FBytecode.Emit(opGetPropNamed, propConst, links[linkIdx].Line);
+        if links[linkIdx].IsPrivate then
+        begin
+          propConst := FBytecode.AddStringConstant(
+            ResolvePrivateKey(links[linkIdx].PropName));
+          FBytecode.Emit(opGetPrivate, propConst, links[linkIdx].Line);
+        end
+        else
+        begin
+          propConst := FBytecode.AddStringConstant(links[linkIdx].PropName);
+          FBytecode.Emit(opGetPropNamed, propConst, links[linkIdx].Line);
+        end;
       end
       else
       begin
@@ -2887,9 +2976,39 @@ var
   i: Int32;
   member: TFloriaJSClassMember;
   target, init, keyExpr: TFloriaJSExprNode;
+  assignExpr: TFloriaJSAssignExpr;
   stmt: TFloriaJSStmtNode;
 begin
   if (ACls = nil) or (AInto = nil) then Exit;
+
+  { Instance private methods and private accessors are installed on the instance
+    before any field initializer runs, so field initializers may call them. }
+  if not AIncludeStatic then
+  begin
+    for i := 0 to ACls.GetMemberCount() - 1 do
+    begin
+      member := ACls.GetMember(i);
+      if member.IsStatic or (not member.IsPrivate) then Continue;
+      if not (member.Kind in [fjcmMethod, fjcmGetter, fjcmSetter]) then Continue;
+      target := TFloriaJSMemberExpr.CreateNamed(
+        TFloriaJSIdentifierExpr.Create('this', member.Line, member.Column),
+        member.Name, member.Line, member.Column);
+      TFloriaJSMemberExpr(target).IsPrivate := True;
+      init := TFloriaJSIdentifierExpr.Create(PrivateSlotName(ABrand, i),
+        member.Line, member.Column);
+      assignExpr := TFloriaJSAssignExpr.Create(target, tkAssign, init,
+        member.Line, member.Column);
+      case member.Kind of
+        fjcmGetter: assignExpr.PrivateDefineKind := 3;
+        fjcmSetter: assignExpr.PrivateDefineKind := 4;
+      else
+        assignExpr.PrivateDefineKind := 2;
+      end;
+      AInto.AddStatement(TFloriaJSExprStmt.Create(assignExpr, member.Line,
+        member.Column));
+    end;
+  end;
+
   for i := 0 to ACls.GetMemberCount() - 1 do
   begin
     member := ACls.GetMember(i);
@@ -2916,9 +3035,10 @@ begin
       end
       else
         init := TFloriaJSLiteralExpr.CreateUndefined(member.Line, member.Column);
-      stmt := TFloriaJSExprStmt.Create(
-        TFloriaJSAssignExpr.Create(target, tkAssign, init, member.Line,
-          member.Column), member.Line, member.Column);
+      assignExpr := TFloriaJSAssignExpr.Create(target, tkAssign, init, member.Line,
+        member.Column);
+      assignExpr.PrivateDefineKind := 1;
+      stmt := TFloriaJSExprStmt.Create(assignExpr, member.Line, member.Column);
       AInto.AddStatement(stmt);
       Continue;
     end;
@@ -2963,9 +3083,10 @@ begin
     else
       init := TFloriaJSLiteralExpr.CreateUndefined(member.Line, member.Column);
 
-    stmt := TFloriaJSExprStmt.Create(
-      TFloriaJSAssignExpr.Create(target, tkAssign, init, member.Line, member.Column),
-      member.Line, member.Column);
+    assignExpr := TFloriaJSAssignExpr.Create(target, tkAssign, init, member.Line, member.Column);
+    if member.IsPrivate then
+      assignExpr.PrivateDefineKind := 1;
+    stmt := TFloriaJSExprStmt.Create(assignExpr, member.Line, member.Column);
     AInto.AddStatement(stmt);
   end;
 end;
@@ -3046,7 +3167,7 @@ begin
       CompileExpr(AMember.Initializer)
     else
       FBytecode.Emit(opUndefined);
-    FBytecode.Emit(opDefineHiddenKey, 0, AMember.Line);
+    FBytecode.Emit(opDefineFieldKey, 0, AMember.Line);
     Exit;
   end;
 
@@ -3063,7 +3184,7 @@ begin
     FBytecode.Emit(opDefinePrivate, keyIdx, AMember.Line);
   end
   else
-    FBytecode.Emit(opDefineHidden,
+    FBytecode.Emit(opDefineField,
       FBytecode.AddStringConstant(AMember.Name), AMember.Line);
 end;
 
@@ -3163,6 +3284,7 @@ var
   isDerived: Boolean;
   savedStrict: Boolean;
   savedBrand, savedPrivateNames: string;
+  savedScopeCount: Int32;
   hasStaticWork: Boolean;
   syntheticBody: TFloriaJSBlockStmt;
   savedMethod: Boolean;
@@ -3231,11 +3353,15 @@ begin
   Inc(FNextClassId);
   savedBrand := FClassBrand;
   savedPrivateNames := FClassPrivateNames;
+  savedScopeCount := FPrivateScopeCount;
   FClassBrand := '$cls' + IntToStr(FNextClassId);
   FClassPrivateNames := '';
   for i := 0 to memberCount - 1 do
     if ACls.GetMember(i).IsPrivate then
+    begin
       FClassPrivateNames := FClassPrivateNames + ' ' + ACls.GetMember(i).Name;
+      PushPrivateScope(ACls.GetMember(i).Name, FClassBrand);
+    end;
 
   { Compile the constructor inside a scope binding `super` to the base
     constructor, or to undefined for a base class. }
@@ -3267,6 +3393,7 @@ begin
     if member.Kind = fjcmStaticBlock then Continue;
     if not member.Computed then Continue;
     CompileExpr(member.NameExpr);
+    FBytecode.Emit(opToPropertyKey, 0, member.Line);
     { A lexical binding in the class environment, not a global var: the key is
       an implementation detail and must not appear anywhere observable. }
     FBytecode.Emit(opDefineLet,
@@ -3449,6 +3576,10 @@ begin
     end;
     if member.Kind = fjcmField then
       Continue;
+    { Private methods and accessors belong exclusively to Step 6, never as
+      own properties on C or C.prototype. }
+    if member.IsPrivate then
+      Continue;
 
     FBytecode.Emit(opPushEnv);
     if isDerived then
@@ -3519,10 +3650,10 @@ begin
     FBytecode.Emit(opPopEnv);
   end;
 
-  { 6. Private methods and accessors are not properties at all: each class
-        instance gets its own copy of the method closures, installed on the
-        private table under the class brand. The copy is taken from the
-        prototype, which is where the closures were just defined. }
+  { 6. Private methods and accessors are not properties on C or C.prototype:
+        static ones attach to clsLoc's private table before static fields/blocks
+        run; instance ones bind into the class environment so constructors
+        install them on `this` before instance field initializers run. }
   for i := 0 to memberCount - 1 do
   begin
     member := ACls.GetMember(i);
@@ -3531,14 +3662,63 @@ begin
     if member.Kind = fjcmStaticBlock then Continue;
     if (not member.IsStatic) and (member.Name = 'constructor') then Continue;
 
-    { Instances receive the private method lazily in the constructor; the
-      prototype carries the closure it was compiled to. }
-    nameIdx := FBytecode.AddStringConstant(
-      PrivateKey(FClassBrand, member.Name));
-    FBytecode.Emit(opLoadLoc, protoLoc);
-    FBytecode.Emit(opLoadLoc, protoLoc);
-    FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant(member.Name));
-    FBytecode.Emit(opDefinePrivate, nameIdx, member.Line);
+    FBytecode.Emit(opPushEnv);
+    if isDerived then
+    begin
+      if member.IsStatic then
+        FBytecode.Emit(opLoadLoc, superLoc)
+      else
+      begin
+        FBytecode.Emit(opLoadLoc, superLoc);
+        FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant('prototype'));
+      end;
+    end
+    else
+      FBytecode.Emit(opUndefined);
+    FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('super'), member.Line);
+    if isDerived then
+    begin
+      if member.IsStatic then
+        FBytecode.Emit(opLoadLoc, superLoc)
+      else
+      begin
+        FBytecode.Emit(opLoadLoc, superLoc);
+        FBytecode.Emit(opGetPropNamed, FBytecode.AddStringConstant('prototype'));
+      end;
+    end
+    else
+      FBytecode.Emit(opUndefined);
+    FBytecode.Emit(opDefineLet, FBytecode.AddStringConstant('$superProto'), member.Line);
+
+    if member.IsStatic then
+      FBytecode.Emit(opLoadLoc, clsLoc);
+
+    savedMethod := FIsMethodCompile;
+    FIsMethodCompile := True;
+    try
+      CompileFunctionExpr(member.Function_);
+    finally
+      FIsMethodCompile := savedMethod;
+    end;
+
+    if member.IsStatic then
+    begin
+      nameIdx := FBytecode.AddStringConstant(
+        PrivateKey(FClassBrand, member.Name));
+      case member.Kind of
+        fjcmGetter: FBytecode.Emit(opDefinePrivateGetter, nameIdx, member.Line);
+        fjcmSetter: FBytecode.Emit(opDefinePrivateSetter, nameIdx, member.Line);
+      else
+        FBytecode.Emit(opDefinePrivateMethod, nameIdx, member.Line);
+      end;
+      FBytecode.Emit(opPopEnv);
+    end
+    else
+    begin
+      FBytecode.Emit(opPopEnv);
+      FBytecode.Emit(opDefineLet,
+        FBytecode.AddStringConstant(PrivateSlotName(FClassBrand, i)), member.Line);
+    end;
   end;
 
   { 7. Static fields and static blocks run at class definition time, in source
@@ -3597,6 +3777,7 @@ begin
   FIsStrictMode := savedStrict;
   FClassBrand := savedBrand;
   FClassPrivateNames := savedPrivateNames;
+  FPrivateScopeCount := savedScopeCount;
   FBytecode.Emit(opLoadLoc, clsLoc);
 end;
 

@@ -640,6 +640,8 @@ begin
         for i := 0 to count - 1 do
         begin
           propKey := obj.GetEnumerablePropertyKey(i);
+          if (Length(propKey) >= 5) and (Copy(propKey, 0, 5) = #1'sym:') then
+            Continue;
 
           { A key-array replacer restricts which keys are emitted. }
           if FHasReplacerKeys and (FReplacerKeys.IndexOf(propKey) < 0) then

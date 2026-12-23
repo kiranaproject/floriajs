@@ -166,6 +166,7 @@ type
     IsBigInt: Boolean;
     IsLegacyOctal: Boolean;
     IsLegacyOctalEscape: Boolean;
+    HasEscape: Boolean;
     BigIntValue: string;
     Line: Int32;
     Column: Int32;
@@ -192,6 +193,8 @@ type
     function  MatchChar(const AExpected: string): Boolean;
     procedure SkipWhitespace();
     function  IsRegexAllowed(): Boolean;
+    function  PeekUTF8CodePointAt(AOffset: Int32; out ACodePoint: UInt32; out AByteLen: Int32): Boolean;
+    function  TryScanUnicodeEscape(out ACodePoint: UInt32; out AInvalidEscape: Boolean): Boolean;
     function  ScanRegExp(AStartLine, AStartCol, AStartPos: Int32): TFloriaJSToken;
     function  ScanIdentifierOrKeyword(): TFloriaJSToken;
     function  ScanPrivateName(): TFloriaJSToken;
@@ -430,6 +433,7 @@ begin
   Result.IsBigInt := False;
   Result.IsLegacyOctal := False;
   Result.IsLegacyOctalEscape := False;
+  Result.HasEscape := False;
   Result.BigIntValue := '';
   Result.Line := AStartLine;
   Result.Column := AStartCol;
@@ -447,6 +451,7 @@ begin
   Result.IsBigInt := False;
   Result.IsLegacyOctal := False;
   Result.IsLegacyOctalEscape := False;
+  Result.HasEscape := False;
   Result.BigIntValue := '';
   Result.Line := AStartLine;
   Result.Column := AStartCol;
@@ -454,28 +459,201 @@ begin
   Result.EndPos := FPos - 1;
 end;
 
+function IsUnicodeIdentCodePoint(ACodePoint: UInt32; AIsStart: Boolean): Boolean;
+begin
+  if ACodePoint < $80 then
+  begin
+    if AIsStart then
+      Exit(IsIdentStart(Byte(ACodePoint)));
+    Exit(IsIdentPart(Byte(ACodePoint)));
+  end;
+  { Reject Unicode whitespace, line terminators, BOM, invalid/surrogate code points,
+    and common non-identifier Latin-1 symbols/punctuation. }
+  if (ACodePoint > $10FFFF) or ((ACodePoint >= $D800) and (ACodePoint <= $DFFF)) then
+    Exit(False);
+  if (ACodePoint = $00A0) or (ACodePoint = $00D7) or (ACodePoint = $00F7) or
+     (ACodePoint = $1680) or ((ACodePoint >= $2000) and (ACodePoint <= $200B)) or
+     ((ACodePoint >= $200E) and (ACodePoint <= $206F)) or (ACodePoint = $3000) or
+     (ACodePoint = $FEFF) or (ACodePoint = $FFFD) or (ACodePoint = $FFFF) then
+    Exit(False);
+  if (ACodePoint >= $00A1) and (ACodePoint <= $00BF) and
+     (ACodePoint <> $00AA) and (ACodePoint <> $00B5) and (ACodePoint <> $00BA) then
+    Exit(False);
+  if AIsStart and ((ACodePoint = $200C) or (ACodePoint = $200D)) then
+    Exit(False);
+  Result := True;
+end;
+
+function TFloriaJSLexer.PeekUTF8CodePointAt(AOffset: Int32; out ACodePoint: UInt32; out AByteLen: Int32): Boolean;
+var
+  pos: Int32;
+  b0, b1, b2, b3: Byte;
+begin
+  ACodePoint := 0;
+  AByteLen := 0;
+  pos := FPos + AOffset;
+  if pos >= FLength then
+    Exit(False);
+  b0 := FSource[pos];
+  if b0 < $80 then
+  begin
+    ACodePoint := b0;
+    AByteLen := 1;
+    Exit(True);
+  end;
+  if (b0 >= $C2) and (b0 <= $DF) and (pos + 1 < FLength) then
+  begin
+    b1 := FSource[pos + 1];
+    if (b1 and $C0) <> $80 then Exit(False);
+    ACodePoint := ((UInt32(b0) and $1F) shl 6) or (UInt32(b1) and $3F);
+    AByteLen := 2;
+    Exit(True);
+  end;
+  if (b0 >= $E0) and (b0 <= $EF) and (pos + 2 < FLength) then
+  begin
+    b1 := FSource[pos + 1];
+    b2 := FSource[pos + 2];
+    if ((b1 and $C0) <> $80) or ((b2 and $C0) <> $80) then Exit(False);
+    ACodePoint := ((UInt32(b0) and $0F) shl 12) or ((UInt32(b1) and $3F) shl 6) or (UInt32(b2) and $3F);
+    if ACodePoint < $800 then Exit(False);
+    AByteLen := 3;
+    Exit(True);
+  end;
+  if (b0 >= $F0) and (b0 <= $F4) and (pos + 3 < FLength) then
+  begin
+    b1 := FSource[pos + 1];
+    b2 := FSource[pos + 2];
+    b3 := FSource[pos + 3];
+    if ((b1 and $C0) <> $80) or ((b2 and $C0) <> $80) or ((b3 and $C0) <> $80) then Exit(False);
+    ACodePoint := ((UInt32(b0) and $07) shl 18) or ((UInt32(b1) and $3F) shl 12) or
+                  ((UInt32(b2) and $3F) shl 6) or (UInt32(b3) and $3F);
+    if (ACodePoint < $10000) or (ACodePoint > $10FFFF) then Exit(False);
+    AByteLen := 4;
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function TFloriaJSLexer.TryScanUnicodeEscape(out ACodePoint: UInt32; out AInvalidEscape: Boolean): Boolean;
+var
+  savedPos, savedLine, savedCol, i, digits: Int32;
+  val: UInt32;
+  c: Byte;
+begin
+  ACodePoint := 0;
+  AInvalidEscape := False;
+  if (PeekChar() <> Ord('\')) or (PeekNextChar() <> Ord('u')) then
+    Exit(False);
+  savedPos := FPos;
+  savedLine := FLine;
+  savedCol := FColumn;
+  AdvanceChar(); { '\' }
+  AdvanceChar(); { 'u' }
+  if PeekChar() = Ord('{') then
+  begin
+    AdvanceChar(); // '{'
+    val := 0;
+    digits := 0;
+    while (not IsAtEnd()) and (PeekChar() <> Ord('}')) do
+    begin
+      c := AdvanceChar();
+      if not IsHexDigit(c) then
+      begin
+        AInvalidEscape := True;
+        FPos := savedPos; FLine := savedLine; FColumn := savedCol;
+        Exit(False);
+      end;
+      if c <= Ord('9') then
+        val := val * 16 + UInt32(c - Ord('0'))
+      else if c <= Ord('F') then
+        val := val * 16 + UInt32(c - Ord('A') + 10)
+      else
+        val := val * 16 + UInt32(c - Ord('a') + 10);
+      if val > $10FFFF then
+      begin
+        AInvalidEscape := True;
+        FPos := savedPos; FLine := savedLine; FColumn := savedCol;
+        Exit(False);
+      end;
+      Inc(digits);
+    end;
+    if (digits = 0) or IsAtEnd() or (PeekChar() <> Ord('}')) then
+    begin
+      AInvalidEscape := True;
+      FPos := savedPos; FLine := savedLine; FColumn := savedCol;
+      Exit(False);
+    end;
+    AdvanceChar(); // '}'
+    ACodePoint := val;
+    Exit(True);
+  end;
+
+  val := 0;
+  for i := 0 to 3 do
+  begin
+    if IsAtEnd() or (not IsHexDigit(PeekChar())) then
+    begin
+      AInvalidEscape := True;
+      FPos := savedPos; FLine := savedLine; FColumn := savedCol;
+      Exit(False);
+    end;
+    c := AdvanceChar();
+    if c <= Ord('9') then
+      val := val * 16 + UInt32(c - Ord('0'))
+    else if c <= Ord('F') then
+      val := val * 16 + UInt32(c - Ord('A') + 10)
+    else
+      val := val * 16 + UInt32(c - Ord('a') + 10);
+  end;
+  ACodePoint := val;
+  Result := True;
+end;
+
 { A private name: `#` followed by an identifier. The text keeps the `#`, so a
   private name can never collide with a string key. }
 function TFloriaJSLexer.ScanPrivateName(): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Int32;
+  startPos, startCol, startLine, bLen, k: Int32;
   txt: string;
+  cp: UInt32;
+  isFirst, invalidEsc: Boolean;
 begin
   startPos := FPos;
   startLine := FLine;
   startCol := FColumn;
   AdvanceChar(); { consume '#' }
   txt := '#';
+  isFirst := True;
   while not IsAtEnd() do
   begin
     if (PeekChar() = Ord('\')) and (PeekNextChar() = Ord('u')) then
     begin
-      AdvanceChar();
-      AdvanceChar();
-      txt := txt + Chr(AdvanceChar()) + Chr(AdvanceChar()) + Chr(AdvanceChar()) + Chr(AdvanceChar());
+      if TryScanUnicodeEscape(cp, invalidEsc) and IsUnicodeIdentCodePoint(cp, isFirst) then
+      begin
+        AppendUTF8CodePoint(txt, cp);
+        isFirst := False;
+      end
+      else if isFirst then
+        Exit(MakeError('Unexpected character: ''#''', startLine, startCol, startPos))
+      else
+        Exit(MakeError('Invalid Unicode escape sequence in private name', startLine, startCol, startPos));
     end
-    else if IsIdentPart(PeekChar()) then
-      txt := txt + Chr(AdvanceChar())
+    else if (PeekChar() < $80) then
+    begin
+      if (isFirst and IsIdentStart(PeekChar())) or ((not isFirst) and IsIdentPart(PeekChar())) then
+      begin
+        txt := txt + Chr(AdvanceChar());
+        isFirst := False;
+      end
+      else
+        Break;
+    end
+    else if PeekUTF8CodePointAt(0, cp, bLen) and IsUnicodeIdentCodePoint(cp, isFirst) then
+    begin
+      for k := 1 to bLen do
+        txt := txt + Chr(AdvanceChar());
+      isFirst := False;
+    end
     else
       Break;
   end;
@@ -486,36 +664,51 @@ end;
 
 function TFloriaJSLexer.ScanIdentifierOrKeyword(): TFloriaJSToken;
 var
-  startPos, startCol, startLine: Int32;
-  txt, hexCode: string;
+  startPos, startCol, startLine, bLen, k: Int32;
+  txt: string;
   kind: TFloriaJSTokenKind;
-  valInt: Int32;
-  hasEscape: Boolean;
+  cp: UInt32;
+  hasEscape, isFirst, invalidEsc: Boolean;
 begin
   startPos := FPos;
   startLine := FLine;
   startCol := FColumn;
   txt := '';
   hasEscape := False;
+  isFirst := True;
 
   while not IsAtEnd() do
   begin
     if (PeekChar() = Ord('\')) and (PeekNextChar() = Ord('u')) then
     begin
+      if not TryScanUnicodeEscape(cp, invalidEsc) then
+      begin
+        if invalidEsc then
+          Exit(MakeError('Invalid Unicode escape sequence', startLine, startCol, startPos));
+        Break;
+      end;
+      if not IsUnicodeIdentCodePoint(cp, isFirst) then
+        Exit(MakeError('Invalid Unicode escape sequence in identifier', startLine, startCol, startPos));
       hasEscape := True;
-      AdvanceChar();
-      AdvanceChar();
-      hexCode := Chr(AdvanceChar());
-      hexCode := hexCode + Chr(AdvanceChar());
-      hexCode := hexCode + Chr(AdvanceChar());
-      hexCode := hexCode + Chr(AdvanceChar());
-      if TryStrToInt('$' + hexCode, valInt) then
-        AppendUTF8CodePoint(txt, UInt32(valInt))
+      AppendUTF8CodePoint(txt, cp);
+      isFirst := False;
+    end
+    else if PeekChar() < $80 then
+    begin
+      if (isFirst and IsIdentStart(PeekChar())) or ((not isFirst) and IsIdentPart(PeekChar())) then
+      begin
+        txt := txt + Chr(AdvanceChar());
+        isFirst := False;
+      end
       else
         Break;
     end
-    else if IsIdentPart(PeekChar()) then
-      txt := txt + Chr(AdvanceChar())
+    else if PeekUTF8CodePointAt(0, cp, bLen) and IsUnicodeIdentCodePoint(cp, isFirst) then
+    begin
+      for k := 1 to bLen do
+        txt := txt + Chr(AdvanceChar());
+      isFirst := False;
+    end
     else
       Break;
   end;
@@ -524,14 +717,20 @@ begin
   if hasEscape and (Length(txt) > 0) and (txt[0] = Ord('#')) then
     Exit(MakeError('Unexpected character: ''#''', startLine, startCol, startPos));
 
+  Result := MakeToken(tkIdentifier, txt, startLine, startCol, startPos);
+  if Length(txt) = 0 then
+  begin
+    AdvanceChar();
+    Exit(MakeError('Unexpected character', startLine, startCol, startPos));
+  end;
   kind := CheckKeyword(txt);
   { An escaped spelling is an IdentifierName, not the keyword: `\u0061sync`
-    must not act as the `async` modifier. Other escaped reserved words keep
-    their keyword kind so a generator still rejects an escaped `yield`. }
+    must not act as the `async` modifier. }
   if hasEscape and (kind = tkAsync) then
     kind := tkIdentifier;
 
   Result := MakeToken(kind, txt, startLine, startCol, startPos);
+  Result.HasEscape := hasEscape;
 end;
 
 { True when the cursor sits on a BigInt suffix: an `n` that is not the start of
@@ -1030,8 +1229,9 @@ end;
 
 function TFloriaJSLexer.NextToken(): TFloriaJSToken;
 var
-  startLine, startCol, startPos: Int32;
+  startLine, startCol, startPos, bLen: Int32;
   c: Byte;
+  cp: UInt32;
 begin
   if FHasPeeked then
   begin
@@ -1059,11 +1259,14 @@ begin
     end;
 
     { A private name: `#x`. }
-    if (c = Ord('#')) and (not IsAtEnd()) and IsIdentStart(PeekNextChar()) then
+    if (c = Ord('#')) and (not IsAtEnd()) and
+       (IsIdentStart(PeekNextChar()) or (PeekNextChar() = Ord('\')) or
+        (PeekUTF8CodePointAt(1, cp, bLen) and IsUnicodeIdentCodePoint(cp, True))) then
       Exit(ScanPrivateName());
 
     { Identifiers and Keywords }
-    if IsIdentStart(c) or ((c = Ord('\')) and (PeekNextChar() = Ord('u'))) then
+    if IsIdentStart(c) or ((c = Ord('\')) and (PeekNextChar() = Ord('u'))) or
+       (PeekUTF8CodePointAt(0, cp, bLen) and IsUnicodeIdentCodePoint(cp, True)) then
       Exit(ScanIdentifierOrKeyword());
 
     { Numbers (including leading dot floats like .5) }
